@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -63,5 +65,37 @@ func TestRunVersionAndUnknown(t *testing.T) {
 	}
 	if code := run([]string{"xyz"}, getenv, &out, &errOut); code != 2 {
 		t.Fatalf("comando desconhecido: código %d, quer 2", code)
+	}
+}
+
+// DoD de persistência pelo binário: migrate up, down (com .bak) e up de novo.
+func TestRunMigrateUpDown(t *testing.T) {
+	dir := t.TempDir()
+	getenv := func(k string) string {
+		if k == "ASM_DATA_DIR" {
+			return dir
+		}
+		return ""
+	}
+	step := func(want string, args ...string) {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		if code := run(append([]string{"migrate"}, args...), getenv, &out, &errOut); code != 0 {
+			t.Fatalf("migrate %v: código %d: %s", args, code, errOut.String())
+		}
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("migrate %v: saída %q, esperava %q", args, out.String(), want)
+		}
+	}
+	step("schema v0", "status")
+	step("schema v0 → v1", "up")
+	step("schema v1 → v0", "down")
+	if _, err := os.Stat(filepath.Join(dir, "asm.db.v0001.bak")); err != nil {
+		t.Fatalf("backup .bak não gerado: %v", err)
+	}
+	step("schema v0 → v1", "up")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"migrate", "lateral"}, getenv, &out, &errOut); code != 2 {
+		t.Fatalf("subcomando inválido: código %d", code)
 	}
 }

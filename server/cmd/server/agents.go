@@ -59,7 +59,7 @@ func agentConfigFromEnv(getenv func(string) string) agentConfig {
 }
 
 // setupAgents prepara CA, chave de comando, hub e o listener TLS de agentes.
-func setupAgents(c agentConfig, logger *slog.Logger) (*agents.Hub, *http.Server, error) {
+func setupAgents(c agentConfig, sink agents.Sink, logger *slog.Logger) (*agents.Hub, *http.Server, error) {
 	pkiDir := filepath.Join(c.DataDir, "pki")
 	ca, err := crypto.LoadOrCreateCA(pkiDir)
 	if err != nil {
@@ -76,7 +76,7 @@ func setupAgents(c agentConfig, logger *slog.Logger) (*agents.Hub, *http.Server,
 	}
 	tokens := agents.NewTokens(nil)
 	hub, err := agents.New(agents.Options{
-		CA: ca, Signer: signer, Tokens: tokens, Logger: logger,
+		CA: ca, Signer: signer, Tokens: tokens, Logger: logger, Sink: sink,
 		Policy: proto.Policy{ScanIntervalSeconds: 600, ActiveScanEnabled: false},
 	})
 	if err != nil {

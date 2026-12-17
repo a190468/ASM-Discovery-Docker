@@ -10,7 +10,9 @@ ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
 ARG COMMIT=unknown
-WORKDIR /src
+# O módulo do agente usa o contrato em ../proto (replace no go.mod).
+WORKDIR /src/agent
+COPY proto/ /src/proto/
 COPY agent/go.* ./
 RUN go mod download
 COPY agent/ ./

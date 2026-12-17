@@ -3,29 +3,98 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
+	"math/big"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/a190468/asm-discovery-docker/proto"
 )
 
+// Com servidor inacessível, o agente fica tentando parear e encerra limpo no
+// SIGTERM (contexto cancelado).
 func TestRunStopsOnContextCancel(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	var out, errOut bytes.Buffer
-	done := make(chan int, 1)
-	go func() { done <- run(ctx, nil, func(string) string { return "" }, &out, &errOut) }()
+	dir := t.TempDir()
+	pub := filepath.Join(dir, "command.pub")
+	ca := filepath.Join(dir, "ca.crt")
+	key := ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize))
+	pubPEM, _ := proto.MarshalPublicKeyPEM(key.Public().(ed25519.PublicKey))
+	if err := os.WriteFile(pub, pubPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(ca, testCAPEM(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{
+		"ASM_SERVER_URL":          "wss://127.0.0.1:1/ws/agent",
+		"ASM_DATA_DIR":            filepath.Join(dir, "data"),
+		"ASM_SERVER_CA_FILE":      ca,
+		"ASM_COMMAND_PUBKEY_FILE": pub,
+		"ASM_PAIRING_TOKEN":       "token-de-teste",
+		"ASM_POLICY_FILE":         filepath.Join(dir, "sem-politica.yaml"),
+	}
 
+	ctx, cancel := context.WithCancel(context.Background())
+	var out, errOut syncBuffer
+	done := make(chan int, 1)
+	go func() { done <- run(ctx, nil, func(k string) string { return env[k] }, &out, &errOut) }()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for !strings.Contains(errOut.String(), "pareamento falhou") && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
 	cancel()
 	select {
 	case code := <-done:
 		if code != 0 {
 			t.Fatalf("código %d, quer 0; stderr: %s", code, errOut.String())
 		}
-	case <-time.After(2 * time.Second):
+	case <-time.After(3 * time.Second):
 		t.Fatal("agente não encerrou após cancelar o contexto")
 	}
-	if !strings.Contains(errOut.String(), "asm-agent iniciado") {
-		t.Fatalf("log de início ausente: %s", errOut.String())
+	for _, want := range []string{"asm-agent iniciado", "política local carregada", "pareamento falhou"} {
+		if !strings.Contains(errOut.String(), want) {
+			t.Fatalf("log sem %q: %s", want, errOut.String())
+		}
 	}
+}
+
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func testCAPEM(t *testing.T) []byte {
+	t.Helper()
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour),
+		IsCA: true, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 }
 
 func TestRunRejectsInvalidConfig(t *testing.T) {

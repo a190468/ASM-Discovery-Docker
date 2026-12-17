@@ -3,6 +3,13 @@
 #
 #   docker compose up -d --build
 #   curl http://localhost:8080/healthz
+#   curl http://localhost:8080/api/agents     # agente conectado e PING assinado ok
+#
+# O agente fala com o servidor pelo mesmo protocolo do modo remoto: WSS + mTLS na
+# porta 8443 (só em loopback por padrão) e comandos assinados com Ed25519. Na
+# primeira execução o servidor cria a CA interna e a chave de comando e publica
+# no volume asm-bootstrap o que o agente local precisa: ca.crt, command.pub,
+# server.pin e um token de pareamento de uso único.
 #
 # O agente usa network_mode: host e só funciona com acesso L2 real em host Linux
 # (bare metal, VM em bridge ou Raspberry Pi). Docker Desktop no macOS/Windows sobe
@@ -24,8 +31,18 @@ services:
     restart: unless-stopped
     ports:
       - "${ASM_HTTP_PORT:-8080}:8080"
+      # Listener de agentes. Em loopback porque o agente local usa a rede do host;
+      # agentes remotos (Marco 2) exigem ASM_AGENT_BIND=0.0.0.0 e ASM_TLS_SANS.
+      - "${ASM_AGENT_BIND:-127.0.0.1}:${ASM_AGENT_PORT:-8443}:8443"
     environment:
       ASM_LOG_LEVEL: ${ASM_LOG_LEVEL:-info}
+      ASM_BOOTSTRAP_DIR: /var/lib/asm-bootstrap
+      ASM_TLS_SANS: ${ASM_TLS_SANS:-}
+    volumes:
+      # CA interna (pki/) e chave de comando (keys/). Faça backup: perder este
+      # volume obriga a parear os agentes de novo.
+      - asm-server-data:/var/lib/asm-server
+      - asm-bootstrap:/var/lib/asm-bootstrap
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -47,13 +64,22 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      ASM_SERVER_URL: ws://127.0.0.1:${ASM_HTTP_PORT:-8080}/ws/agent
+      ASM_SERVER_URL: wss://127.0.0.1:${ASM_AGENT_PORT:-8443}/ws/agent
+      ASM_SERVER_CA_FILE: /run/asm-bootstrap/ca.crt
+      ASM_COMMAND_PUBKEY_FILE: /run/asm-bootstrap/command.pub
+      ASM_PAIRING_TOKEN_FILE: /run/asm-bootstrap/pairing.token
       ASM_LOG_LEVEL: ${ASM_LOG_LEVEL:-info}
     volumes:
+      # Identidade mTLS do agente e buffer de resultados sem ACK.
       - asm-agent-data:/var/lib/asm-agent
+      - asm-bootstrap:/run/asm-bootstrap:ro
+      # Política local: edite deploy/agent/policy.yaml no host. O container só lê.
+      - ./deploy/agent/policy.yaml:/etc/asm-agent/policy.yaml:ro
     depends_on:
       asm-server:
         condition: service_healthy
 
 volumes:
+  asm-server-data:
+  asm-bootstrap:
   asm-agent-data:

@@ -1,7 +1,149 @@
-# proto/
+# proto/ — protocolo agente ↔ servidor, v1
 
-Contrato versionado do protocolo agente ↔ servidor (ver docs/ARCHITECTURE.md §6.2 e §6.5).
+Contrato versionado entre `asm-agent` e `asm-server` ([ARCHITECTURE.md §6.2 e §6.5](../docs/ARCHITECTURE.md)).
+Este diretório é um módulo Go sem dependências externas, usado pelo `server/` e pelo
+`agent/` (via `replace` no `go.mod`), para que os dois lados compilem contra o mesmo
+contrato. Os testes `TestContract*` e os vetores em [`testdata/v1/`](testdata/v1) travam o
+formato do fio.
 
-Vazio neste esqueleto. O PR "protocolo WSS e assinatura de comandos" do Marco 1 define aqui
-o envelope `{type, proto, id, ts, sig, payload}`, as mensagens `HELLO`, `POLICY`,
-`RUN_SCAN`, `RESULT`, `ACK` e os testes de contrato (`TestContract*`).
+## Transporte
+
+```mermaid
+sequenceDiagram
+    participant A as asm-agent
+    participant S as asm-server (:8443)
+
+    Note over A,S: 1ª execução: pareamento (HTTPS, servidor autenticado por CA ou pin)
+    A->>A: gera chave ECDSA P-256 (nunca sai do agente)
+    A->>S: POST /v1/enroll {token de uso único, CSR}
+    S-->>A: {agent_id, certificado de cliente (CN = agent_id)}
+
+    Note over A,S: Sessão (WSS + mTLS, TLS 1.3)
+    A->>S: HELLO {proto_min, proto_max, agent_version, active_scan_enabled, buffered}
+    alt há versão comum
+        S-->>A: HELLO_ACK {proto, agent_id, heartbeat_seconds}
+        A->>S: RESULT … (reenvio do buffer, em ordem)
+        S-->>A: POLICY (assinado)
+        S-->>A: PING (assinado)
+        A->>S: CMD_ACK {accepted | rejected + code}
+        A->>S: RESULT {kind: pong}
+        S-->>A: ACK {result_ids}
+        loop a cada heartbeat_seconds
+            A->>S: HEARTBEAT {uptime, buffered, dropped}
+        end
+    else sem versão comum
+        S-->>A: UPGRADE_REQUIRED {server_proto_min, server_proto_max}
+        Note over A: segue coletando offline (buffer) e tenta de novo com backoff máximo
+    end
+```
+
+- **Conexão outbound:** o agente sempre abre a conexão. Nada escuta no agente.
+- **Autenticação do servidor:** `ASM_SERVER_CA_FILE` (CA interna; substitui as CAs do
+  sistema) e/ou `ASM_SERVER_PIN` (`sha256/<base64>` da chave pública do servidor). Sem um
+  dos dois o agente não sobe.
+- **Autenticação do agente:** certificado de cliente emitido pela CA interna no
+  pareamento. O `agent_id` vem do CN do certificado, nunca de um campo da mensagem.
+- **Token de pareamento:** uso único, guardado só como hash. Token recusado não é tentado
+  de novo: o operador precisa gerar outro.
+- **Reconexão:** backoff exponencial de 1 s a 60 s com jitter de ±20%. A sessão cai se o
+  servidor não responder ao ping do WebSocket; o servidor derruba o agente após 90 s sem
+  mensagens.
+
+## Envelope
+
+Toda mensagem é um objeto JSON:
+
+| Campo | Tipo | Obrigatório | Descrição |
+| :--- | :--- | :--- | :--- |
+| `type` | string | sim | Tipo da mensagem (tabela abaixo) |
+| `proto` | int | sim | Versão do protocolo da mensagem |
+| `id` | string | sim | Único por mensagem. Em comandos, volta em `CMD_ACK.cmd_id` |
+| `ts` | int64 | sim | Emissão, em ms Unix |
+| `exp` | int64 | comandos | Validade, em ms Unix. `exp - ts` ≤ 5 min |
+| `nonce` | string | comandos | Contra replay |
+| `to` | string | comandos | `agent_id` de destino |
+| `kid` | string | comandos | Id da chave de comando: 16 hex do SHA-256 da chave pública |
+| `sig` | string | comandos | Ed25519, base64url sem padding |
+| `payload` | objeto | conforme o tipo | Conteúdo do tipo, coberto byte a byte pela assinatura |
+
+Campos novos entram como opcionais e todo receptor ignora campos que não conhece. Remover
+um campo ou mudar seu significado exige nova versão maior.
+
+## Mensagens
+
+| Tipo | Sentido | Assinada | Payload |
+| :--- | :--- | :--- | :--- |
+| `HELLO` | agente → servidor | não | `agent_version`, `proto_min`, `proto_max`, `active_scan_enabled`, `buffered` |
+| `HEARTBEAT` | agente → servidor | não | `uptime_seconds`, `buffered`, `dropped` |
+| `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `active_check`), `observed_at`, `data` |
+| `CMD_ACK` | agente → servidor | não | `cmd_id`, `status` (`accepted`/`rejected`), `code`, `reason` |
+| `HELLO_ACK` | servidor → agente | não | `proto`, `agent_id`, `heartbeat_seconds` |
+| `UPGRADE_REQUIRED` | servidor → agente | não | `server_proto_min`, `server_proto_max` |
+| `ACK` | servidor → agente | não | `result_ids` |
+| `POLICY` | servidor → agente | **sim** | `scan_interval_seconds`, `allowed_cidrs`, `max_targets_per_cmd`, `max_concurrent_conns`, `allowed_ports`, `active_scan_enabled` |
+| `PING` | servidor → agente | **sim** | `{}` |
+| `RUN_SCAN` | servidor → agente | **sim** | `scan_id`, `cidrs` |
+| `EXEC_ACTIVE_CHECK` | servidor → agente | **sim** | `check` (`tcp_connect`, `banner_grab`, `http_get`), `target`, `port`, `timeout_ms` |
+
+Mensagens agente → servidor dispensam assinatura porque o canal já é autenticado pelo
+certificado mTLS do agente. Mensagens servidor → agente sem assinatura não mandam o
+agente fazer nada na rede. Exemplos de cada uma estão em
+[`testdata/v1/messages.jsonl`](testdata/v1/messages.jsonl).
+
+Neste momento `RUN_SCAN` e `EXEC_ACTIVE_CHECK` executam stubs (`"stub": true`, sem tocar a
+rede). A coleta real entra nos PRs de descoberta e de portas do Marco 1.
+
+## Assinatura de comandos
+
+A chave de comando é **Ed25519** e é separada da chave TLS (ECDSA, da CA interna): roubar o
+certificado do servidor não permite comandar agentes. O servidor a guarda em
+`ASM_COMMAND_KEY_FILE` (padrão `/var/lib/asm-server/keys/command.key`); o agente confia nas
+chaves públicas de `ASM_COMMAND_PUBKEY_FILE`, que pode ter mais de uma para rotação.
+
+Bytes assinados: cada campo abaixo, nesta ordem, prefixado pelo tamanho em `uint32`
+big-endian:
+
+```
+"asm-discovery/command/v1" | type | proto | id | ts | exp | nonce | to | kid | payload
+```
+
+`proto`, `ts` e `exp` vão como inteiros decimais em texto. `payload` vai com os bytes exatos
+do fio. O vetor de referência está em
+[`testdata/v1/signed_run_scan.json`](testdata/v1/signed_run_scan.json) (chave com semente
+`0x42` repetida 32 vezes).
+
+## O que o agente confere antes de executar
+
+Na ordem, cada falha gera `CMD_ACK` com `status: rejected`, um `code` e um registro no
+log local do agente:
+
+| Verificação | `code` |
+| :--- | :--- |
+| Tipo é um comando conhecido | `unknown_type` |
+| Tem assinatura | `unsigned` |
+| `kid` é de uma chave confiável | `unknown_key` |
+| Assinatura confere | `bad_signature` |
+| `proto` igual ao da sessão | `proto_mismatch` |
+| `to` é este agente | `wrong_agent` |
+| Tem `nonce` e `exp` | `bad_payload` |
+| `exp - ts` entre 0 e 5 min | `ttl_too_long` |
+| Não expirou (tolerância de 60 s de relógio) | `expired` |
+| Não foi emitido no futuro | `not_yet_valid` |
+| Não foi emitido antes do início do processo | `expired` |
+| `nonce` inédito | `replay` |
+| Payload válido | `bad_payload` |
+| Alvos dentro de `allowed_cidrs`, fora de `denied_cidrs`, dentro dos limites | `policy_denied` |
+| Scan Ativo ligado na política local | `kill_switch` |
+
+A política efetiva é a **interseção** da política local
+([`deploy/agent/policy.yaml`](../deploy/agent/policy.yaml)) com o `POLICY` do servidor: o
+servidor só restringe sub-redes, limites e portas, e não consegue ligar o kill-switch.
+
+## Buffer e idempotência
+
+Todo `RESULT` é gravado no buffer local (`$ASM_DATA_DIR/buffer.db`, SQLite em WAL com
+`synchronous=FULL`) antes de sair, e só é apagado depois do `ACK`. Ao reconectar, o agente
+reenvia o buffer em ordem, em páginas de 64, antes de liberar os envios ao vivo. A entrega
+é *at-least-once*: o servidor deduplica por `result_id` e confirma inclusive os
+duplicados. Limites: 7 dias ou 200 MB, descartando os mais antigos na mesma transação da
+gravação e contando a perda em `HEARTBEAT.dropped` (persistido no banco).

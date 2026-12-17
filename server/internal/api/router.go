@@ -1,7 +1,8 @@
 // Package api monta as rotas HTTP do asm-server.
 //
-// Neste esqueleto existem apenas /healthz, o prefixo reservado /api/ e a SPA.
-// Auth, RBAC, WebSocket de agentes e de UI entram nos PRs seguintes do Marco 1.
+// Rotas: /healthz, GET /api/agents, o prefixo reservado /api/ e a SPA. O
+// WebSocket de agentes fica num listener TLS separado (pacote agents). Auth,
+// RBAC e WebSocket de UI entram nos PRs seguintes do Marco 1.
 package api
 
 import (
@@ -13,6 +14,8 @@ import (
 	"path"
 	"strings"
 	"time"
+
+	"github.com/a190468/asm-discovery-docker/server/internal/agents"
 )
 
 // Options configura o roteador.
@@ -24,6 +27,13 @@ type Options struct {
 	Logger *slog.Logger
 	// Now permite fixar o relógio em testes. Padrão: time.Now.
 	Now func() time.Time
+	// Agents lista os agentes (hub WSS). nil = nenhum agente configurado.
+	Agents AgentLister
+}
+
+// AgentLister é a parte do hub de agentes que a API consulta.
+type AgentLister interface {
+	List() []agents.AgentInfo
 }
 
 // HealthResponse é o corpo de GET /healthz.
@@ -51,6 +61,16 @@ func NewRouter(o Options) http.Handler {
 			Commit:  o.Commit,
 			Time:    o.Now().UTC().Format(time.RFC3339),
 		})
+	})
+	// Estado dos agentes. TEMPORÁRIO sem autenticação: o login e o RBAC por rede
+	// chegam no PR de interface do Marco 1, que passa a proteger esta rota. Só
+	// expõe metadados (id, versão, horários), nunca dados de rede.
+	mux.HandleFunc("GET /api/agents", func(w http.ResponseWriter, _ *http.Request) {
+		list := []agents.AgentInfo{}
+		if o.Agents != nil {
+			list = o.Agents.List()
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"agents": list})
 	})
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})

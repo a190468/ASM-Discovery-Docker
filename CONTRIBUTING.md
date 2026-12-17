@@ -19,12 +19,12 @@ itens automáticos; o job `DoD` agrega os demais jobs e falha se qualquer um fal
 
 | Item | Como é verificado | Job do CI |
 | :--- | :--- | :--- |
-| `go test ./...` passa (com `-race`), `go vet` e `golangci-lint` sem apontamentos, código em `gofmt` | Automático, em `server/` e `agent/` | `Go (server)`, `Go (agent)` |
+| `go test ./...` passa (com `-race`), `go vet` e `golangci-lint` sem apontamentos, código em `gofmt` | Automático, em `proto/`, `server/` e `agent/` | `Go (proto)`, `Go (server)`, `Go (agent)` |
 | `tsc` sem erros e `vitest` passando em `web/` | Automático | `Web (tsc + vitest)` |
 | Imagens buildam para `linux/amd64` e `linux/arm64` | `docker buildx` multi-arch + execução do binário arm64 via QEMU | `Imagem server`, `Imagem agent` |
-| `docker compose up` sobe e `GET /healthz` responde 200 em até 60 s | [`scripts/compose-smoke.sh`](scripts/compose-smoke.sh) | `docker compose up + /healthz` |
-| Num PR com agente, o agente conecta ao servidor | Hoje o smoke test só exige o agente rodando sem reinícios. Passa a exigir a conexão no PR do protocolo WSS | `docker compose up + /healthz` |
-| Se mexe no protocolo WSS, há teste de contrato, e comando sem assinatura é rejeitado | Testes Go com prefixo `TestContract`, rodados no `go test` | `Go (*)` + revisão |
+| `docker compose up` sobe e `GET /healthz` responde 200 em até 60 s | [`scripts/compose-smoke.sh`](scripts/compose-smoke.sh) | `docker compose up + /healthz + agente conectado` |
+| O agente conecta ao servidor | O smoke test exige, em até 60 s, um agente em `GET /api/agents` com `connected: true` e `last_ping_ok` preenchido (pareamento + WSS/mTLS + PING assinado respondido) e nenhum comando recusado | `docker compose up + /healthz + agente conectado` |
+| Teste de contrato do protocolo WSS, e comando sem assinatura ou com assinatura inválida é rejeitado | Testes Go `TestContract*` em `proto/`, `server/` e `agent/`. O job confere que os testes obrigatórios existem e passam, e avisa quando os vetores em `proto/testdata/` mudam | `Contrato do protocolo WSS` |
 | A documentação acompanha a mudança (README, ARCHITECTURE ou ADR) | Revisão humana, pelo checklist do PR | — |
 
 ### Por tipo de PR
@@ -50,6 +50,7 @@ Compose, e `golangci-lint` v2.
 
 ```bash
 make test     # go test + vitest
+make test-contract  # só os TestContract* do protocolo
 make lint     # gofmt, go vet, golangci-lint e tsc
 make smoke    # docker compose up + /healthz 200 em até 60 s
 make images   # buildx multi-arch (amd64 + arm64), sem push

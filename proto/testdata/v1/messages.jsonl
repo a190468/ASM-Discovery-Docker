@@ -1,0 +1,11 @@
+{"type":"HELLO","proto":1,"id":"msg_1","ts":1797508800000,"payload":{"agent_version":"0.1.0","proto_min":1,"proto_max":1,"active_scan_enabled":false,"buffered":3}}
+{"type":"HELLO_ACK","proto":1,"id":"msg_1","ts":1797508800000,"payload":{"proto":1,"agent_id":"agt_0123456789abcdef","heartbeat_seconds":30}}
+{"type":"UPGRADE_REQUIRED","proto":1,"id":"msg_1","ts":1797508800000,"payload":{"server_proto_min":2,"server_proto_max":3}}
+{"type":"HEARTBEAT","proto":1,"id":"msg_1","ts":1797508800000,"payload":{"uptime_seconds":3600,"buffered":0,"dropped":0}}
+{"type":"RESULT","proto":1,"id":"msg_1","ts":1797508800000,"payload":{"result_id":"res_1","cmd_id":"cmd_1","kind":"scan","observed_at":1797508800000,"data":{"stub":true,"devices":[]}}}
+{"type":"ACK","proto":1,"id":"msg_1","ts":1797508800000,"payload":{"result_ids":["res_1","res_2"]}}
+{"type":"CMD_ACK","proto":1,"id":"msg_1","ts":1797508800000,"payload":{"cmd_id":"cmd_1","status":"rejected","code":"unsigned","reason":"comando sem assinatura"}}
+{"type":"POLICY","proto":1,"id":"msg_1","ts":1797508800000,"payload":{"scan_interval_seconds":600,"allowed_cidrs":["192.168.0.0/24"],"max_targets_per_cmd":256,"max_concurrent_conns":6,"allowed_ports":[22,80,443],"active_scan_enabled":false}}
+{"type":"PING","proto":1,"id":"msg_1","ts":1797508800000,"payload":{}}
+{"type":"RUN_SCAN","proto":1,"id":"msg_1","ts":1797508800000,"payload":{"scan_id":"scan_1","cidrs":["192.168.0.0/24"]}}
+{"type":"EXEC_ACTIVE_CHECK","proto":1,"id":"msg_1","ts":1797508800000,"payload":{"check":"banner_grab","target":"192.168.0.10","port":22,"timeout_ms":3000}}

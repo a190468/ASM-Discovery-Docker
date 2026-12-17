@@ -1,0 +1,1 @@
+{"type":"RUN_SCAN","proto":1,"id":"cmd_000000000000000000000001","ts":1797508800000,"exp":1797508860000,"nonce":"n_000000000000000000000001","to":"agt_0123456789abcdef","kid":"3097e2dee2cb4a34","sig":"oA8WxSCICUR2-X9z5gcVDWJQ-WBB1hLjeEtW8D6Iagc0IR8mQZ2uHxQI5bHW4FFiXC93oWrf9hQt5gVc6TUfCw","payload":{"scan_id":"scan_1","cidrs":["192.168.0.0/24"]}}

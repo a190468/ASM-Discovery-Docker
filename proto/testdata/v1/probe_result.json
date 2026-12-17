@@ -2,7 +2,7 @@
   "probe_id": "probe_1",
   "started_at": 1797508800000,
   "finished_at": 1797508842000,
-  "catalog": "provisoria-2026-12-17",
+  "catalog": "v0.8.5-apendice-a",
   "tcp_ports": [
     22,
     23,

@@ -1,172 +1,156 @@
 # Catálogo de portas do Controlled Port Prober (ARCHITECTURE.md §3.2).
 #
-# ATENÇÃO: lista PROVISÓRIA. O Apêndice A do manual v0.8.5 (94 TCP + 10 UDP) não está
-# no repositório; esta lista foi montada a partir das regras de risco do §3.2 e dos
-# aparelhos comuns em redes domésticas e de pequenos escritórios. Para trocar pela
-# lista oficial, edite só este arquivo: o código não conhece portas específicas,
-# e o teste TestCatalogShape confere a contagem (94 + 10) e os campos.
+# Lista OFICIAL da v0.8.5: Apêndice A do Manual do usuário v0.8.5 ("Portas testadas"),
+# igual a NetUtil.HomeTCPPorts (94 TCP) e PortProber.UDPPorts (10 UDP) do projeto Xojo.
+# A ordem das portas TCP é a do original e também é a ordem de despacho "porta por porta".
+# Os textos de "why" são os nomes de serviço do original (NetUtil.TCPServiceName).
+#
+# Payloads UDP: os mesmos pedidos de leitura do original (PortProber.UDPPayloads), fixados
+# em bytes porque o catálogo guarda um payload estático por serviço. Diferenças conhecidas
+# em relação ao original estão anotadas em cada serviço.
 #
 # Campos:
 #   version  muda a cada alteração da lista; vai no PROBE_RESULT (campo catalog).
-#   tcp      port, service (nome curto) e why (por que a porta está aqui).
+#   tcp      port, service (nome curto) e why (o que costuma ser).
 #   udp      idem, mais o payload específico do serviço: payload_hex (bytes em hex,
 #            espaços ignorados) ou payload_text (texto; use \r\n nas strings).
-#            O payload nunca leva senha nem altera estado do aparelho.
-version: "provisoria-2026-12-17"
+#            O payload nunca leva senha de escrita nem altera estado do aparelho.
+version: "v0.8.5-apendice-a"
 
 tcp:
-  # --- Acesso remoto e shells (regras Telnet, FTP, ADB do §3.2) ---
-  - {port: 21,    service: ftp,          why: "Regra de risco FTP (§3.2)"}
-  - {port: 22,    service: ssh,          why: "Administração remota; roteadores, NAS, Raspberry Pi"}
-  - {port: 23,    service: telnet,       why: "Regra de risco Telnet (§3.2); câmeras e roteadores baratos"}
-  - {port: 2323,  service: telnet-alt,   why: "Regra de risco Telnet (§3.2); porta usada por botnets IoT"}
-  - {port: 513,   service: rlogin,       why: "Shell legado sem criptografia"}
-  - {port: 514,   service: rsh,          why: "Shell legado sem criptografia"}
-  - {port: 3389,  service: rdp,          why: "Área de trabalho remota do Windows"}
-  - {port: 5800,  service: vnc-http,     why: "VNC via navegador"}
-  - {port: 5900,  service: vnc,          why: "Acesso remoto de tela; muitas vezes sem senha"}
-  - {port: 5901,  service: vnc-1,        why: "VNC, tela :1"}
-  - {port: 5985,  service: winrm,        why: "Gerenciamento remoto do Windows (HTTP)"}
-  - {port: 5986,  service: winrm-tls,    why: "Gerenciamento remoto do Windows (HTTPS)"}
-  - {port: 5555,  service: adb,          why: "Regra de risco ADB (§3.2); TV boxes Android"}
-
-  # --- Painéis web e administração (regra Painel Admin HTTP e TLS do §3.2) ---
-  - {port: 80,    service: http,         why: "Regra Painel Admin HTTP (§3.2)"}
-  - {port: 81,    service: http-alt,     why: "Painel de DVR/câmeras"}
-  - {port: 443,   service: https,        why: "Regra TLS 1.0/certificado expirado (§3.2)"}
-  - {port: 8000,  service: http-8000,    why: "Painel de câmeras (Hikvision) e apps de desenvolvimento"}
-  - {port: 8008,  service: http-8008,    why: "Google Cast e painéis alternativos"}
-  - {port: 8080,  service: http-proxy,   why: "Painel alternativo de roteadores, NAS (QNAP) e proxies"}
-  - {port: 8081,  service: http-8081,    why: "Painel alternativo de câmeras e roteadores"}
-  - {port: 8443,  service: https-alt,    why: "Regra TLS (§3.2); UniFi, painéis HTTPS"}
-  - {port: 8888,  service: http-8888,    why: "Painéis alternativos e servidores de desenvolvimento"}
-  - {port: 9000,  service: http-9000,    why: "Portainer e painéis de gerenciamento"}
-  - {port: 9443,  service: https-9443,   why: "Regra TLS (§3.2); Portainer HTTPS"}
-  - {port: 10000, service: webmin,       why: "Webmin (administração de servidor Linux)"}
-  - {port: 9090,  service: cockpit,      why: "Cockpit e Prometheus"}
-  - {port: 3000,  service: http-3000,    why: "Grafana e painéis de desenvolvimento; LG webOS"}
-
-  # --- Roteador e borda (regra UPnP IGD e painel do roteador do §3.2) ---
-  - {port: 53,    service: dns,          why: "DNS do roteador (checagem de DNS do §3.2)"}
-  - {port: 7547,  service: tr069,        why: "TR-069/CWMP do provedor; alvo de ataques em massa"}
-  - {port: 4567,  service: tr069-alt,    why: "TR-069 alternativo em roteadores de provedor"}
-  - {port: 2869,  service: upnp-http,    why: "UPnP (Windows SSDP/host de dispositivos)"}
-  - {port: 5000,  service: upnp-5000,    why: "Regra UPnP IGD (§3.2): descrição XML do roteador; Synology HTTP"}
-  - {port: 49152, service: upnp-49152,   why: "Regra UPnP IGD (§3.2): controle SOAP em muitos roteadores"}
-  - {port: 52869, service: upnp-realtek, why: "UPnP de chips Realtek, explorado por botnets"}
-  - {port: 37215, service: huawei-upnp,  why: "Serviço de roteadores Huawei explorado por botnets"}
-  - {port: 8291,  service: winbox,       why: "Administração MikroTik (Winbox)"}
-  - {port: 8728,  service: mikrotik-api, why: "API MikroTik sem TLS"}
-  - {port: 8729,  service: mikrotik-api-tls, why: "API MikroTik com TLS"}
-  - {port: 1723,  service: pptp,         why: "VPN PPTP (criptografia fraca)"}
-  - {port: 1080,  service: socks,        why: "Proxy SOCKS aberto"}
-  - {port: 3128,  service: squid,        why: "Proxy HTTP aberto"}
-
-  # --- Compartilhamento de arquivos (regra SMBv1 do §3.2) ---
-  - {port: 139,   service: netbios-ssn,  why: "SMB sobre NetBIOS"}
-  - {port: 445,   service: smb,          why: "Regra de risco SMBv1 (§3.2)"}
-  - {port: 135,   service: msrpc,        why: "RPC do Windows"}
-  - {port: 111,   service: rpcbind,      why: "Portmapper (NFS e serviços RPC)"}
-  - {port: 2049,  service: nfs,          why: "Compartilhamento NFS"}
-  - {port: 548,   service: afp,          why: "Compartilhamento Apple (AFP), NAS antigos"}
-  - {port: 873,   service: rsync,        why: "rsync, às vezes sem autenticação"}
-  - {port: 5001,  service: synology-https, why: "Regra TLS (§3.2): painel HTTPS do Synology"}
-  - {port: 32400, service: plex,         why: "Plex Media Server"}
-  - {port: 8096,  service: jellyfin,     why: "Jellyfin/Emby"}
-  - {port: 9091,  service: transmission, why: "Painel do Transmission (torrent)"}
-
-  # --- Impressoras ---
-  - {port: 515,   service: lpd,          why: "Impressão LPD"}
-  - {port: 631,   service: ipp,          why: "Impressão IPP/CUPS"}
-  - {port: 5357,  service: wsdapi,       why: "WSDAPI (impressoras e Windows anunciados por WS-Discovery)"}
-  - {port: 9100,  service: jetdirect,    why: "Impressão RAW (JetDirect), aceita qualquer trabalho"}
-
-  # --- Câmeras e DVR ---
-  - {port: 554,   service: rtsp,         why: "Vídeo de câmeras (RTSP), muitas vezes sem senha"}
-  - {port: 8554,  service: rtsp-alt,     why: "RTSP alternativo"}
-  - {port: 37777, service: dahua,        why: "Protocolo de DVR/câmeras Dahua"}
-  - {port: 34567, service: xmeye,        why: "DVR XiongMai/XMEye, histórico de falhas graves"}
-  - {port: 8899,  service: onvif-alt,    why: "ONVIF em câmeras genéricas"}
-
-  # --- Casa conectada e IoT ---
-  - {port: 1883,  service: mqtt,         why: "MQTT sem TLS (automação residencial)"}
-  - {port: 8883,  service: mqtt-tls,     why: "MQTT com TLS"}
-  - {port: 8123,  service: home-assistant, why: "Home Assistant"}
-  - {port: 1880,  service: node-red,     why: "Node-RED, muitas vezes sem senha"}
-  - {port: 6668,  service: tuya,         why: "Protocolo local de tomadas e lâmpadas Tuya"}
-  - {port: 9999,  service: tplink-kasa,  why: "Protocolo local TP-Link Kasa (sem autenticação)"}
-  - {port: 55443, service: yeelight,     why: "Controle LAN de lâmpadas Yeelight"}
-  - {port: 1400,  service: sonos,        why: "Controle de caixas Sonos"}
-  - {port: 8009,  service: googlecast,   why: "Google Cast (Chromecast, TVs)"}
-  - {port: 8060,  service: roku,         why: "Controle externo Roku (ECP)"}
-  - {port: 7000,  service: airplay,      why: "AirPlay (Apple TV, macOS)"}
-  - {port: 62078, service: iphone-sync,  why: "Serviço de sincronização do iPhone/iPad"}
-  - {port: 8001,  service: samsung-tv,   why: "API de controle de TVs Samsung"}
-  - {port: 8002,  service: samsung-tv-tls, why: "API de controle de TVs Samsung (TLS)"}
-  - {port: 49153, service: wemo,         why: "Tomadas Belkin WeMo (UPnP sem autenticação)"}
-  - {port: 502,   service: modbus,       why: "Modbus (inversores solares, automação) sem autenticação"}
-
-  # --- Bancos de dados e serviços que não deveriam estar expostos ---
-  - {port: 1433,  service: mssql,        why: "SQL Server"}
-  - {port: 3306,  service: mysql,        why: "MySQL/MariaDB (NAS e servidores domésticos)"}
-  - {port: 5432,  service: postgresql,   why: "PostgreSQL"}
-  - {port: 6379,  service: redis,        why: "Redis, em geral sem senha"}
-  - {port: 27017, service: mongodb,      why: "MongoDB, em geral sem senha"}
-  - {port: 9200,  service: elasticsearch, why: "Elasticsearch, em geral sem senha"}
-  - {port: 11211, service: memcached,    why: "Memcached sem autenticação"}
-  - {port: 5984,  service: couchdb,      why: "CouchDB"}
-
-  # --- Contêineres e infraestrutura ---
-  - {port: 2375,  service: docker,       why: "API do Docker sem TLS: controle total do host"}
-  - {port: 2376,  service: docker-tls,   why: "API do Docker com TLS"}
-  - {port: 6443,  service: kubernetes,   why: "API do Kubernetes"}
-  - {port: 10250, service: kubelet,      why: "Kubelet"}
-
-  # --- Diretório, e-mail e voz ---
-  - {port: 389,   service: ldap,         why: "LDAP/Active Directory"}
-  - {port: 25,    service: smtp,         why: "SMTP (relay aberto em NAS e servidores)"}
-  - {port: 5060,  service: sip,          why: "SIP sobre TCP (telefones IP e ATAs)"}
-  - {port: 6000,  service: x11,          why: "Servidor X11 aberto: captura de tela e teclado"}
-  - {port: 8086,  service: influxdb,     why: "InfluxDB (telemetria doméstica), em geral sem senha"}
+  - {port: 21, service: ftp, why: "FTP: transferência de arquivos sem criptografia (regra de risco FTP)"}
+  - {port: 22, service: ssh, why: "SSH: acesso remoto (prioridade no Guia, etapa 3)"}
+  - {port: 23, service: telnet, why: "Telnet: acesso remoto sem criptografia (regra de risco Telnet)"}
+  - {port: 25, service: smtp, why: "e-mail (SMTP)"}
+  - {port: 53, service: dns, why: "DNS"}
+  - {port: 80, service: http, why: "web (HTTP); checagem de painel em HTTP"}
+  - {port: 81, service: http-81, why: "web alternativo (câmeras); checagem de painel em HTTP"}
+  - {port: 88, service: http-88, why: "web alternativo (câmeras)"}
+  - {port: 110, service: pop3, why: "e-mail (POP3)"}
+  - {port: 111, service: rpcbind, why: "RPC (Linux/NAS)"}
+  - {port: 135, service: msrpc, why: "RPC do Windows"}
+  - {port: 139, service: netbios-ssn, why: "NetBIOS (compartilhamento do Windows)"}
+  - {port: 143, service: imap, why: "e-mail (IMAP)"}
+  - {port: 443, service: https, why: "web (HTTPS); checagem de TLS 1.0 e certificado vencido"}
+  - {port: 445, service: smb, why: "compartilhamento de arquivos (SMB); regra de risco SMBv1"}
+  - {port: 515, service: lpd, why: "impressão (LPD)"}
+  - {port: 548, service: afp, why: "compartilhamento Apple (AFP)"}
+  - {port: 554, service: rtsp, why: "vídeo (RTSP, câmeras)"}
+  - {port: 587, service: submission, why: "e-mail (envio)"}
+  - {port: 631, service: ipp, why: "impressão (IPP)"}
+  - {port: 873, service: rsync, why: "backup (rsync)"}
+  - {port: 993, service: imaps, why: "e-mail seguro (IMAPS)"}
+  - {port: 995, service: pop3s, why: "e-mail seguro (POP3S)"}
+  - {port: 1080, service: socks, why: "proxy SOCKS"}
+  - {port: 1194, service: openvpn, why: "VPN (OpenVPN)"}
+  - {port: 1400, service: sonos, why: "Sonos"}
+  - {port: 1723, service: pptp, why: "VPN antiga (PPTP)"}
+  - {port: 1880, service: node-red, why: "Node-RED (automação)"}
+  - {port: 1883, service: mqtt, why: "MQTT (casa inteligente)"}
+  - {port: 1900, service: upnp, why: "UPnP"}
+  - {port: 2049, service: nfs, why: "compartilhamento NFS"}
+  - {port: 2222, service: ssh-alt, why: "SSH alternativo"}
+  - {port: 2323, service: telnet-alt, why: "Telnet alternativo (IoT); regra de risco Telnet"}
+  - {port: 2869, service: upnp-windows, why: "UPnP do Windows"}
+  - {port: 3000, service: http-3000, why: "painel web de desenvolvimento"}
+  - {port: 3074, service: xbox-live, why: "Xbox Live"}
+  - {port: 3128, service: http-proxy, why: "proxy web"}
+  - {port: 3283, service: apple-remote-desktop, why: "Apple Remote Desktop"}
+  - {port: 3306, service: mysql, why: "banco de dados MySQL"}
+  - {port: 3389, service: rdp, why: "área de trabalho remota (RDP)"}
+  - {port: 3689, service: daap, why: "compartilhamento de música (DAAP)"}
+  - {port: 4567, service: tr069-alt, why: "gerência remota da operadora (TR-069)"}
+  - {port: 5000, service: http-5000, why: "painel web / UPnP / AirPlay; checagem de painel em HTTP"}
+  - {port: 5001, service: https-5001, why: "painel web seguro (NAS); checagem de TLS"}
+  - {port: 5353, service: mdns, why: "mDNS"}
+  - {port: 5357, service: wsd, why: "descoberta do Windows (WSD)"}
+  - {port: 5431, service: upnp-router, why: "UPnP do roteador"}
+  - {port: 5432, service: postgresql, why: "banco de dados PostgreSQL"}
+  - {port: 5555, service: adb, why: "depuração Android (ADB); regra de risco ADB"}
+  - {port: 5900, service: vnc, why: "tela remota (VNC)"}
+  - {port: 5938, service: teamviewer, why: "TeamViewer"}
+  - {port: 5985, service: winrm, why: "gerência remota do Windows (WinRM)"}
+  - {port: 6379, service: redis, why: "banco de dados Redis"}
+  - {port: 6466, service: androidtv-remote, why: "controle remoto Android TV"}
+  - {port: 6467, service: androidtv-remote-2, why: "controle remoto Android TV"}
+  - {port: 6668, service: tuya, why: "Tuya (tomadas e lâmpadas)"}
+  - {port: 7000, service: airplay, why: "AirPlay"}
+  - {port: 7547, service: tr069, why: "gerência remota da operadora (TR-069)"}
+  - {port: 8000, service: http-8000, why: "web alternativo / câmeras Hikvision; checagem de painel em HTTP"}
+  - {port: 8001, service: samsung-tv, why: "TV Samsung / web alternativo"}
+  - {port: 8002, service: samsung-tv-tls, why: "TV Samsung (seguro)"}
+  - {port: 8008, service: googlecast, why: "Chromecast / Google Cast; checagem de painel em HTTP"}
+  - {port: 8009, service: googlecast-tls, why: "Chromecast / Google Cast"}
+  - {port: 8060, service: roku, why: "Roku"}
+  - {port: 8080, service: http-8080, why: "web alternativo; checagem de painel em HTTP"}
+  - {port: 8081, service: http-8081, why: "web alternativo; checagem de painel em HTTP"}
+  - {port: 8088, service: http-8088, why: "web alternativo; checagem de painel em HTTP"}
+  - {port: 8090, service: http-8090, why: "web alternativo; checagem de painel em HTTP"}
+  - {port: 8096, service: jellyfin, why: "Jellyfin (mídia)"}
+  - {port: 8123, service: home-assistant, why: "Home Assistant"}
+  - {port: 8200, service: dlna, why: "servidor de mídia (DLNA)"}
+  - {port: 8291, service: winbox, why: "MikroTik Winbox"}
+  - {port: 8443, service: https-8443, why: "web seguro alternativo; checagem de TLS"}
+  - {port: 8554, service: rtsp-alt, why: "vídeo (RTSP alternativo)"}
+  - {port: 8728, service: mikrotik-api, why: "MikroTik API"}
+  - {port: 8883, service: mqtt-tls, why: "MQTT seguro"}
+  - {port: 8888, service: http-8888, why: "web alternativo; checagem de painel em HTTP"}
+  - {port: 8899, service: onvif, why: "câmera (ONVIF)"}
+  - {port: 9000, service: http-9000, why: "web alternativo; checagem de painel em HTTP"}
+  - {port: 9090, service: http-9090, why: "web alternativo"}
+  - {port: 9091, service: transmission, why: "Transmission (torrent)"}
+  - {port: 9100, service: jetdirect, why: "impressão direta"}
+  - {port: 9443, service: https-9443, why: "web seguro alternativo; checagem de TLS"}
+  - {port: 10000, service: webmin, why: "Webmin (administração); checagem de painel em HTTP"}
+  - {port: 27017, service: mongodb, why: "banco de dados MongoDB"}
+  - {port: 32400, service: plex, why: "Plex (mídia)"}
+  - {port: 34567, service: xmeye, why: "DVR/câmera (XMEye)"}
+  - {port: 37215, service: huawei-mgmt, why: "roteador Huawei (gerência)"}
+  - {port: 37777, service: dahua, why: "DVR/câmera Dahua"}
+  - {port: 49152, service: upnp-49152, why: "UPnP"}
+  - {port: 49153, service: upnp-49153, why: "UPnP"}
+  - {port: 52869, service: miniupnp, why: "UPnP do roteador (miniupnp)"}
+  - {port: 55443, service: yeelight, why: "lâmpada Yeelight"}
+  - {port: 62078, service: iphone-sync, why: "sincronização iPhone/iPad"}
 
 udp:
   - port: 53
     service: dns
-    why: "DNS do roteador e resolvedores abertos. Consulta STATUS (opcode 2), que não dispara recursão para a internet"
-    payload_hex: "a5 d1 10 00 00 00 00 00 00 00 00 00"
+    why: "DNS. Pergunta pelos servidores da raiz (NS de \".\"), sem recursão; qualquer resposta, até \"recusado\", conta"
+    payload_hex: "a5 d1 0000 0001 0000 0000 0000 00 0002 0001"
   - port: 123
     service: ntp
-    why: "NTP; servidores mal configurados servem para amplificação"
-    payload_hex: "e3 00 06 ec 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000"
+    why: "NTP (hora). Pedido de cliente v4 modo 3, 48 bytes. O original sorteia os 8 bytes do transmit timestamp; aqui são fixos"
+    payload_hex: "23 00 00 00 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 41534d2d70726f62"
   - port: 137
     service: netbios-ns
-    why: "NetBIOS (nomes Windows/Samba). NBSTAT unicast, como na descoberta"
+    why: "NetBIOS. Tabela de nomes (NBSTAT para \"*\"), o mesmo pedido da descoberta"
     payload_hex: "a5 d2 00 00 00 01 00 00 00 00 00 00 20 43 4b 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 00 00 21 00 01"
   - port: 161
     service: snmp
-    why: "Regra SNMP community public (§3.2). GetRequest v1 de sysDescr com community public, sem SET"
-    payload_hex: "30 29 02 01 00 04 06 70 75 62 6c 69 63 a0 1c 02 04 41 53 4d 01 02 01 00 02 01 00 30 0e 30 0c 06 08 2b 06 01 02 01 01 01 00 05 00"
-  - port: 623
-    service: ipmi
-    why: "IPMI/BMC de servidores (gerenciamento fora de banda). Get Channel Authentication Capabilities, sem sessão"
-    payload_hex: "06 00 ff 07 00 00 00 00 00 00 00 00 00 09 20 18 c8 81 00 38 8e 04 b5"
+    why: "SNMP. GetRequest v2c de sysDescr com a comunidade padrão public (só leitura). O original manda também uma descoberta SNMPv3 sem usuário (RFC 3414 §4), que o catálogo de payload único ainda não comporta"
+    payload_hex: "30 29 02 01 01 04 06 70 75 62 6c 69 63 a0 1c 02 04 12 34 56 78 02 01 00 02 01 00 30 0e 30 0c 06 08 2b 06 01 02 01 01 01 00 05 00"
   - port: 1900
     service: ssdp
-    why: "Regra UPnP IGD (§3.2). M-SEARCH unicast"
+    why: "SSDP/UPnP. M-SEARCH direto para o aparelho. O original põe o IP do aparelho no HOST; aqui vai o endereço multicast padrão"
     payload_text: "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n"
   - port: 3702
     service: ws-discovery
-    why: "WS-Discovery (impressoras, câmeras ONVIF, Windows). Probe unicast"
-    payload_text: "<?xml version=\"1.0\" encoding=\"utf-8\"?><soap:Envelope xmlns:soap=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:wsa=\"http://schemas.xmlsoap.org/ws/2004/08/addressing\" xmlns:wsd=\"http://schemas.xmlsoap.org/ws/2005/04/discovery\"><soap:Header><wsa:To>urn:schemas-xmlsoap-org:ws:2005:04:discovery</wsa:To><wsa:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</wsa:Action><wsa:MessageID>urn:uuid:7a3c1f2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b</wsa:MessageID></soap:Header><soap:Body><wsd:Probe/></soap:Body></soap:Envelope>"
+    why: "WS-Discovery (câmeras ONVIF, impressoras). Probe direto. O original sorteia o MessageID a cada envio"
+    payload_text: "<?xml version=\"1.0\" encoding=\"UTF-8\"?><e:Envelope xmlns:e=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:w=\"http://schemas.xmlsoap.org/ws/2004/08/addressing\" xmlns:d=\"http://schemas.xmlsoap.org/ws/2005/04/discovery\"><e:Header><w:MessageID>uuid:7a3c1f2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b</w:MessageID><w:To e:mustUnderstand=\"true\">urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To><w:Action e:mustUnderstand=\"true\">http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action></e:Header><e:Body><d:Probe/></e:Body></e:Envelope>"
   - port: 5060
     service: sip
-    why: "SIP (telefones IP, ATAs). OPTIONS, que não inicia chamada"
-    payload_text: "OPTIONS sip:asm@asm SIP/2.0\r\nVia: SIP/2.0/UDP asm;branch=z9hG4bK-asm-probe;rport\r\nFrom: <sip:asm@asm>;tag=asm\r\nTo: <sip:asm@asm>\r\nCall-ID: asm-probe\r\nCSeq: 1 OPTIONS\r\nMax-Forwards: 0\r\nContent-Length: 0\r\n\r\n"
+    why: "SIP (telefonia VoIP). OPTIONS: não chama, não toca, não registra. O original põe o IP e a porta locais em Via/From/Contact; aqui vão fixos e o rport faz a resposta voltar à porta de origem"
+    payload_text: "OPTIONS sip:asm@asm SIP/2.0\r\nVia: SIP/2.0/UDP asm;branch=z9hG4bK-asm-probe;rport\r\nMax-Forwards: 70\r\nTo: <sip:asm@asm>\r\nFrom: <sip:asm@asm>;tag=asm\r\nCall-ID: asm-probe\r\nCSeq: 1 OPTIONS\r\nContact: <sip:asm@asm>\r\nAccept: application/sdp\r\nContent-Length: 0\r\n\r\n"
+  - port: 5351
+    service: nat-pmp
+    why: "NAT-PMP (roteadores). Pergunta o IP externo (versão 0, operação 0). Só leitura"
+    payload_hex: "00 00"
   - port: 5353
     service: mdns
-    why: "mDNS/Bonjour. Consulta unicast (legacy unicast) de _services._dns-sd._udp.local"
+    why: "mDNS (Bonjour) em unicast (RFC 6762 §6.7): lista de tipos de serviço anunciados"
     payload_hex: "a5 d3 00 00 00 01 00 00 00 00 00 00 09 5f 73 65 72 76 69 63 65 73 07 5f 64 6e 73 2d 73 64 04 5f 75 64 70 05 6c 6f 63 61 6c 00 00 0c 00 01"
   - port: 5683
     service: coap
-    why: "CoAP (IoT, usado em amplificação). GET /.well-known/core"
+    why: "CoAP (casa inteligente). GET /.well-known/core, mensagem confirmável"
     payload_hex: "40 01 a5 d4 bb 2e 77 65 6c 6c 2d 6b 6e 6f 77 6e 04 63 6f 72 65"

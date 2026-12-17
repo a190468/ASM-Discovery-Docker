@@ -205,7 +205,7 @@ func TestCatalogShape(t *testing.T) {
 		}
 	}
 	// Tamanhos fixos dos protocolos binários, contra erro de digitação no hex.
-	for port, size := range map[int]int{53: 12, 123: 48, 137: 50, 5353: 46} {
+	for port, size := range map[int]int{53: 17, 123: 48, 137: 50, 5351: 2, 5353: 46, 5683: 21} {
 		if u, _ := c.udp(port); len(u.Payload) != size {
 			t.Errorf("udp/%d: payload com %d bytes, esperava %d", port, len(u.Payload), size)
 		}

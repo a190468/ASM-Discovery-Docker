@@ -402,7 +402,7 @@ func TestClassificationAndNameFromSignals(t *testing.T) {
 func TestPurgeRaw(t *testing.T) {
 	te := newTest(t)
 	te.scan(dev("192.168.0.10", "aa:aa:aa:aa:aa:01"))
-	te.now = te.now.Add(31 * 24 * time.Hour)
+	te.now = te.now.Add(91 * 24 * time.Hour)
 	te.scan(dev("192.168.0.10", "aa:aa:aa:aa:aa:01"))
 	n, err := te.e.PurgeRaw(ctx)
 	if err != nil || n != 1 {

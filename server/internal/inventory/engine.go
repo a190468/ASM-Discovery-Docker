@@ -43,8 +43,8 @@ const DefaultNetwork = "net_default"
 const AbsentAfter = 2
 
 // RawRetention é por quanto tempo a evidência bruta (results.data) é guardada
-// (ARCHITECTURE.md §6.6).
-const RawRetention = 30 * 24 * time.Hour
+// (ARCHITECTURE.md §6.6; 90 dias por paridade com a v0.8.5).
+const RawRetention = 90 * 24 * time.Hour
 
 // Estados de presença (devices.presence_state).
 const (

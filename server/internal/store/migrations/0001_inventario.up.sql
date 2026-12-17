@@ -186,7 +186,7 @@ CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log é append-only'); END;
 
 -- Resultados recebidos dos agentes: deduplicação por result_id (ACK só depois
--- do commit) e evidência bruta. data é apagado depois de 30 dias (§6.6); a
+-- do commit) e evidência bruta. data é apagado depois de 90 dias (§6.6); a
 -- linha some junto, bem depois do limite de 7 dias do buffer do agente.
 CREATE TABLE results (
   result_id   TEXT PRIMARY KEY,

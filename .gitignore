@@ -1,0 +1,23 @@
+# Go
+*.test
+*.out
+/bin/
+
+# Web
+node_modules/
+web/dist/
+web/coverage/
+web/test-results/
+web/playwright-report/
+
+# SPA embutida no servidor: preenchida no build
+server/internal/webui/dist/*
+!server/internal/webui/dist/.gitkeep
+
+# Ambiente local
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/

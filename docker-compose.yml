@@ -1,0 +1,59 @@
+# Modo standalone (Marco 1): asm-server + asm-agent no mesmo host Linux.
+# Ver docs/ARCHITECTURE.md §6.7.
+#
+#   docker compose up -d --build
+#   curl http://localhost:8080/healthz
+#
+# O agente usa network_mode: host e só funciona com acesso L2 real em host Linux
+# (bare metal, VM em bridge ou Raspberry Pi). Docker Desktop no macOS/Windows sobe
+# os containers, mas o agente não enxerga a LAN.
+
+name: asm-discovery
+
+x-build-args: &build-args
+  VERSION: ${ASM_VERSION:-dev}
+  COMMIT: ${ASM_COMMIT:-unknown}
+
+services:
+  asm-server:
+    image: ghcr.io/a190468/asm-server:${ASM_VERSION:-dev}
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      args: *build-args
+    restart: unless-stopped
+    ports:
+      - "${ASM_HTTP_PORT:-8080}:8080"
+    environment:
+      ASM_LOG_LEVEL: ${ASM_LOG_LEVEL:-info}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  asm-agent:
+    image: ghcr.io/a190468/asm-agent:${ASM_VERSION:-dev}
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+      args: *build-args
+    restart: unless-stopped
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      ASM_SERVER_URL: ws://127.0.0.1:${ASM_HTTP_PORT:-8080}/ws/agent
+      ASM_LOG_LEVEL: ${ASM_LOG_LEVEL:-info}
+    volumes:
+      - asm-agent-data:/var/lib/asm-agent
+    depends_on:
+      asm-server:
+        condition: service_healthy
+
+volumes:
+  asm-agent-data:

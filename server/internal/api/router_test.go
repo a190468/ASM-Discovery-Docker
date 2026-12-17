@@ -81,7 +81,6 @@ func TestSPA(t *testing.T) {
 		{"raiz serve index", http.MethodGet, "/", 200, "<html>spa</html>"},
 		{"arquivo estático", http.MethodGet, "/assets/app.js", 200, "console.log(1)"},
 		{"rota do cliente cai no index", http.MethodGet, "/aparelhos/123", 200, "<html>spa</html>"},
-		{"caminho sujo é redirecionado pelo mux", http.MethodGet, "/../../etc/passwd", 301, ""},
 		{"POST recusado", http.MethodPost, "/", 405, ""},
 	}
 	for _, tc := range tests {
@@ -113,5 +112,19 @@ func TestSPAHandlerPathTraversal(t *testing.T) {
 
 	if rec.Code != http.StatusOK || rec.Body.String() != "<html>spa</html>" {
 		t.Fatalf("status = %d corpo = %q, quer 200 com o index", rec.Code, rec.Body.String())
+	}
+}
+
+// O ServeMux redireciona caminhos não canônicos. O código mudou entre versões do Go
+// (301 até a 1.26, 307 na 1.27), então o teste aceita qualquer redirecionamento.
+func TestUncleanPathIsRedirected(t *testing.T) {
+	ui := fstest.MapFS{"index.html": {Data: []byte("<html>spa</html>")}}
+	rec := do(t, newTestRouter(ui), http.MethodGet, "/../../etc/passwd")
+
+	if rec.Code < 300 || rec.Code > 399 {
+		t.Fatalf("status = %d, quer um redirecionamento 3xx", rec.Code)
+	}
+	if loc := rec.Header().Get("Location"); loc != "/etc/passwd" {
+		t.Fatalf("Location = %q, quer /etc/passwd", loc)
 	}
 }

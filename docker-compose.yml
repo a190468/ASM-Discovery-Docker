@@ -3,7 +3,8 @@
 #
 #   docker compose up -d --build
 #   curl http://localhost:8080/healthz
-#   curl http://localhost:8080/api/agents     # agente conectado e PING assinado ok
+#   scripts/primeiro-acesso.sh                # cria o administrador da interface web
+#   # abra http://localhost:8080 e entre
 #
 # O agente fala com o servidor pelo mesmo protocolo do modo remoto: WSS + mTLS na
 # porta 8443 (só em loopback por padrão) e comandos assinados com Ed25519. Na

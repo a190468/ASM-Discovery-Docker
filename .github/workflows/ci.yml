@@ -182,7 +182,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # Ativa sozinho quando o PR de interface criar web/e2e/ (DoD: login + lista de aparelhos).
+      # DoD: login + lista de aparelhos (web/e2e/).
       - name: Verificar se há testes e2e
         id: detect
         run: |
@@ -198,6 +198,13 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: web/package-lock.json
+      # O E2E roda contra o asm-server de verdade (SPA embutida + banco de
+      # demonstração do asm-devseed), então precisa do Go também.
+      - uses: actions/setup-go@v7
+        if: steps.detect.outputs.present == 'true'
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: server/go.mod
       - name: Playwright
         if: steps.detect.outputs.present == 'true'
         working-directory: web
@@ -205,6 +212,15 @@ jobs:
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
           npm run e2e
+      - name: Relatório do Playwright
+        if: failure() && steps.detect.outputs.present == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: |
+            web/playwright-report
+            web/test-results
+          retention-days: 7
 
   dod:
     name: DoD

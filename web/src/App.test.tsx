@@ -1,27 +1,112 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Device, Me, Summary } from './api';
 import { App } from './App';
+import { device } from './test/fixtures';
 
-function jsonResponse(body: unknown, status = 200): Response {
+function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-describe('App', () => {
-  it('mostra servidor online quando /healthz responde 200', async () => {
-    const fetchFn = vi.fn().mockResolvedValue(
-      jsonResponse({ status: 'ok', version: 'v0.1.0', commit: 'abc123', time: '2026-12-17T12:00:00Z' }),
-    );
-    render(<App fetchFn={fetchFn} />);
+const me: Me = {
+  user: { id: 'usr_1', username: 'andre', is_owner: true },
+  networks: [{ id: 'net_default', name: 'Rede padrão', role: 'admin', can: ['network.view', 'scan.run'] }],
+};
 
-    expect(await screen.findByText('Servidor online')).toBeInTheDocument();
-    expect(screen.getByText(/v0\.1\.0, abc123/)).toBeInTheDocument();
-    expect(fetchFn).toHaveBeenCalledWith('/healthz', expect.anything());
+const devices: Device[] = [
+  device({ id: 'd1', ip: '192.168.0.1', name: 'Roteador Sala', type: 'Roteador', is_gateway: true, rtt_ms: 0.8, ports_checked_at: 'x',
+    ports: [{ port: 80, proto: 'tcp' }, { port: 53, proto: 'udp' }] }),
+  device({ id: 'd2', ip: '192.168.0.10', type: 'Celular', private_mac: true }),
+  device({ id: 'd3', ip: '192.168.0.40', name: 'Echo', type: 'Dispositivo IoT', state: 'absent' }),
+];
+
+const summary: Summary = {
+  scans: [
+    { observed_at: 'a', online: 3, total: 3, types: 2, open_ports: 1, avg_rtt_ms: 2, rtt_count: 1 },
+    { observed_at: 'b', online: 2, total: 3, types: 2, open_ports: 2, avg_rtt_ms: 3, rtt_count: 1 },
+  ],
+  types: [{ type: 'Roteador', count: 1 }, { type: 'Celular', count: 1 }],
+};
+
+/** Servidor falso: 401 até o login dar certo. */
+function server(opts: { needsAdmin?: boolean } = {}) {
+  let logged = false;
+  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === '/api/me') return logged ? json(me) : json({ error: 'unauthenticated' }, 401);
+    if (url === '/api/auth/setup') return json({ needs_admin: !!opts.needsAdmin });
+    if (url === '/api/auth/login') {
+      const body = JSON.parse(String(init?.body)) as { password: string };
+      if (body.password !== 'senha-certa-123') return json({ error: 'invalid_credentials' }, 401);
+      logged = true;
+      return json(me);
+    }
+    if (url.endsWith('/devices')) return json({ devices });
+    if (url.endsWith('/summary')) return json(summary);
+    if (url.endsWith('/agents')) return json({ agents: [{ id: 'agt_1', status: 'online', connected: true, buffered: 0 }] });
+    if (url.endsWith('/scan')) return json({ error: 'no_agent' }, 409);
+    return json({ error: 'not_found' }, 404);
+  });
+}
+
+beforeEach(() => localStorage.clear());
+
+describe('App', () => {
+  it('mostra o primeiro acesso quando não há administrador', async () => {
+    render(<App fetchFn={server({ needsAdmin: true })} />);
+    expect(await screen.findByText('Primeiro acesso')).toBeInTheDocument();
+    expect(screen.getByText('scripts/primeiro-acesso.sh')).toBeInTheDocument();
   });
 
-  it('mostra erro quando /healthz falha', async () => {
-    const fetchFn = vi.fn().mockResolvedValue(jsonResponse({}, 503));
-    render(<App fetchFn={fetchFn} />);
+  it('recusa senha errada e entra com a certa, mostrando a lista agrupada', async () => {
+    render(<App fetchFn={server()} />);
+    fireEvent.change(await screen.findByLabelText('Usuário'), { target: { value: 'andre' } });
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'errada' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Usuário ou senha incorretos.');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('healthz devolveu 503');
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'senha-certa-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+
+    const rede = await screen.findByRole('region', { name: 'Rede' });
+    expect(within(rede).getByText('Roteador Sala')).toBeInTheDocument();
+    expect(within(rede).getByText('GATEWAY')).toBeInTheDocument();
+    expect(within(rede).getByText('53/udp')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Celulares e tablets' })).toHaveTextContent('Celular · MAC privado');
+    // Ausentes começa recolhido.
+    const fora = screen.getByRole('region', { name: 'Ausentes e só no roteador' });
+    expect(within(fora).queryByText('Echo')).not.toBeInTheDocument();
+    // Cartões.
+    expect(screen.getByRole('article', { name: 'Aparelhos online' })).toHaveTextContent('2 / 3');
+    expect(screen.getByRole('article', { name: 'Aparelhos online' })).toHaveTextContent('1 ausente');
+  });
+
+  it('filtra, busca e troca o idioma sem recarregar', async () => {
+    render(<App fetchFn={server()} />);
+    fireEvent.change(await screen.findByLabelText('Usuário'), { target: { value: 'andre' } });
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'senha-certa-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    await screen.findByRole('region', { name: 'Rede' });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Offline/ }));
+    expect(screen.queryByRole('region', { name: 'Rede' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Offline/ })).toHaveTextContent('Offline 1');
+
+    fireEvent.click(screen.getByRole('button', { name: /^Todos/ }));
+    fireEvent.change(screen.getByPlaceholderText('Buscar nome, tipo, IP…'), { target: { value: 'sala' } });
+    expect(screen.getByRole('button', { name: /^Todos/ })).toHaveTextContent('Todos 1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByRole('button', { name: 'Scan now' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Network' })).toBeInTheDocument();
+  });
+
+  it('avisa quando não há agente para varrer', async () => {
+    render(<App fetchFn={server()} />);
+    fireEvent.change(await screen.findByLabelText('Usuário'), { target: { value: 'andre' } });
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'senha-certa-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Varrer agora' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Nenhum agente conectado nesta rede.');
   });
 });

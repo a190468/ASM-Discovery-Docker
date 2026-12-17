@@ -1,5 +1,5 @@
 # Atalhos locais. O CI (.github/workflows/ci.yml) roda os mesmos passos.
-.PHONY: test test-contract test-go test-web lint lint-go lint-web web-embed dev-web smoke images up down
+.PHONY: test test-contract test-go test-web lint lint-go lint-web web-embed dev-web dev-demo test-e2e smoke images up down
 
 GO_MODULES := proto server agent
 
@@ -33,6 +33,17 @@ web-embed:
 
 dev-web:
 	cd web && npm run dev
+
+# Servidor com a SPA e uma rede de demonstração (sem agente), em http://127.0.0.1:8080.
+# Usuário admin, senha senha-demo-123. O banco fica em /tmp/asm-demo.
+dev-demo: web-embed
+	mkdir -p /tmp/asm-demo
+	cd server && printf 'senha-demo-123\n' | go run ./cmd/asm-devseed --data-dir /tmp/asm-demo --username admin
+	cd server && ASM_AGENT_ADDR=off ASM_DATA_DIR=/tmp/asm-demo go run ./cmd/server
+
+# E2E Playwright (login + lista de aparelhos). Precisa de Go, Node e do Chromium do Playwright.
+test-e2e:
+	cd web && npm run e2e
 
 smoke:
 	scripts/compose-smoke.sh

@@ -1,0 +1,36 @@
+import { defineConfig, devices } from '@playwright/test';
+
+/**
+ * E2E mínimo da Definition of Done: login e lista de aparelhos contra o
+ * asm-server de verdade (SPA embutida via embed.FS, banco SQLite de
+ * demonstração gravado por asm-devseed). Ver e2e/start-server.sh.
+ *
+ *   npm run e2e
+ *
+ * PW_CHROMIUM_PATH aponta para um Chromium já instalado (ex.: sandbox sem
+ * download de navegador); sem ela, use `npx playwright install chromium`.
+ */
+const port = Number(process.env.E2E_PORT ?? 18080);
+const executablePath = process.env.PW_CHROMIUM_PATH || undefined;
+
+export default defineConfig({
+  testDir: './e2e',
+  fullyParallel: false,
+  workers: 1,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  use: {
+    baseURL: `http://127.0.0.1:${port}`,
+    trace: 'retain-on-failure',
+  },
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { executablePath } } }],
+  webServer: {
+    command: `bash e2e/start-server.sh ${port}`,
+    url: `http://127.0.0.1:${port}/healthz`,
+    timeout: 240_000,
+    reuseExistingServer: !process.env.CI,
+    stdout: 'pipe',
+    stderr: 'pipe',
+  },
+});

@@ -240,6 +240,11 @@ func (a *app) writeMe(w http.ResponseWriter, r *http.Request, p *authz.Principal
 }
 
 func (a *app) internal(w http.ResponseWriter, what string, err error) {
+	if errors.Is(err, context.Canceled) {
+		// O navegador desistiu da requisição (página trocada, aba fechada).
+		a.o.Logger.Debug("requisição cancelada pelo cliente", "op", what)
+		return
+	}
 	a.o.Logger.Error("erro na API", "op", what, "err", err)
 	writeError(w, http.StatusInternalServerError, "internal")
 }

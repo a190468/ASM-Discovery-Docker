@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import { translate, translateLine, sidebarLabel } from './i18n/i18n';
+import { device } from './test/fixtures';
+import { displayName, groupOf, grouped, matchesFilter, matchesSearch, rttBars } from './model';
+
+describe('groupOf (DeviceCardList do v0.8.5)', () => {
+  it.each([
+    ['Equipamento de rede', 'rede'],
+    ['Roteador', 'rede'],
+    ['Apple (iPhone, iPad ou Mac)', 'celulares'],
+    ['Celular ou computador (MAC privado)', 'celulares'],
+    ['Google Nest / Chromecast', 'casa'],
+    ['Raspberry Pi', 'computadores'],
+    ['Computador (Mac)', 'computadores'],
+    ['Casa inteligente', 'casa'],
+    ['Impressora', 'casa'],
+    ['Desconhecido', 'outros'],
+    ['', 'outros'],
+  ])('%s → %s', (type, group) => {
+    expect(groupOf(device({ type }))).toBe(group);
+  });
+
+  it('ausente vai para fora; gateway para rede; agente para computadores', () => {
+    expect(groupOf(device({ type: 'Roteador', state: 'absent' }))).toBe('fora');
+    expect(groupOf(device({ type: 'Impressora', is_gateway: true }))).toBe('rede');
+    expect(groupOf(device({ type: 'Desconhecido', is_agent: true }))).toBe('computadores');
+  });
+
+  it('agrupa na ordem fixa e omite grupos vazios', () => {
+    const g = grouped([device({ ip: '1', state: 'absent' }), device({ ip: '2', type: 'Celular' }), device({ ip: '3', is_gateway: true })]);
+    expect(g.map((x) => x.key)).toEqual(['rede', 'celulares', 'fora']);
+  });
+});
+
+describe('displayName (NameFor)', () => {
+  it('usa o nome quando existe', () => {
+    expect(displayName(device({ name: 'TV da Sala' }), 'pt')).toEqual({ text: 'TV da Sala', placeholder: false });
+  });
+  it('nome técnico (UUID) ou vazio vira descrição', () => {
+    expect(displayName(device({ name: '3c7e2f10-1dd2-11b2-a5c4-f09fc2112233', type: 'Impressora', vendor: 'Brother Industries' }), 'pt')).toEqual({
+      text: 'Impressora Brother',
+      placeholder: true,
+    });
+    expect(displayName(device({ private_mac: true, type: 'Celular' }), 'pt').text).toBe('Celular · MAC privado');
+    expect(displayName(device({}), 'pt').text).toBe('Aparelho sem nome');
+    expect(displayName(device({}), 'en').text).toBe('Device unnamed');
+  });
+});
+
+describe('busca e filtro', () => {
+  const d = device({ name: 'MacBook da Ana', type: 'Computador (Mac)', ip: '192.168.0.12', vendor: 'Apple, Inc.', room: 'Escritório' });
+  it('toda palavra precisa aparecer, sem diferenciar maiúsculas', () => {
+    expect(matchesSearch(d, 'ana apple', 'pt')).toBe(true);
+    expect(matchesSearch(d, 'ana samsung', 'pt')).toBe(false);
+    expect(matchesSearch(d, '0.12 ESCRIT', 'pt')).toBe(true);
+    expect(matchesSearch(d, 'computer', 'pt')).toBe(true); // tipo traduzido
+  });
+  it('offline = ausente ou desconhecido; online inclui novo', () => {
+    expect(matchesFilter(device({ state: 'new' }), 'online')).toBe(true);
+    expect(matchesFilter(device({ state: 'absent' }), 'offline')).toBe(true);
+    expect(matchesFilter(device({ state: 'unknown' }), 'online')).toBe(false);
+    expect(matchesFilter(device({ state: 'absent' }), 'all')).toBe(true);
+  });
+  it('barrinhas de RTT', () => {
+    expect(rttBars(5).bars).toBe(3);
+    expect(rttBars(45).bars).toBe(2);
+    expect(rttBars(95).bars).toBe(1);
+  });
+});
+
+describe('i18n com o dicionário do v0.8.5', () => {
+  it('traduz pela chave em PT', () => {
+    expect(translate('en', 'Varrer agora')).toBe('Scan now');
+    expect(translate('pt', 'Varrer agora')).toBe('Varrer agora');
+    expect(translate('en', 'texto sem tradução')).toBe('texto sem tradução');
+    expect(sidebarLabel('en', 'S|VISÃO GERAL|')).toBe('OVERVIEW');
+    expect(sidebarLabel('en', 'I|aparelhos|Aparelhos')).toBe('Devices');
+  });
+  it('traduz linhas do histórico mantendo os valores', () => {
+    expect(translateLine('en', 'IP mudou: 192.168.0.5 → 192.168.0.9')).toBe('IP changed: 192.168.0.5 → 192.168.0.9');
+    expect(translateLine('en', 'Saiu da rede')).toBe('Left the network');
+    expect(translateLine('en', 'Saiu e voltou à rede 4 vezes')).toBe('Left and came back to the network 4 times');
+  });
+});

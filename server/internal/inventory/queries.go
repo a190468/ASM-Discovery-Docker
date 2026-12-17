@@ -210,10 +210,18 @@ const SummaryScans = 12
 
 // Summary devolve os dados dos cartões de resumo da rede.
 func (e *Engine) Summary(ctx context.Context, networkID string) (*Summary, error) {
-	rows, err := e.db.QueryContext(ctx, `SELECT observed_at, online_count, total_count, type_count, open_ports, avg_rtt_ms, rtt_count FROM (
-		SELECT s.id, s.observed_at, s.online_count, s.total_count, s.type_count, s.open_ports, s.avg_rtt_ms, s.rtt_count
+	// Uma rodada = um SCAN_RESULT (result_id), que pode cobrir vários
+	// roteadores/sub-redes do agente: os contadores somam, e o RTT médio é
+	// ponderado pelos aparelhos medidos. Tipos somam por roteador (um tipo
+	// presente em dois roteadores conta duas vezes).
+	rows, err := e.db.QueryContext(ctx, `SELECT observed_at, online, total, types, ports, avg_rtt, rtts FROM (
+		SELECT MAX(s.observed_at) AS observed_at, MAX(s.id) AS id, SUM(s.online_count) AS online, SUM(s.total_count) AS total,
+			SUM(s.type_count) AS types, SUM(s.open_ports) AS ports,
+			SUM(s.avg_rtt_ms * s.rtt_count) / NULLIF(SUM(CASE WHEN s.avg_rtt_ms IS NOT NULL THEN s.rtt_count END), 0) AS avg_rtt,
+			SUM(s.rtt_count) AS rtts
 		FROM scans s JOIN routers r ON r.id = s.router_id
-		WHERE r.network_id = ? AND s.applied = 1 ORDER BY s.observed_at DESC, s.id DESC LIMIT ?) ORDER BY observed_at, id`,
+		WHERE r.network_id = ? AND s.applied = 1
+		GROUP BY s.result_id ORDER BY MAX(s.observed_at) DESC, MAX(s.id) DESC LIMIT ?) ORDER BY observed_at, id`,
 		networkID, SummaryScans)
 	if err != nil {
 		return nil, err

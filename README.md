@@ -30,9 +30,13 @@ enxerga a LAN.
 docker compose up -d --build
 curl http://localhost:8080/healthz
 # {"status":"ok","version":"dev","commit":"unknown","time":"..."}
-curl http://localhost:8080/api/agents
-# {"agents":[{"id":"agt_…","connected":true,"proto":1,"last_ping_ok":"…",…}]}
+scripts/primeiro-acesso.sh            # cria o administrador (pede a senha sem eco)
 ```
+
+Depois abra `http://<host>:8080` e entre com o usuário criado. O primeiro acesso é pela
+linha de comando, de propósito: a interface web nunca aceita criar o primeiro administrador,
+para que ninguém na rede chegue antes de você. Para trocar uma senha esquecida:
+`docker compose exec asm-server /asm-server admin reset-password --username <usuário>`.
 
 Na primeira subida o servidor cria a CA interna e a chave de comando (volume
 `asm-server-data`) e entrega ao agente local, pelo volume `asm-bootstrap`, a CA, a chave
@@ -57,8 +61,14 @@ O que o agente pode tocar na rede é decidido no host, em
 limites e o kill-switch do Scan Ativo (desligado por padrão). O servidor só consegue
 restringir essa política, nunca ampliar.
 
-> `GET /api/agents` ainda não exige login. A autenticação chega no PR de interface do
-> Marco 1; até lá, não exponha a porta 8080 fora da rede de gestão.
+Toda a API, inclusive `GET /api/agents`, exige login. A sessão vai num cookie `HttpOnly`
+e `SameSite=Strict`, que sai `Secure` quando a requisição chega por HTTPS (proxy reverso
+com `X-Forwarded-Proto: https`). Atrás de proxy, use `ASM_TRUST_PROXY=1` para a auditoria
+registrar o IP real do cliente; `ASM_COOKIE_SECURE=true` força o `Secure`. Em HTTP puro
+o login trafega sem criptografia: fora da rede de gestão, ponha um proxy TLS na frente.
+
+Para ver a interface sem uma LAN de verdade, `make dev-demo` sobe o servidor com uma rede
+de demonstração (usuário `admin`, senha `senha-demo-123`).
 
 ## Desenvolvimento
 

@@ -1,0 +1,69 @@
+import { expect, test } from '@playwright/test';
+
+const user = process.env.E2E_USER ?? 'admin';
+const password = process.env.E2E_PASSWORD ?? 'senha-e2e-123';
+
+test('login recusa senha errada e a API exige sessão', async ({ page, request }) => {
+  expect((await request.get('/api/networks/net_default/devices')).status()).toBe(401);
+  expect((await request.get('/api/agents')).status()).toBe(401);
+
+  await page.goto('/');
+  await page.getByLabel('Usuário').fill(user);
+  await page.getByLabel('Senha').fill('senha-errada');
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Usuário ou senha incorretos.');
+});
+
+test('login e lista de aparelhos agrupada', async ({ page, context }) => {
+  await page.goto('/');
+  await page.getByLabel('Usuário').fill(user);
+  await page.getByLabel('Senha').fill(password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+
+  // Grupos do original, com gateway em Rede e chips de portas TCP e UDP.
+  const rede = page.getByRole('region', { name: 'Rede', exact: true });
+  await expect(rede).toBeVisible();
+
+  // Cookie de sessão HttpOnly e SameSite=Strict.
+  const cookie = (await context.cookies()).find((c) => c.name === 'asm_session');
+  expect(cookie?.httpOnly).toBe(true);
+  expect(cookie?.sameSite).toBe('Strict');
+  const gw = rede.locator('[data-ip="192.168.50.1"]');
+  await expect(gw).toContainText('Roteador Sala');
+  await expect(gw).toContainText('GATEWAY');
+  await expect(gw.getByTestId('port-chips')).toContainText('80');
+  await expect(gw.getByTestId('port-chips')).toContainText('53/udp');
+  await expect(page.getByRole('region', { name: 'Computadores' }).locator('[data-ip="192.168.50.2"]')).toContainText('AGENTE');
+  await expect(page.getByRole('region', { name: 'TV e casa conectada' })).toContainText('TV da Sala');
+
+  // Ausentes começa recolhido; abre ao clicar.
+  const fora = page.getByRole('region', { name: 'Ausentes e só no roteador' });
+  await expect(fora.getByTestId('device-row')).toHaveCount(0);
+  await fora.getByRole('button').first().click();
+  await expect(fora.locator('[data-ip="192.168.50.40"]')).toContainText('AUSENTE');
+
+  // Cartões: 7 de 8 online, com sparkline das 3 rodadas.
+  const online = page.getByRole('article', { name: 'Aparelhos online' });
+  await expect(online.getByTestId('card-value')).toHaveText('7 / 8');
+  await expect(online.getByTestId('sparkline')).toBeVisible();
+
+  // Filtro e busca.
+  await page.getByRole('button', { name: /^Offline/ }).click();
+  await expect(page.getByTestId('device-row')).toHaveCount(1);
+  await page.getByRole('button', { name: /^Todos/ }).click();
+  await page.getByPlaceholder('Buscar nome, tipo, IP…').fill('impressora');
+  await expect(page.getByTestId('device-row')).toHaveCount(1);
+  await page.getByPlaceholder('Buscar nome, tipo, IP…').fill('');
+
+  // Histórico do aparelho (duplo clique).
+  await page.locator('[data-ip="192.168.50.20"]').dblclick();
+  await page.getByRole('button', { name: 'Últimos 7 dias' }).click();
+  await expect(page.getByTestId('history')).toContainText('Apareceu na rede pela primeira vez');
+
+  // PT/EN na hora e logout.
+  await page.getByRole('button', { name: 'EN' }).click();
+  await expect(page.getByRole('button', { name: 'Last 7 days' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  expect((await page.request.get('/api/me')).status()).toBe(401);
+});

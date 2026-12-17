@@ -120,3 +120,24 @@ func TestRunVersionAndUnknown(t *testing.T) {
 		t.Fatalf("desconhecido: código %d", code)
 	}
 }
+
+// "asm-agent scan" passa os alvos pela política local antes de tocar a rede.
+func TestScanOnceRespeitaPoliticaLocal(t *testing.T) {
+	pol := filepath.Join(t.TempDir(), "policy.yaml")
+	if err := os.WriteFile(pol, []byte("allowed_cidrs: [192.168.50.0/24]\ndenied_cidrs: [192.168.50.0/28]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(k string) string {
+		if k == "ASM_POLICY_FILE" {
+			return pol
+		}
+		return ""
+	}
+	for _, cidr := range []string{"10.0.0.0/8", "192.168.50.0/24"} {
+		var out, errb bytes.Buffer
+		if code := run(context.Background(), []string{"scan", cidr}, getenv, &out, &errb); code != 2 ||
+			!strings.Contains(errb.String(), "política local") || out.Len() != 0 {
+			t.Fatalf("%s: code=%d stderr=%q", cidr, code, errb.String())
+		}
+	}
+}

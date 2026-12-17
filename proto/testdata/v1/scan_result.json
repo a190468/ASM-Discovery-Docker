@@ -1,0 +1,89 @@
+{
+  "scan_id": "scan_1",
+  "started_at": 1797508800000,
+  "finished_at": 1797508808000,
+  "cidrs": [
+    "192.168.1.0/24"
+  ],
+  "scopes": [
+    {
+      "interface": "eth0",
+      "subnet": "192.168.1.0/24",
+      "agent_ip": "192.168.1.10",
+      "agent_mac": "dc:a6:32:01:02:03",
+      "gateway_ip": "192.168.1.1",
+      "gateway_mac": "f0:9f:c2:11:22:33",
+      "swept": true,
+      "devices": [
+        {
+          "ip": "192.168.1.1",
+          "mac": "f0:9f:c2:11:22:33",
+          "vendor": "Ubiquiti Inc",
+          "is_gateway": true,
+          "sources": [
+            "arp_sweep",
+            "arp_table",
+            "ssdp"
+          ],
+          "ssdp": {
+            "uuid": "3c7e2f10-1dd2-11b2-a5c4-f09fc2112233",
+            "server": "Linux/4.9 UPnP/1.0 MiniUPnPd/2.1",
+            "location": "http://192.168.1.1:5000/rootDesc.xml",
+            "types": [
+              "upnp:rootdevice"
+            ]
+          }
+        },
+        {
+          "ip": "192.168.1.20",
+          "mac": "3a:1f:9e:44:55:66",
+          "private_mac": true,
+          "sources": [
+            "arp_sweep",
+            "mdns"
+          ],
+          "mdns": {
+            "hostname": "macbook-ana.local",
+            "instances": [
+              "MacBook da Ana"
+            ],
+            "services": [
+              "_companion-link._tcp"
+            ],
+            "txt": {
+              "model": "MacBookPro18,1"
+            }
+          }
+        },
+        {
+          "ip": "192.168.1.40",
+          "mac": "b8:27:eb:12:34:56",
+          "vendor": "Raspberry Pi Foundation",
+          "sources": [
+            "arp_sweep",
+            "netbios",
+            "wsd"
+          ],
+          "netbios": {
+            "name": "RPI-ESCRITORIO",
+            "workgroup": "WORKGROUP",
+            "mac": "b8:27:eb:12:34:56"
+          },
+          "wsd": {
+            "uuid": "b5c6d7e8-1234-5678-9abc-b827eb123456",
+            "types": [
+              "wsdp:Device",
+              "pub:Computer"
+            ],
+            "xaddrs": [
+              "http://192.168.1.40:5357/b5c6d7e8"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "warnings": [
+    "eth0: WS-Discovery: exemplo de aviso"
+  ]
+}

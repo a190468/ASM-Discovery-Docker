@@ -208,7 +208,7 @@ func startClient(t *testing.T, p *pki, url string, active bool) *harness {
 	}
 	c := New(Options{
 		URL: url, TLS: tlsCfg, AgentID: testAgentID, AgentVersion: "test",
-		Guard: g, Buffer: buf, Exec: commands.Stub{},
+		Guard: g, Buffer: buf, Exec: commands.Runner{},
 		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 	})

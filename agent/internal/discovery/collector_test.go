@@ -1,0 +1,300 @@
+package discovery
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/a190468/asm-discovery-docker/agent/internal/discovery/oui"
+	"github.com/a190468/asm-discovery-docker/proto"
+)
+
+// fakeNet reproduz a LAN do cenário dos pcaps (ver testdata/gen_pcaps.py):
+// respostas ARP e UDP saem dos pcaps, tabela ARP e rotas dos fixtures de /proc.
+type fakeNet struct {
+	t       *testing.T
+	ifaces  []Iface
+	arpErr  error
+	mu      sync.Mutex
+	swept   [][]netip.Addr
+	sent    map[uint16][]Datagram // por porta de destino
+	exTTL   map[uint16]int
+	arpPkts []ARPEntry
+}
+
+func newFakeNet(t *testing.T) *fakeNet {
+	f := &fakeNet{t: t, sent: map[uint16][]Datagram{}, exTTL: map[uint16]int{}}
+	f.ifaces = []Iface{
+		{Name: "eth0", Index: 2, MAC: net.HardwareAddr{0x02, 0x42, 0xc0, 0xa8, 0x01, 0x0a}, Addr: ip("192.168.1.10"),
+			Prefix: netip.MustParsePrefix("192.168.1.0/24")},
+		{Name: "eth1", Index: 3, MAC: net.HardwareAddr{0x00, 0x11, 0x22, 0x33, 0x44, 0x01}, Addr: ip("10.20.0.2"),
+			Prefix: netip.MustParsePrefix("10.20.0.0/24")},
+	}
+	for _, p := range readPcap(t, "arp_replies.pcap") {
+		if p.ARP != nil {
+			a, err := parseARP(p.ARP)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.arpPkts = append(f.arpPkts, ARPEntry{IP: a.SenderIP, MAC: a.SenderMAC, Device: "eth0"})
+		}
+	}
+	return f
+}
+
+func (f *fakeNet) Interfaces() ([]Iface, error) { return f.ifaces, nil }
+
+func (f *fakeNet) ARPTable() ([]ARPEntry, error) {
+	r, err := os.Open(filepath.Join("testdata", "proc_net_arp.txt"))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = r.Close() }()
+	return parseProcNetARP(r)
+}
+
+func (f *fakeNet) DefaultRoutes() ([]Route, error) {
+	r, err := os.Open(filepath.Join("testdata", "proc_net_route.txt"))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = r.Close() }()
+	return parseProcNetRoute(r)
+}
+
+// ARPSweep devolve, como um socket raw faria, todo ARP visto no fio na interface
+// (inclusive de fora dos alvos): o filtro é responsabilidade do Collector.
+func (f *fakeNet) ARPSweep(_ context.Context, ifc Iface, targets []netip.Addr, _, _ time.Duration) ([]ARPEntry, error) {
+	f.mu.Lock()
+	f.swept = append(f.swept, slices.Clone(targets))
+	f.mu.Unlock()
+	if f.arpErr != nil {
+		return nil, f.arpErr
+	}
+	if ifc.Name != "eth0" {
+		return nil, nil
+	}
+	return f.arpPkts, nil
+}
+
+func (f *fakeNet) UDPExchange(_ context.Context, ifc Iface, ex Exchange) ([]Packet, error) {
+	if len(ex.Out) == 0 {
+		f.t.Fatal("troca UDP sem envio")
+	}
+	port := ex.Out[0].Dst.Port()
+	f.mu.Lock()
+	f.sent[port] = append(f.sent[port], ex.Out...)
+	f.exTTL[port] = ex.TTL
+	f.mu.Unlock()
+	if ifc.Name != "eth0" {
+		return nil, nil
+	}
+	switch port {
+	case 5353:
+		return udpFrom(f.t, "mdns_responses.pcap"), nil
+	case 1900:
+		return udpFrom(f.t, "ssdp_responses.pcap"), nil
+	case 3702:
+		return udpFrom(f.t, "wsd_probematches.pcap"), nil
+	case nbPort:
+		// Só responde quem recebeu a consulta unicast.
+		var out []Packet
+		for _, p := range udpFrom(f.t, "netbios_nbstat.pcap") {
+			if slices.ContainsFunc(ex.Out, func(d Datagram) bool { return d.Dst.Addr() == p.Src }) {
+				out = append(out, p)
+			}
+		}
+		return out, nil
+	}
+	return nil, nil
+}
+
+var fastTiming = Timing{ARPPasses: 2, MaxScan: 10 * time.Second}
+
+func newTestCollector(t *testing.T, n Net) *Collector {
+	db, err := oui.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(Options{Net: n, OUI: db, Timing: fastTiming, Now: func() time.Time { return time.UnixMilli(1797508800000) }})
+}
+
+func TestCollectorScanPontaAPonta(t *testing.T) {
+	fn := newFakeNet(t)
+	res, err := newTestCollector(t, fn).Scan(context.Background(), "scan_1", []string{"192.168.1.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ScanID != "scan_1" || len(res.Scopes) != 1 || len(res.Warnings) != 0 {
+		t.Fatalf("resultado: %+v", res)
+	}
+	s := res.Scopes[0]
+	if s.Interface != "eth0" || s.Subnet != "192.168.1.0/24" || s.AgentIP != "192.168.1.10" ||
+		s.GatewayIP != "192.168.1.1" || s.GatewayMAC != "f0:9f:c2:11:22:33" || !s.Swept {
+		t.Fatalf("escopo: %+v", s)
+	}
+
+	byIP := map[string]proto.ScanDevice{}
+	var ips []string
+	for _, d := range s.Devices {
+		byIP[d.IP] = d
+		ips = append(ips, d.IP)
+	}
+	want := []string{"192.168.1.1", "192.168.1.10", "192.168.1.20", "192.168.1.30", "192.168.1.40", "192.168.1.50",
+		"192.168.1.51", "192.168.1.60", "192.168.1.62"}
+	if !slices.Equal(ips, want) {
+		t.Fatalf("aparelhos (ordenados por IP):\n got %v\nwant %v", ips, want)
+	}
+
+	gw := byIP["192.168.1.1"]
+	if !gw.IsGateway || !strings.Contains(gw.Vendor, "Ubiquiti") || gw.SSDP == nil ||
+		!slices.Equal(gw.Sources, []string{proto.SourceARPSweep, proto.SourceARPTable, proto.SourceSSDP}) {
+		t.Errorf("gateway: %+v", gw)
+	}
+	if self := byIP["192.168.1.10"]; !slices.Equal(self.Sources, []string{proto.SourceSelf}) || !self.PrivateMAC {
+		t.Errorf("host do agente: %+v", self)
+	}
+	mb := byIP["192.168.1.20"]
+	if !mb.PrivateMAC || mb.Vendor != "" || mb.MDNS == nil || mb.MDNS.Hostname != "macbook-ana.local" {
+		t.Errorf("MAC privado: %+v", mb)
+	}
+	cc := byIP["192.168.1.30"]
+	if cc.PrivateMAC || !strings.Contains(cc.Vendor, "Google") || cc.MDNS == nil || cc.MDNS.TXT["md"] != "Chromecast" ||
+		cc.SSDP == nil || cc.SSDP.UUID == "" {
+		t.Errorf("chromecast: %+v", cc)
+	}
+	pc := byIP["192.168.1.40"]
+	if pc.NetBIOS == nil || pc.NetBIOS.Name != "RPI-ESCRITORIO" || pc.WSD == nil ||
+		!strings.Contains(pc.Vendor, "Raspberry Pi") {
+		t.Errorf("pc: %+v", pc)
+	}
+	if pr := byIP["192.168.1.50"]; pr.WSD == nil || !strings.Contains(pr.Vendor, "Brother") || pr.NetBIOS != nil {
+		t.Errorf("impressora: %+v", pr)
+	}
+	// Só da tabela ARP do kernel (passivo).
+	if d := byIP["192.168.1.60"]; !slices.Equal(d.Sources, []string{proto.SourceARPTable}) || !d.PrivateMAC {
+		t.Errorf("entrada passiva: %+v", d)
+	}
+	if _, ok := byIP["10.9.9.9"]; ok {
+		t.Error("aparelho fora do alvo entrou no resultado")
+	}
+
+	// ARP: 1ª passada com os 253 hosts (sem o próprio IP), 2ª só com quem não respondeu.
+	if len(fn.swept) != 2 || len(fn.swept[0]) != 253 || slices.Contains(fn.swept[0], ip("192.168.1.10")) {
+		t.Fatalf("passadas ARP: %d, 1ª com %d alvos", len(fn.swept), len(fn.swept[0]))
+	}
+	if slices.Contains(fn.swept[1], ip("192.168.1.30")) || len(fn.swept[1]) != 253-6 {
+		t.Fatalf("2ª passada repetiu quem respondeu: %d alvos", len(fn.swept[1]))
+	}
+	// NetBIOS só em unicast para IPs vivos do alvo.
+	for _, d := range fn.sent[nbPort] {
+		if _, ok := byIP[d.Dst.Addr().String()]; !ok || d.Dst.Addr() == ip("192.168.1.10") {
+			t.Errorf("NBSTAT para %s, que não é aparelho vivo", d.Dst)
+		}
+	}
+	// mDNS fez a 2ª rodada para o tipo descoberto (_adisk) e saiu com TTL 255.
+	var sawAdisk bool
+	for _, d := range fn.sent[5353] {
+		if d.Dst != mdnsGroup {
+			t.Errorf("mDNS para %s", d.Dst)
+		}
+		m, err := parseDNS(d.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range m.Questions {
+			sawAdisk = sawAdisk || q.Name == "_adisk._tcp.local"
+		}
+	}
+	if !sawAdisk || fn.exTTL[5353] != 255 {
+		t.Errorf("2ª rodada mDNS=%v TTL=%d", sawAdisk, fn.exTTL[5353])
+	}
+
+	raw, err := json.Marshal(res)
+	if err != nil || len(raw) == 0 {
+		t.Fatal(err)
+	}
+}
+
+func TestCollectorSoTocaOsAlvos(t *testing.T) {
+	fn := newFakeNet(t)
+	res, err := newTestCollector(t, fn).Scan(context.Background(), "s", []string{"192.168.1.16/28", "172.31.0.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pass := range fn.swept {
+		for _, a := range pass {
+			if !netip.MustParsePrefix("192.168.1.16/28").Contains(a) {
+				t.Fatalf("ARP para %s, fora do alvo", a)
+			}
+		}
+	}
+	if len(res.Scopes) != 1 {
+		t.Fatalf("escopos: %d", len(res.Scopes))
+	}
+	for _, d := range res.Scopes[0].Devices {
+		if !netip.MustParsePrefix("192.168.1.16/28").Contains(ip(d.IP)) {
+			t.Errorf("aparelho %s fora do alvo no resultado", d.IP)
+		}
+	}
+	// O gateway fica fora do alvo, mas o MAC dele vem da tabela ARP (passiva).
+	if s := res.Scopes[0]; s.GatewayMAC != "f0:9f:c2:11:22:33" {
+		t.Errorf("gateway: %+v", s)
+	}
+	if !slices.Contains(res.Warnings, "172.31.0.0/24: nenhuma interface do host está nessa sub-rede") {
+		t.Errorf("avisos: %v", res.Warnings)
+	}
+}
+
+func TestCollectorSemNetRawSegueComFontesPassivas(t *testing.T) {
+	fn := newFakeNet(t)
+	fn.arpErr = errors.New("socket AF_PACKET negado (falta CAP_NET_RAW?)")
+	res, err := newTestCollector(t, fn).Scan(context.Background(), "s", []string{"192.168.1.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := res.Scopes[0]
+	if s.Swept || len(fn.swept) != 1 || len(res.Warnings) != 1 {
+		t.Fatalf("swept=%v passadas=%d avisos=%v", s.Swept, len(fn.swept), res.Warnings)
+	}
+	// Tabela ARP, mDNS, SSDP e WSD continuam funcionando.
+	if len(s.Devices) < 5 {
+		t.Fatalf("só %d aparelhos sem o sweep", len(s.Devices))
+	}
+}
+
+func TestCollectorDuasInterfaces(t *testing.T) {
+	fn := newFakeNet(t)
+	res, err := newTestCollector(t, fn).Scan(context.Background(), "s", []string{"192.168.1.0/24", "10.20.0.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Scopes) != 2 || res.Scopes[1].Interface != "eth1" || res.Scopes[1].GatewayIP != "10.20.0.1" {
+		t.Fatalf("escopos: %+v", res.Scopes)
+	}
+	var ips []string
+	for _, d := range res.Scopes[1].Devices {
+		ips = append(ips, d.IP)
+	}
+	if !slices.Equal(ips, []string{"10.20.0.2", "10.20.0.5"}) {
+		t.Fatalf("eth1: %v", ips)
+	}
+}
+
+func TestCollectorAlvoInvalido(t *testing.T) {
+	c := newTestCollector(t, newFakeNet(t))
+	for _, cidrs := range [][]string{nil, {"x"}, {"fe80::/64"}} {
+		if _, err := c.Scan(context.Background(), "s", cidrs); err == nil {
+			t.Errorf("%v deveria falhar", cidrs)
+		}
+	}
+}

@@ -77,6 +77,19 @@ type Effective struct {
 // ConnectedSubnets lista as sub-redes das interfaces ativas do host, sem
 // loopback nem link-local. É o padrão de allowed_cidrs.
 func ConnectedSubnets() ([]netip.Prefix, error) {
+	ps, err := HostAddrs()
+	if err != nil {
+		return nil, err
+	}
+	for i, p := range ps {
+		ps[i] = p.Masked()
+	}
+	return ps, nil
+}
+
+// HostAddrs lista os endereços das interfaces ativas do host com o tamanho da
+// sub-rede (ex.: 192.168.1.10/24), sem loopback, link-local nem multicast.
+func HostAddrs() ([]netip.Prefix, error) {
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
 		return nil, err
@@ -95,9 +108,38 @@ func ConnectedSubnets() ([]netip.Prefix, error) {
 		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
 			continue
 		}
-		out = append(out, p.Masked())
+		out = append(out, p)
 	}
 	return out, nil
+}
+
+// MaxDefaultBits: numa varredura sem alvos, sub-rede maior que /22 vira só a
+// /24 do próprio host (regra do original: "rede maior que /22; varrendo só a
+// /24 do Mac").
+const MaxDefaultBits = 22
+
+// DefaultTargets escolhe os alvos de um RUN_SCAN sem CIDRs ("Varrer agora"
+// antes de o servidor conhecer as sub-redes): as sub-redes IPv4 das
+// interfaces do host (cortadas em /24 acima de /22), só as que a política
+// efetiva permite inteiras.
+func (e Effective) DefaultTargets(hostAddrs []netip.Prefix) []string {
+	var out []string
+	seen := map[netip.Prefix]bool{}
+	for _, a := range hostAddrs {
+		if !a.Addr().Unmap().Is4() {
+			continue
+		}
+		p := a.Masked()
+		if p.Bits() < MaxDefaultBits {
+			p = netip.PrefixFrom(a.Addr().Unmap(), 24).Masked()
+		}
+		if seen[p] || e.checkPrefix(p) != nil {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p.String())
+	}
+	return out
 }
 
 // Resolve converte a política local na Effective inicial (sem política do servidor).

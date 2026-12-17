@@ -1,0 +1,152 @@
+/** Cliente da API do asm-server. A sessão vai no cookie HttpOnly (same-origin). */
+
+export type Role = 'admin' | 'technician' | 'viewer';
+export type Action = 'network.view' | 'scan.run';
+
+export interface User {
+  id: string;
+  username: string;
+  is_owner: boolean;
+}
+
+export interface NetworkRole {
+  id: string;
+  name: string;
+  role: Role;
+  can: Action[];
+}
+
+export interface Me {
+  user: User;
+  networks: NetworkRole[];
+}
+
+export type PresenceState = 'new' | 'online' | 'absent' | 'unknown';
+
+export interface Port {
+  port: number;
+  proto: 'tcp' | 'udp';
+  miss1?: boolean;
+}
+
+export interface Device {
+  id: string;
+  router_id: string;
+  ip: string;
+  mac: string;
+  private_mac: boolean;
+  name: string;
+  detected_name: string;
+  hostname: string;
+  type: string;
+  detected_type: string;
+  model: string;
+  vendor: string;
+  room: string;
+  owner: string;
+  favorite: boolean;
+  is_gateway: boolean;
+  is_agent: boolean;
+  state: PresenceState;
+  rtt_ms: number | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  ports_checked_at?: string;
+  ports: Port[];
+}
+
+export interface ScanPoint {
+  observed_at: string;
+  online: number;
+  total: number;
+  types: number | null;
+  open_ports: number | null;
+  avg_rtt_ms: number | null;
+  rtt_count: number;
+}
+
+export interface Summary {
+  scans: ScanPoint[];
+  types: { type: string; count: number }[];
+}
+
+export interface AgentView {
+  id: string;
+  hostname?: string;
+  version?: string;
+  status: 'online' | 'offline';
+  last_seen_at?: string;
+  offline_since?: string;
+  connected: boolean;
+  buffered: number;
+}
+
+export interface HistoryLine {
+  at: string;
+  kind: string;
+  yellow?: boolean;
+  text: string;
+  hint?: string;
+}
+
+export interface LiveEvent {
+  type: 'scan_started' | 'scan_finished' | 'probe_started' | 'probe_finished' | 'agent_status';
+  network_id: string;
+  agent_id?: string;
+  scan_id?: string;
+  probe_id?: string;
+}
+
+/** Erro da API com o código estável devolvido pelo servidor ({"error": código}). */
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    public body: Record<string, unknown> = {},
+  ) {
+    super(`${status} ${code}`);
+  }
+}
+
+export type Fetch = typeof fetch;
+
+async function call<T>(fetchFn: Fetch, method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
+  if (body !== undefined) {
+    init.headers = { ...init.headers, 'Content-Type': 'application/json' };
+    init.body = JSON.stringify(body);
+  }
+  const res = await fetchFn(path, init);
+  if (res.status === 204) return undefined as T;
+  let data: Record<string, unknown> = {};
+  try {
+    data = (await res.json()) as Record<string, unknown>;
+  } catch {
+    /* corpo vazio ou não-JSON */
+  }
+  if (!res.ok) {
+    throw new ApiError(res.status, typeof data.error === 'string' ? data.error : 'http_' + res.status, data);
+  }
+  return data as T;
+}
+
+export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
+  return {
+    setup: () => call<{ needs_admin: boolean }>(fetchFn, 'GET', '/api/auth/setup'),
+    me: () => call<Me>(fetchFn, 'GET', '/api/me'),
+    login: (username: string, password: string) => call<Me>(fetchFn, 'POST', '/api/auth/login', { username, password }),
+    logout: () => call<void>(fetchFn, 'POST', '/api/auth/logout', {}),
+    devices: (net: string) =>
+      call<{ devices: Device[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/devices`).then((r) => r.devices),
+    summary: (net: string) => call<Summary>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/summary`),
+    agents: (net: string) =>
+      call<{ agents: AgentView[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agents`).then((r) => r.agents),
+    scan: (net: string) => call<{ scans: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/scan`, {}),
+    history: (device: string, period: '24h' | '7d') =>
+      call<{ lines: HistoryLine[] }>(fetchFn, 'GET', `/api/devices/${encodeURIComponent(device)}/history?period=${period}`).then(
+        (r) => r.lines,
+      ),
+  };
+}
+
+export type Api = ReturnType<typeof api>;

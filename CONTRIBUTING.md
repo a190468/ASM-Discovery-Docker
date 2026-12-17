@@ -23,7 +23,7 @@ itens automáticos; o job `DoD` agrega os demais jobs e falha se qualquer um fal
 | `tsc` sem erros e `vitest` passando em `web/` | Automático | `Web (tsc + vitest)` |
 | Imagens buildam para `linux/amd64` e `linux/arm64` | `docker buildx` multi-arch + execução do binário arm64 via QEMU | `Imagem server`, `Imagem agent` |
 | `docker compose up` sobe e `GET /healthz` responde 200 em até 60 s | [`scripts/compose-smoke.sh`](scripts/compose-smoke.sh) | `docker compose up + /healthz + agente conectado` |
-| O agente conecta ao servidor | O smoke test exige, em até 60 s, um agente em `GET /api/agents` com `connected: true` e `last_ping_ok` preenchido (pareamento + WSS/mTLS + PING assinado respondido) e nenhum comando recusado | `docker compose up + /healthz + agente conectado` |
+| O agente conecta ao servidor | O smoke test cria o administrador (`scripts/primeiro-acesso.sh`), confere que a API recusa quem não tem sessão, faz login e exige, em até 60 s, um agente em `GET /api/agents` com `connected: true` e `last_ping_ok` preenchido (pareamento + WSS/mTLS + PING assinado respondido) e nenhum comando recusado | `docker compose up + /healthz + agente conectado` |
 | Teste de contrato do protocolo WSS, e comando sem assinatura ou com assinatura inválida é rejeitado | Testes Go `TestContract*` em `proto/`, `server/` e `agent/`. O job confere que os testes obrigatórios existem e passam, e avisa quando os vetores em `proto/testdata/` mudam | `Contrato do protocolo WSS` |
 | A documentação acompanha a mudança (README, ARCHITECTURE ou ADR) | Revisão humana, pelo checklist do PR | — |
 
@@ -33,7 +33,7 @@ itens automáticos; o job `DoD` agrega os demais jobs e falha se qualquer um fal
 | :--- | :--- | :--- |
 | Descoberta e portas | Testes com pcaps gravados e servidor TCP/UDP falso, cobrindo o limite de 6 conexões por aparelho e a regra de 2 falhas no UDP | Testes Go comuns, rodados no `go test` |
 | Persistência | Migrations sobem e descem, e o backup `.bak` é gerado | Testes Go comuns, rodados no `go test` |
-| Interface | E2E mínimo com Playwright: faz login e vê a lista de aparelhos | Job `E2E Playwright`; liga sozinho quando existir `web/e2e/` com o script `npm run e2e` |
+| Interface | E2E mínimo com Playwright: faz login e vê a lista de aparelhos | Job `E2E Playwright` (`web/e2e/`, `npm run e2e`): compila a SPA, embute no `asm-server`, grava a rede de demonstração com `asm-devseed` e testa no Chromium |
 
 ### Fora do CI
 

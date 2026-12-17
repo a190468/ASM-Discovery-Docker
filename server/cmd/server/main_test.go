@@ -88,14 +88,45 @@ func TestRunMigrateUpDown(t *testing.T) {
 		}
 	}
 	step("schema v0", "status")
-	step("schema v0 → v1", "up")
-	step("schema v1 → v0", "down")
-	if _, err := os.Stat(filepath.Join(dir, "asm.db.v0001.bak")); err != nil {
+	step("schema v0 → v2", "up")
+	step("schema v2 → v1", "down")
+	if _, err := os.Stat(filepath.Join(dir, "asm.db.v0002.bak")); err != nil {
 		t.Fatalf("backup .bak não gerado: %v", err)
 	}
-	step("schema v0 → v1", "up")
+	step("schema v1 → v0", "down", "0")
+	step("schema v0 → v2", "up")
 	var out, errOut bytes.Buffer
 	if code := run([]string{"migrate", "lateral"}, getenv, &out, &errOut); code != 2 {
 		t.Fatalf("subcomando inválido: código %d", code)
+	}
+}
+
+func TestRunAdminCreate(t *testing.T) {
+	dir := t.TempDir()
+	getenv := func(k string) string {
+		if k == "ASM_DATA_DIR" {
+			return dir
+		}
+		return ""
+	}
+	admin := func(stdin string, args ...string) (int, string) {
+		var out, errOut bytes.Buffer
+		code := runAdmin(args, agentConfigFromEnv(getenv), strings.NewReader(stdin), &out, &errOut)
+		return code, out.String() + errOut.String()
+	}
+	if code, _ := admin("", "nada"); code != 2 {
+		t.Fatalf("subcomando inválido: %d", code)
+	}
+	if code, msg := admin("curta\n", "create", "--username", "andre", "--password-stdin"); code != 2 {
+		t.Fatalf("senha curta: %d %s", code, msg)
+	}
+	if code, msg := admin("senha-bem-longa\n", "create", "--username", "andre", "--password-stdin"); code != 0 || !strings.Contains(msg, "criado") {
+		t.Fatalf("create: %d %s", code, msg)
+	}
+	if code, msg := admin("senha-bem-longa\n", "create", "--username", "andre", "--password-stdin"); code != 1 || !strings.Contains(msg, "já existe") {
+		t.Fatalf("create repetido: %d %s", code, msg)
+	}
+	if code, msg := admin("outra-senha-longa\n", "reset-password", "--username", "andre", "--password-stdin"); code != 0 {
+		t.Fatalf("reset-password: %d %s", code, msg)
 	}
 }

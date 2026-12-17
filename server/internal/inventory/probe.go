@@ -89,11 +89,48 @@ func (e *Engine) applyProbe(ctx context.Context, tx *sql.Tx, agentID, resultID s
 	if err := saveTested(ctx, tx, settingTestedUDP, pr.UDPPorts); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO probe_runs (agent_id, result_id, probe_id, catalog, started_at, finished_at, observed_at,
+	if _, err = tx.ExecContext(ctx, `INSERT INTO probe_runs (agent_id, result_id, probe_id, catalog, started_at, finished_at, observed_at,
 		targets, responsive, open_count, silent_baseline) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		agentID, resultID, nullStr(pr.ProbeID), nullStr(pr.Catalog), msTime(pr.StartedAt), msTime(pr.FinishedAt), observed,
-		len(pr.Targets), responsive, totalOpen, silent)
-	return err
+		len(pr.Targets), responsive, totalOpen, silent); err != nil {
+		return err
+	}
+	return refreshLastScanSummary(ctx, tx, agentID)
+}
+
+// refreshLastScanSummary regrava tipos e portas abertas na última rodada de
+// cada roteador do agente quando a sondagem termina (como o RecordPortRun do
+// original), para o cartão "Portas abertas" refletir a sondagem.
+func refreshLastScanSummary(ctx context.Context, tx *sql.Tx, agentID string) error {
+	rows, err := tx.QueryContext(ctx, `SELECT router_id FROM agent_scopes WHERE agent_id = ?`, agentID)
+	if err != nil {
+		return err
+	}
+	var routers []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		routers = append(routers, id)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, id := range routers {
+		types, ports, err := routerSummary(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE scans SET type_count = ?, open_ports = ?
+			WHERE id = (SELECT id FROM scans WHERE router_id = ? AND applied = 1 ORDER BY observed_at DESC, id DESC LIMIT 1)`,
+			types, ports, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // deviceByIP acha o aparelho com o IP nos roteadores cobertos pelo agente.

@@ -1,0 +1,105 @@
+import { useEffect, useState } from 'react';
+import type { Api, Device, HistoryLine } from '../api';
+import { translateLine, useLang } from '../i18n/i18n';
+import { displayName } from '../model';
+
+const dotColor: Record<string, string> = {
+  new: '#1E7BFF',
+  returned: '#30D158',
+  absent: '#8E8E93',
+  port_opened: '#FF9F0A',
+  ports_opened: '#FF9F0A',
+  port_closed: '#8E8E93',
+  ports_closed: '#8E8E93',
+};
+
+/** Histórico de um aparelho (linha do tempo com flapping agrupado na exibição). */
+export function HistoryView({ api, devices, deviceId, onDevice, refreshKey }: {
+  api: Api;
+  devices: Device[];
+  deviceId: string | null;
+  onDevice: (id: string) => void;
+  refreshKey: number;
+}) {
+  const { t, lang } = useLang();
+  const [period, setPeriod] = useState<'24h' | '7d'>('24h');
+  const [lines, setLines] = useState<HistoryLine[] | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    if (!deviceId) return;
+    let alive = true;
+    setError(false);
+    api
+      .history(deviceId, period)
+      .then((l) => alive && setLines(l))
+      .catch(() => alive && setError(true));
+    return () => {
+      alive = false;
+    };
+  }, [api, deviceId, period, refreshKey]);
+
+  const fmt = new Intl.DateTimeFormat(lang === 'pt' ? 'pt-BR' : 'en', { dateStyle: 'short', timeStyle: 'short' });
+
+  return (
+    <section className="rounded-xl border border-[#E5E5EA] bg-white p-5" aria-label={t('Histórico')}>
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <h2 className="text-[15px] font-semibold text-[#1D1D1F]">{t('Histórico')}</h2>
+        <select
+          aria-label={t('Aparelho')}
+          value={deviceId ?? ''}
+          onChange={(e) => onDevice(e.target.value)}
+          className="min-w-56 rounded-lg border border-[#D2D2D7] bg-white px-2 py-1 text-[13px]"
+        >
+          <option value="" disabled>
+            —
+          </option>
+          {devices.map((d) => (
+            <option key={d.id} value={d.id}>
+              {displayName(d, lang).text} · {d.ip || '—'}
+            </option>
+          ))}
+        </select>
+        <div className="flex overflow-hidden rounded-lg border border-[#D2D2D7] text-[12px]" role="group">
+          {(['24h', '7d'] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              aria-pressed={period === p}
+              onClick={() => setPeriod(p)}
+              className={`px-3 py-1 ${period === p ? 'bg-[#1E7BFF] font-semibold text-white' : 'bg-white hover:bg-[#F2F2F7]'}`}
+            >
+              {t(p === '24h' ? 'Últimas 24 horas' : 'Últimos 7 dias')}
+            </button>
+          ))}
+        </div>
+      </div>
+      {!deviceId && <p className="text-[13px] text-[#6E6E73]">{t('Selecione um aparelho na lista para ver o histórico.')}</p>}
+      {deviceId && error && (
+        <p role="alert" className="text-[13px] text-[#D70015]">
+          {t('erro ao ler o histórico: ')}
+        </p>
+      )}
+      {deviceId && !error && lines && lines.length === 0 && <p className="text-[13px] text-[#6E6E73]">{t('Nenhum evento no período.')}</p>}
+      {deviceId && !error && lines && lines.length > 0 && (
+        <ol className="flex flex-col" data-testid="history">
+          {lines.map((l, i) => (
+            <li key={i} className={`flex gap-3 py-2 ${i > 0 ? 'border-t border-[#ECECF0]' : ''}`}>
+              <span
+                className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                style={{ background: l.yellow ? '#FFCC00' : (dotColor[l.kind] ?? '#5AC8FA') }}
+              />
+              <div className="min-w-0">
+                <div className="text-[13px] text-[#1D1D1F]">{translateLine(lang, l.text)}</div>
+                {l.hint && <div className="text-[12px] text-[#86868B]">{translateLine(lang, l.hint)}</div>}
+              </div>
+              <time className="ml-auto shrink-0 text-[11.5px] text-[#86868B]" dateTime={l.at}>
+                {fmt.format(new Date(l.at))}
+              </time>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}

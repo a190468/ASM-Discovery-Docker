@@ -4,10 +4,12 @@
 # 1. Faz o build das imagens (fora da contagem de tempo).
 # 2. Sobe a stack e exige GET /healthz = 200 em até $TIMEOUT segundos.
 # 3. Confere que o asm-agent está rodando (não saiu nem está reiniciando).
-# 4. Exige que o agente pareie, conecte por WSS + mTLS e responda a um PING
+# 4. Cria o administrador (scripts/primeiro-acesso.sh), confere que a API
+#    recusa quem não tem sessão e faz login.
+# 5. Exige que o agente pareie, conecte por WSS + mTLS e responda a um PING
 #    assinado (GET /api/agents com connected=true e last_ping_ok), em até
 #    $AGENT_TIMEOUT segundos.
-# 5. Derruba tudo, inclusive volumes, a menos que KEEP_UP=1.
+# 6. Derruba tudo, inclusive volumes, a menos que KEEP_UP=1.
 #
 # Uso: scripts/compose-smoke.sh   (variáveis: TIMEOUT=60, AGENT_TIMEOUT=60, ASM_HTTP_PORT=8080, KEEP_UP=0)
 set -euo pipefail
@@ -20,8 +22,10 @@ PORT="${ASM_HTTP_PORT:-8080}"
 URL="http://127.0.0.1:${PORT}/healthz"
 COMPOSE=(docker compose -f docker-compose.yml)
 
+JAR=""
 cleanup() {
   local code=$?
+  [[ -n "$JAR" ]] && rm -f "$JAR"
   if [[ $code -ne 0 ]]; then
     echo "::group::Logs do compose (falha)"
     "${COMPOSE[@]}" ps -a || true
@@ -68,21 +72,40 @@ if [[ "$state" != "running" || "$restarts" != "0" ]]; then
 fi
 echo "OK: asm-agent rodando (restarts=0)"
 
-AGENTS_URL="http://127.0.0.1:${PORT}/api/agents"
+BASE="http://127.0.0.1:${PORT}"
+AGENTS_URL="${BASE}/api/agents"
+JAR="$(mktemp)"
+
+echo "==> primeiro acesso e login"
+if [[ "$(curl -s -o /dev/null -w '%{http_code}' "$AGENTS_URL")" != "401" ]]; then
+  echo "ERRO: /api/agents respondeu sem sessão (esperava 401)" >&2
+  exit 1
+fi
+SMOKE_PASSWORD="smoke-$(date +%s)-$RANDOM"
+ASM_ADMIN_PASSWORD="$SMOKE_PASSWORD" scripts/primeiro-acesso.sh smoke >/dev/null
+code="$(curl -s -o /dev/null -w '%{http_code}' -c "$JAR" -H 'Content-Type: application/json' \
+  --data "{\"username\":\"smoke\",\"password\":\"${SMOKE_PASSWORD}\"}" "${BASE}/api/auth/login")"
+if [[ "$code" != "200" ]]; then
+  echo "ERRO: login do administrador recém-criado devolveu ${code}" >&2
+  exit 1
+fi
+echo "OK: administrador criado e login com cookie de sessão"
+api() { curl -s -b "$JAR" "$@"; }
+
 echo "==> agente conectado e PING assinado respondido (limite de ${AGENT_TIMEOUT}s)"
 start=$(date +%s)
-until curl -s "$AGENTS_URL" | jq -e '[.agents[] | select(.connected and .last_ping_ok != null)] | length >= 1' >/dev/null; do
+until api "$AGENTS_URL" | jq -e '[.agents[] | select(.connected and .last_ping_ok != null)] | length >= 1' >/dev/null; do
   if (( $(date +%s) - start >= AGENT_TIMEOUT )); then
     echo "ERRO: nenhum agente conectado com PING assinado ok em ${AGENT_TIMEOUT}s" >&2
-    curl -s "$AGENTS_URL" >&2 || true
+    api "$AGENTS_URL" >&2 || true
     exit 1
   fi
   sleep 1
 done
-curl -s "$AGENTS_URL" | jq -c '.agents[]'
+api "$AGENTS_URL" | jq -c '.agents[]'
 
 # Nenhum comando do servidor pode ter sido recusado pelo agente no caminho feliz.
-if curl -s "$AGENTS_URL" | jq -e '[.agents[] | select(.last_rejection != null)] | length > 0' >/dev/null; then
+if api "$AGENTS_URL" | jq -e '[.agents[] | select(.last_rejection != null)] | length > 0' >/dev/null; then
   echo "ERRO: o agente recusou um comando do servidor" >&2
   exit 1
 fi

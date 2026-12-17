@@ -134,24 +134,3 @@ func TestUncleanPathIsRedirected(t *testing.T) {
 type fakeAgents []agents.AgentInfo
 
 func (f fakeAgents) List() []agents.AgentInfo { return f }
-
-func TestAgentsList(t *testing.T) {
-	h := NewRouter(Options{UI: fstest.MapFS{}, Agents: fakeAgents{{ID: "agt_1", Connected: true}}})
-	rec := do(t, h, http.MethodGet, "/api/agents")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d", rec.Code)
-	}
-	var got struct{ Agents []agents.AgentInfo }
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Agents) != 1 || got.Agents[0].ID != "agt_1" || !got.Agents[0].Connected {
-		t.Fatalf("agents = %+v", got.Agents)
-	}
-
-	// Sem hub configurado: lista vazia, não null.
-	rec = do(t, NewRouter(Options{UI: fstest.MapFS{}}), http.MethodGet, "/api/agents")
-	if strings.TrimSpace(rec.Body.String()) != `{"agents":[]}` {
-		t.Fatalf("corpo = %s", rec.Body.String())
-	}
-}

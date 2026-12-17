@@ -1,0 +1,145 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/a190468/asm-discovery-docker/proto"
+	"github.com/a190468/asm-discovery-docker/server/internal/agents"
+	"github.com/a190468/asm-discovery-docker/server/internal/devseed"
+	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
+	"github.com/a190468/asm-discovery-docker/server/internal/store"
+)
+
+type sent struct {
+	agent, typ string
+	payload    any
+}
+
+type fakeHub struct {
+	mu        sync.Mutex
+	connected []string
+	sent      []sent
+	ch        chan sent
+}
+
+func (f *fakeHub) Send(_ context.Context, agentID, typ string, payload any) (string, error) {
+	f.mu.Lock()
+	s := sent{agentID, typ, payload}
+	f.sent = append(f.sent, s)
+	f.mu.Unlock()
+	if f.ch != nil {
+		f.ch <- s
+	}
+	return "cmd_1", nil
+}
+
+func (f *fakeHub) List() []agents.AgentInfo {
+	var out []agents.AgentInfo
+	for _, id := range f.connected {
+		out = append(out, agents.AgentInfo{ID: id, Connected: true})
+	}
+	return out
+}
+
+func setup(t *testing.T) (*Control, *inventory.Engine, *Broker) {
+	t.Helper()
+	ctx := context.Background()
+	db, err := store.Open(filepath.Join(t.TempDir(), store.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	e := inventory.New(db, inventory.Options{Logger: log})
+	b := NewBroker()
+	return New(e, b, log), e, b
+}
+
+func TestRunScanWithoutConnectedAgent(t *testing.T) {
+	c, _, _ := setup(t)
+	if _, err := c.RunScan(context.Background(), "net_default"); !errors.Is(err, ErrNoAgent) {
+		t.Fatalf("sem hub: %v", err)
+	}
+	c.SetHub(&fakeHub{})
+	if _, err := c.RunScan(context.Background(), "net_default"); !errors.Is(err, ErrNoAgent) {
+		t.Fatalf("sem agente conectado: %v", err)
+	}
+}
+
+// "Varrer agora": RUN_SCAN com as sub-redes conhecidas; o resultado avisa a UI
+// e dispara PROBE_PORTS para os aparelhos online sem sondagem recente.
+func TestRunScanThenProbe(t *testing.T) {
+	ctx := context.Background()
+	c, e, b := setup(t)
+	hub := &fakeHub{connected: []string{devseed.AgentID}, ch: make(chan sent, 4)}
+	c.SetHub(hub)
+	if err := e.AgentEnrolled(ctx, devseed.AgentID, "pi", "t", ""); err != nil {
+		t.Fatal(err)
+	}
+	sub := b.Subscribe([]string{"net_default"})
+	defer sub.Close()
+	other := b.Subscribe([]string{"net_outra"})
+	defer other.Close()
+
+	// 1ª vez: o agente ainda não varreu, CIDRs vão vazias.
+	reqs, err := c.RunScan(ctx, "net_default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reqs) != 1 || len(reqs[0].CIDRs) != 0 {
+		t.Fatalf("pedidos = %+v", reqs)
+	}
+	if s := <-hub.ch; s.typ != proto.TypeRunScan {
+		t.Fatalf("enviado %s", s.typ)
+	}
+	if ev := <-sub.C; ev.Type != EventScanStarted {
+		t.Fatalf("evento = %+v", ev)
+	}
+
+	sr := proto.ScanResult{ScanID: reqs[0].ScanID, Scopes: []proto.ScanScope{{Interface: "eth0", Subnet: "192.168.9.0/24",
+		AgentIP: "192.168.9.2", GatewayIP: "192.168.9.1", GatewayMAC: "00:11:22:33:44:55", Swept: true,
+		Devices: []proto.ScanDevice{{IP: "192.168.9.1", MAC: "00:11:22:33:44:55", IsGateway: true, Sources: []string{proto.SourceARPSweep}},
+			{IP: "192.168.9.5", MAC: "00:11:22:33:44:66", Sources: []string{proto.SourceARPSweep}}}}}}
+	data, _ := json.Marshal(sr)
+	if _, err := c.Ingest(ctx, devseed.AgentID, &proto.Result{ResultID: "res_1", Kind: proto.KindScan,
+		ObservedAt: time.Now().UnixMilli(), Data: data}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := <-sub.C; ev.Type != EventScanFinished || ev.ScanID != reqs[0].ScanID {
+		t.Fatalf("evento = %+v", ev)
+	}
+	select {
+	case s := <-hub.ch:
+		pp, ok := s.payload.(proto.ProbePorts)
+		if s.typ != proto.TypeProbePorts || !ok || len(pp.Targets) != 2 {
+			t.Fatalf("sondagem = %+v", s)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("PROBE_PORTS não foi enviado depois da varredura")
+	}
+	select {
+	case ev := <-other.C:
+		t.Fatalf("evento vazou para outra rede: %+v", ev)
+	default:
+	}
+
+	// 2ª vez: usa a sub-rede que o agente já varreu.
+	reqs, err = c.RunScan(ctx, "net_default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reqs[0].CIDRs) != 1 || reqs[0].CIDRs[0] != "192.168.9.0/24" {
+		t.Fatalf("CIDRs = %v", reqs[0].CIDRs)
+	}
+}

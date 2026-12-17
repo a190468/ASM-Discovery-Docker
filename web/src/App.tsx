@@ -1,46 +1,209 @@
-import { useEffect, useState } from 'react';
-import { fetchHealth, type Health } from './health';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { api as makeApi, ApiError, type AgentView, type Api, type Device, type LiveEvent, type Me, type Summary } from './api';
+import { DeviceList } from './components/DeviceList';
+import { HistoryView } from './components/HistoryView';
+import { Login, SetupNeeded } from './components/Login';
+import { Sidebar, type View } from './components/Sidebar';
+import { SummaryCards } from './components/SummaryCards';
+import { TopBar } from './components/TopBar';
+import { LangProvider, useLang } from './i18n/i18n';
+import { useLiveEvents } from './live';
+import { matchesFilter, matchesSearch, type Filter } from './model';
 
-type State = { kind: 'loading' } | { kind: 'ok'; health: Health } | { kind: 'error'; message: string };
+type Auth = { kind: 'loading' } | { kind: 'setup' } | { kind: 'login' } | { kind: 'in'; me: Me } | { kind: 'error' };
 
-/**
- * Tela provisória do esqueleto: mostra se o asm-server responde.
- * As telas reais (Aparelhos, Histórico, Sondar portas) chegam no PR de interface do Marco 1.
- */
-export function App({ fetchFn = fetch }: { fetchFn?: typeof fetch }) {
-  const [state, setState] = useState<State>({ kind: 'loading' });
+export function App({ fetchFn }: { fetchFn?: typeof fetch }) {
+  return (
+    <LangProvider>
+      <Root fetchFn={fetchFn} />
+    </LangProvider>
+  );
+}
+
+function Root({ fetchFn }: { fetchFn?: typeof fetch }) {
+  const api = useMemo(() => makeApi(fetchFn), [fetchFn]);
+  const { t } = useLang();
+  const [auth, setAuth] = useState<Auth>({ kind: 'loading' });
 
   useEffect(() => {
-    const ctrl = new AbortController();
-    fetchHealth(fetchFn, ctrl.signal)
-      .then((health) => setState({ kind: 'ok', health }))
-      .catch((err: unknown) => {
-        if (ctrl.signal.aborted) return;
-        setState({ kind: 'error', message: err instanceof Error ? err.message : String(err) });
+    let alive = true;
+    api
+      .me()
+      .then((me) => alive && setAuth({ kind: 'in', me }))
+      .catch(async (err: unknown) => {
+        if (!alive) return;
+        if (err instanceof ApiError && err.status === 401) {
+          try {
+            const s = await api.setup();
+            if (alive) setAuth(s.needs_admin ? { kind: 'setup' } : { kind: 'login' });
+          } catch {
+            if (alive) setAuth({ kind: 'error' });
+          }
+        } else {
+          setAuth({ kind: 'error' });
+        }
       });
-    return () => ctrl.abort();
-  }, [fetchFn]);
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+
+  switch (auth.kind) {
+    case 'loading':
+      return null;
+    case 'setup':
+      return <SetupNeeded />;
+    case 'login':
+      return <Login api={api} onLogin={(me) => setAuth({ kind: 'in', me })} />;
+    case 'error':
+      return (
+        <p role="alert" className="p-8 text-[14px] text-[#D70015]">
+          {t('Não consegui falar com o servidor.')}
+        </p>
+      );
+    case 'in':
+      return <Main api={api} me={auth.me} onLogout={() => setAuth({ kind: 'login' })} />;
+  }
+}
+
+function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void }) {
+  const { t, lang } = useLang();
+  const [networkId, setNetworkId] = useState(me.networks[0]?.id ?? '');
+  const network = me.networks.find((n) => n.id === networkId);
+  const [view, setView] = useState<View>('aparelhos');
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [summary, setSummary] = useState<Summary | null>(null);
+  const [agents, setAgents] = useState<AgentView[]>([]);
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [selected, setSelected] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const load = useCallback(async () => {
+    if (!networkId) return;
+    try {
+      const [d, s, a] = await Promise.all([api.devices(networkId), api.summary(networkId), api.agents(networkId)]);
+      setDevices(d);
+      setSummary(s);
+      setAgents(a);
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) onLogout();
+    }
+  }, [api, networkId, onLogout]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Sem resposta do agente em 2 min, o botão volta ao normal.
+  useEffect(() => {
+    if (!scanning) return;
+    const id = setTimeout(() => setScanning(false), 120_000);
+    return () => clearTimeout(id);
+  }, [scanning]);
+
+  useLiveEvents(
+    true,
+    (e: LiveEvent) => {
+      if (e.network_id !== networkId) return;
+      if (e.type === 'scan_finished') setScanning(false);
+      if (e.type === 'scan_finished' || e.type === 'probe_finished' || e.type === 'agent_status') void load();
+    },
+    () => void load(),
+  );
+
+  async function scan() {
+    setNotice(null);
+    setScanning(true);
+    try {
+      await api.scan(networkId);
+    } catch (err) {
+      setScanning(false);
+      if (err instanceof ApiError && err.code === 'no_agent') setNotice(t('Nenhum agente conectado nesta rede.'));
+      else if (err instanceof ApiError && err.status === 403) setNotice(t('Seu papel nesta rede não permite varrer.'));
+      else setNotice(t('Não consegui falar com o servidor.'));
+    }
+  }
+
+  async function logout() {
+    try {
+      await api.logout();
+    } finally {
+      onLogout();
+    }
+  }
+
+  const searched = devices.filter((d) => matchesSearch(d, query, lang));
+  const counts = {
+    all: searched.length,
+    online: searched.filter((d) => matchesFilter(d, 'online')).length,
+    offline: searched.filter((d) => matchesFilter(d, 'offline')).length,
+  };
+  const visible = searched.filter((d) => matchesFilter(d, filter));
+  const total = devices.filter((d) => d.state !== 'absent').length;
+  const newCount = devices.filter((d) => d.state === 'new').length;
+
+  if (!network) {
+    return (
+      <main className="p-8 text-[14px]">
+        <p>{t('Você não tem acesso a nenhuma rede.')}</p>
+        <button type="button" className="mt-4 underline" onClick={() => void logout()}>
+          {t('Sair')}
+        </button>
+      </main>
+    );
+  }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-4 p-6">
-      <h1 className="text-2xl font-semibold">ASM-Discovery</h1>
-      <p className="text-slate-600">Esqueleto da interface web. As telas do Marco 1 chegam nos próximos PRs.</p>
-      <section aria-live="polite" className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm">
-        {state.kind === 'loading' && <p>Verificando o servidor…</p>}
-        {state.kind === 'ok' && (
-          <p>
-            <span className="font-medium text-emerald-700">Servidor online</span>{' '}
-            <span className="text-slate-500">
-              ({state.health.version}, {state.health.commit})
-            </span>
-          </p>
-        )}
-        {state.kind === 'error' && (
-          <p className="font-medium text-red-700" role="alert">
-            Servidor indisponível: {state.message}
-          </p>
-        )}
-      </section>
-    </main>
+    <div className="flex h-screen bg-[#F5F5F7] text-[#1D1D1F]">
+      <Sidebar view={view} onView={setView} total={total} newCount={newCount} agents={agents} syncing={scanning} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar
+          networks={me.networks}
+          networkId={networkId}
+          onNetwork={(id) => {
+            setNetworkId(id);
+            setSelected(null);
+          }}
+          canScan={network.can.includes('scan.run')}
+          scanning={scanning}
+          onScan={() => void scan()}
+          query={query}
+          onQuery={setQuery}
+          filter={filter}
+          onFilter={setFilter}
+          counts={counts}
+          username={me.user.username}
+          onLogout={() => void logout()}
+        />
+        <main className="flex-1 overflow-y-auto p-5">
+          {notice && (
+            <p role="status" className="mb-4 rounded-lg bg-[#FFF2DF] px-3 py-2 text-[13px] text-[#C46A00]">
+              {notice}
+            </p>
+          )}
+          {view === 'aparelhos' ? (
+            <div className="flex flex-col gap-5">
+              <SummaryCards summary={summary} />
+              <DeviceList
+                devices={visible}
+                selected={selected}
+                onSelect={setSelected}
+                onOpen={(id) => {
+                  setSelected(id);
+                  setView('historico');
+                }}
+                emptyText={devices.length === 0 ? t('Nenhum aparelho ainda. Clique em Varrer agora.') : t('Nenhum aparelho bate com a busca.')}
+              />
+            </div>
+          ) : (
+            <HistoryView api={api} devices={devices} deviceId={selected} onDevice={setSelected} refreshKey={refreshKey} />
+          )}
+        </main>
+      </div>
+    </div>
   );
 }

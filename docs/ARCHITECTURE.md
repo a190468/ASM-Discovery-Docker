@@ -424,6 +424,7 @@ erDiagram
 ### 6.1 Isolamento e Privilégios dos Containers
 - **`asm-server`**: Roda com usuário não-root (`UID 10001`), sem privilégios especiais de rede (`network_mode: bridge` atrás de proxy reverso TLS).
 - **`asm-agent`**: Roda em host Linux com `network_mode: host`, `cap_drop: [ALL]` e **`cap_add: [NET_RAW]`** apenas. Sistema de arquivos raiz `read_only: true`, `/tmp` em `tmpfs`, `no-new-privileges: true` e volume dedicado só para o buffer e a política local.
+  - O processo roda como **UID 0 dentro do container, sem nenhuma capability além de `NET_RAW`**. Um usuário não-root só teria `NET_RAW` efetiva via capability de arquivo, e `no-new-privileges` bloqueia exatamente esse ganho. Root sem capabilities extras, com raiz somente leitura, é o arranjo menos privilegiado que ainda permite raw sockets.
   - `NET_RAW` cobre ARP sweep (`AF_PACKET`) e ICMP raw. Ler `/proc/net/arp`/netlink, entrar em grupos multicast (mDNS/SSDP/WS-Discovery) e fazer bind em interface (`SO_BINDTODEVICE`, kernel ≥ 5.7) não exigem capability extra.
   - `NET_ADMIN` **foi removido**. Só seria necessário para o agente criar/alterar interfaces ou VLANs, o que fica a cargo do administrador do host. Se algum caso futuro exigir, ele entra num perfil opcional documentado, nunca no padrão.
 
@@ -507,6 +508,13 @@ ASM-Discovery-Docker/
 ├── docker-compose.yml              # Standalone (Server + Local Agent)
 ├── docker-compose.server.yml       # Servidor Central + Reverse Proxy (opcional)
 ├── docker-compose.agent.yml        # Agente Remoto leve para clientes Linux
+├── CONTRIBUTING.md                 # Fluxo de PR e Definition of Done
+├── Makefile                        # Atalhos locais (test, lint, build, smoke)
+├── .github/
+│   ├── workflows/ci.yml            # CI que aplica a Definition of Done (job agregador "DoD")
+│   └── pull_request_template.md
+├── scripts/
+│   └── compose-smoke.sh            # compose up + /healthz 200 em até 60 s
 ├── docs/
 │   └── ARCHITECTURE.md             # Documentação viva da arquitetura
 ├── proto/                          # Contrato do protocolo agente↔servidor (versionado)
@@ -522,7 +530,8 @@ ASM-Discovery-Docker/
 │   │   ├── report/                 # Gerador de Relatório A4 HTML/@media print
 │   │   ├── retention/              # Jobs de purga e agregação
 │   │   ├── storage/                # SQLite (WAL + migrations) e interface Repository
-│   │   └── crypto/                 # AES-256-GCM, Argon2id, CA interna, Ed25519
+│   │   ├── crypto/                 # AES-256-GCM, Argon2id, CA interna, Ed25519
+│   │   └── webui/                  # embed.FS da SPA (dist/ copiado de web/ no build da imagem)
 │   └── Dockerfile
 ├── agent/                          # Módulo Go: asm-agent
 │   ├── cmd/agent/main.go
@@ -655,3 +664,4 @@ flowchart LR
 | :--- | :--- | :--- |
 | 1 | — | Documento inicial (paridade completa v0.8.5 no primeiro marco). |
 | 2 | 2026-12-17 | **Segurança:** mTLS/pinning, comandos assinados Ed25519 com nonce/exp, política local no agente (allowlist, limites, kill-switch do Scan Ativo), novo diagrama de fronteira de confiança. **Agente autônomo:** scheduler local, buffer offline com reenvio idempotente, heartbeat, estado *Desconhecido* separado de *Ausente* (novo diagrama de estados). **RBAC:** papéis por rede (`ROLE_BINDINGS`), papel global `owner`, `AUDIT_LOG`. **Modelo de dados:** agente N:N roteador (`AGENT_SCOPES`), aparelho lógico + `DEVICE_MACS`, `PORT_STATES` no ER, `GUEST_TOKENS`, `presence_state`, `observed_at`, `retention_days`. **Containers:** removido `NET_ADMIN`; só `NET_RAW` + `no-new-privileges`. **Operação:** token de visitante de uso único com TTL de 15 min, limitação do `ASM_MASTER_KEY` documentada, versionamento do protocolo WSS (N-1), estratégia de atualização do agente, política de retenção e purga. **Escopo:** paridade substituída por 5 marcos, Marco 1 como fatia vertical standalone. **Novas seções:** Premissas a validar (§9) e ADRs (§10), incluindo Go vs Rust. |
+| 2.1 | 2026-12-17 | Esqueleto do repositório (Marco 1, PR 1): §6.1 explica por que o agente roda como UID 0 só com `NET_RAW`; §7 inclui CI, `scripts/`, `CONTRIBUTING.md` e `server/internal/webui/`. |

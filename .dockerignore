@@ -1,0 +1,12 @@
+# Mantém o contexto de build pequeno e evita vazar artefatos locais para a imagem.
+.git
+.github
+**/node_modules
+web/dist
+server/internal/webui/dist/*
+!server/internal/webui/dist/.gitkeep
+docs
+*.md
+!web/**/*.md
+.env
+.env.*

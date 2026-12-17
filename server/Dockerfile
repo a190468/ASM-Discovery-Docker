@@ -1,0 +1,47 @@
+# syntax=docker/dockerfile:1
+#
+# Imagem do asm-server (API + SPA embutida). Build a partir da raiz do repositório:
+#   docker buildx build -f server/Dockerfile --platform linux/amd64,linux/arm64 .
+#
+# Os estágios de build rodam na arquitetura da máquina ($BUILDPLATFORM) e fazem
+# cross-compile, então o build multi-arch não depende de emulação QEMU.
+
+ARG GO_VERSION=1.27
+ARG NODE_VERSION=24
+
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-alpine AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
+ARG COMMIT=unknown
+WORKDIR /src
+COPY server/go.* ./
+RUN go mod download
+COPY server/ ./
+COPY --from=web /web/dist/ ./internal/webui/dist/
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+      -ldflags "-s -w \
+        -X github.com/a190468/asm-discovery-docker/server/internal/buildinfo.Version=${VERSION} \
+        -X github.com/a190468/asm-discovery-docker/server/internal/buildinfo.Commit=${COMMIT}" \
+      -o /out/asm-server ./cmd/server
+
+FROM gcr.io/distroless/static-debian12:nonroot
+LABEL org.opencontainers.image.title="asm-server" \
+      org.opencontainers.image.source="https://github.com/a190468/ASM-Discovery-Docker" \
+      org.opencontainers.image.licenses="Apache-2.0"
+COPY --from=build /out/asm-server /asm-server
+# UID 10001, sem privilégios especiais (ARCHITECTURE.md §6.1).
+USER 10001:10001
+ENV ASM_HTTP_ADDR=:8080
+EXPOSE 8080
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+  CMD ["/asm-server", "healthcheck"]
+ENTRYPOINT ["/asm-server"]
+CMD ["serve"]

@@ -144,7 +144,7 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		return err
 	}
 	defer func() { _ = probeState.Close() }()
-	portProber, err := prober.New(prober.Options{Catalog: catalog, State: probeState, Logger: logger})
+	portProber, err := prober.New(prober.Options{Catalog: catalog, State: probeState, Logger: logger, ARPTable: arpMACs})
 	if err != nil {
 		return err
 	}
@@ -295,7 +295,7 @@ func runProbeOnce(ctx context.Context, args []string, getenv func(string) string
 		state = st
 		logger.Info("estado UDP persistente", "file", path)
 	}
-	p, err := prober.New(prober.Options{Catalog: catalog, State: state, Logger: logger})
+	p, err := prober.New(prober.Options{Catalog: catalog, State: state, Logger: logger, ARPTable: arpMACs})
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
@@ -315,6 +315,19 @@ func runProbeOnce(ctx context.Context, args []string, getenv func(string) string
 		return 1
 	}
 	return 0
+}
+
+// arpMACs lê o cache ARP do kernel (IP → MAC), a chave do estado UDP por aparelho.
+func arpMACs() (map[netip.Addr]string, error) {
+	entries, err := discovery.SystemNet{}.ARPTable()
+	if err != nil {
+		return nil, err
+	}
+	m := make(map[netip.Addr]string, len(entries))
+	for _, e := range entries {
+		m[e.IP] = e.MAC.String()
+	}
+	return m, nil
 }
 
 func parsePorts(s string) ([]int, error) {

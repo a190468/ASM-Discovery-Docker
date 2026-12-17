@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,15 +24,26 @@ type UDPMemo struct {
 // StateStore guarda, entre rodadas, os serviços UDP que já responderam. É o que
 // permite a regra das 2 falhas: um serviço só "parou de responder" depois de 2
 // sondagens seguidas sem resposta, mesmo com o agente reiniciando no meio.
+//
+// A chave é o aparelho (ver DeviceKey: "mac:<mac>" quando o MAC é conhecido,
+// senão "ip:<ip>"), não o IP: com DHCP, um IP pode passar para outro aparelho.
 type StateStore interface {
-	LoadUDP(ip netip.Addr, port int) (UDPMemo, bool, error)
-	SaveUDP(ip netip.Addr, port int, m UDPMemo) error
-	DeleteUDP(ip netip.Addr, port int) error
+	LoadUDP(device string, port int) (UDPMemo, bool, error)
+	SaveUDP(device string, port int, m UDPMemo) error
+	DeleteUDP(device string, port int) error
+}
+
+// DeviceKey é a chave de estado de um aparelho: o MAC quando conhecido, senão o IP.
+func DeviceKey(ip netip.Addr, mac string) string {
+	if mac != "" {
+		return "mac:" + strings.ToLower(mac)
+	}
+	return "ip:" + ip.String()
 }
 
 type udpKey struct {
-	ip   netip.Addr
-	port int
+	device string
+	port   int
 }
 
 // MemoryState é um StateStore em memória (CLI sem diretório de dados e testes).
@@ -44,26 +56,26 @@ type MemoryState struct {
 func NewMemoryState() *MemoryState { return &MemoryState{m: map[udpKey]UDPMemo{}} }
 
 // LoadUDP implementa StateStore.
-func (s *MemoryState) LoadUDP(ip netip.Addr, port int) (UDPMemo, bool, error) {
+func (s *MemoryState) LoadUDP(device string, port int) (UDPMemo, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, ok := s.m[udpKey{ip, port}]
+	m, ok := s.m[udpKey{device, port}]
 	return m, ok, nil
 }
 
 // SaveUDP implementa StateStore.
-func (s *MemoryState) SaveUDP(ip netip.Addr, port int, m UDPMemo) error {
+func (s *MemoryState) SaveUDP(device string, port int, m UDPMemo) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.m[udpKey{ip, port}] = m
+	s.m[udpKey{device, port}] = m
 	return nil
 }
 
 // DeleteUDP implementa StateStore.
-func (s *MemoryState) DeleteUDP(ip netip.Addr, port int) error {
+func (s *MemoryState) DeleteUDP(device string, port int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.m, udpKey{ip, port})
+	delete(s.m, udpKey{device, port})
 	return nil
 }
 
@@ -92,11 +104,11 @@ func OpenSQLiteState(path string, now time.Time) (*SQLiteState, error) {
 	}
 	db.SetMaxOpenConns(1)
 	const schema = `CREATE TABLE IF NOT EXISTS udp_state (
-		ip               TEXT    NOT NULL,
+		device           TEXT    NOT NULL,
 		port             INTEGER NOT NULL,
 		last_response_ms INTEGER NOT NULL,
 		misses           INTEGER NOT NULL,
-		PRIMARY KEY (ip, port)
+		PRIMARY KEY (device, port)
 	)`
 	if _, err := db.ExecContext(bg, schema); err != nil {
 		_ = db.Close()
@@ -114,10 +126,10 @@ func OpenSQLiteState(path string, now time.Time) (*SQLiteState, error) {
 func (s *SQLiteState) Close() error { return s.db.Close() }
 
 // LoadUDP implementa StateStore.
-func (s *SQLiteState) LoadUDP(ip netip.Addr, port int) (UDPMemo, bool, error) {
+func (s *SQLiteState) LoadUDP(device string, port int) (UDPMemo, bool, error) {
 	var m UDPMemo
-	err := s.db.QueryRowContext(bg, `SELECT last_response_ms, misses FROM udp_state WHERE ip = ? AND port = ?`,
-		ip.String(), port).Scan(&m.LastResponseMS, &m.Misses)
+	err := s.db.QueryRowContext(bg, `SELECT last_response_ms, misses FROM udp_state WHERE device = ? AND port = ?`,
+		device, port).Scan(&m.LastResponseMS, &m.Misses)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, false, nil
 	}
@@ -125,15 +137,15 @@ func (s *SQLiteState) LoadUDP(ip netip.Addr, port int) (UDPMemo, bool, error) {
 }
 
 // SaveUDP implementa StateStore.
-func (s *SQLiteState) SaveUDP(ip netip.Addr, port int, m UDPMemo) error {
-	_, err := s.db.ExecContext(bg, `INSERT INTO udp_state(ip, port, last_response_ms, misses) VALUES (?, ?, ?, ?)
-		ON CONFLICT(ip, port) DO UPDATE SET last_response_ms = excluded.last_response_ms, misses = excluded.misses`,
-		ip.String(), port, m.LastResponseMS, m.Misses)
+func (s *SQLiteState) SaveUDP(device string, port int, m UDPMemo) error {
+	_, err := s.db.ExecContext(bg, `INSERT INTO udp_state(device, port, last_response_ms, misses) VALUES (?, ?, ?, ?)
+		ON CONFLICT(device, port) DO UPDATE SET last_response_ms = excluded.last_response_ms, misses = excluded.misses`,
+		device, port, m.LastResponseMS, m.Misses)
 	return err
 }
 
 // DeleteUDP implementa StateStore.
-func (s *SQLiteState) DeleteUDP(ip netip.Addr, port int) error {
-	_, err := s.db.ExecContext(bg, `DELETE FROM udp_state WHERE ip = ? AND port = ?`, ip.String(), port)
+func (s *SQLiteState) DeleteUDP(device string, port int) error {
+	_, err := s.db.ExecContext(bg, `DELETE FROM udp_state WHERE device = ? AND port = ?`, device, port)
 	return err
 }

@@ -16,6 +16,7 @@
   "targets": [
     {
       "ip": "192.168.1.1",
+      "responsive": true,
       "tcp_open": [
         80,
         443
@@ -41,6 +42,7 @@
     },
     {
       "ip": "192.168.1.30",
+      "responsive": true,
       "tcp_open": [
         23
       ],
@@ -58,6 +60,7 @@
     },
     {
       "ip": "192.168.1.31",
+      "responsive": false,
       "tcp_open": [],
       "tcp_closed": 0,
       "tcp_filtered": 4

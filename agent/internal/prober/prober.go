@@ -13,11 +13,14 @@
 // TCP é connect() simples: aberta (handshake completo, fechada na hora),
 // fechada (RST) ou filtrada (sem resposta no prazo). Nada é enviado.
 //
-// UDP manda o payload específico do serviço a partir de uma porta efêmera e
-// espera uma resposta do IP do aparelho. Silêncio em UDP é ambíguo (perda de
-// pacote, aparelho dormindo), então vale a regra das 2 falhas: um serviço que já
-// respondeu só passa a "parou de responder" depois de 2 sondagens seguidas sem
-// resposta. O estado fica num StateStore e sobrevive a reinícios.
+// UDP manda o payload específico do serviço a partir de uma porta efêmera
+// (reenviando uma vez se não houver resposta) e espera uma resposta do IP do
+// aparelho. Silêncio em UDP é ambíguo (perda de pacote, aparelho dormindo), então
+// vale a regra das 2 falhas do original: um serviço que já respondeu só passa a
+// "parou de responder" depois de 2 rodadas seguidas sem resposta em que o
+// aparelho deu sinal de vida (alguma TCP aberta ou recusada, ou outro UDP
+// respondeu). Aparelho mudo na rodada não conta falha. O estado é por aparelho
+// (MAC, pelo cache ARP do kernel) num StateStore e sobrevive a reinícios.
 //
 // Nenhuma capability é necessária: TCP connect e UDP de porta efêmera rodam
 // como qualquer processo. O agente continua só com NET_RAW, que é da descoberta.
@@ -41,10 +44,13 @@ import (
 
 // Valores padrão.
 const (
-	DefaultPerDevice     = 6
-	DefaultMaxInFlight   = 64
-	DefaultTCPTimeout    = 1500 * time.Millisecond
-	DefaultUDPTimeout    = 2 * time.Second
+	DefaultPerDevice   = 6
+	DefaultMaxInFlight = 32 // como o original: min(32, aparelhos × 6)
+	DefaultTCPTimeout  = 1500 * time.Millisecond
+	DefaultUDPTimeout  = 2500 * time.Millisecond
+	// DefaultUDPResend: sem resposta até aqui, o payload é reenviado uma vez
+	// (como o original, contra perda de pacote no Wi-Fi).
+	DefaultUDPResend     = 900 * time.Millisecond
 	DefaultProgressEvery = 2 * time.Second
 	DefaultMaxProbe      = 20 * time.Minute
 	// UDPMissesToStop é a regra das 2 falhas (ARCHITECTURE.md §3.2).
@@ -57,10 +63,16 @@ type Options struct {
 	// State guarda o histórico UDP. nil = em memória (perde-se ao reiniciar).
 	State StateStore
 	// MaxInFlight limita as sondagens simultâneas no agente inteiro.
-	MaxInFlight   int
-	TCPTimeout    time.Duration
-	UDPTimeout    time.Duration
+	MaxInFlight int
+	TCPTimeout  time.Duration
+	UDPTimeout  time.Duration
+	// UDPResend é quando reenviar o payload sem resposta. ≥ UDPTimeout = sem reenvio.
+	UDPResend     time.Duration
 	ProgressEvery time.Duration
+	// ARPTable devolve IP → MAC do cache ARP do kernel (consultado depois da
+	// rodada, quando as próprias sondagens já o preencheram). É a chave do estado
+	// UDP por aparelho. nil = estado por IP.
+	ARPTable func() (map[netip.Addr]string, error)
 	// MaxProbe limita a duração total de um PROBE_PORTS.
 	MaxProbe time.Duration
 	Now      func() time.Time
@@ -107,6 +119,7 @@ func New(o Options) (*Prober, error) {
 	o.MaxInFlight = cmp.Or(max(o.MaxInFlight, 0), DefaultMaxInFlight)
 	o.TCPTimeout = cmp.Or(max(o.TCPTimeout, 0), DefaultTCPTimeout)
 	o.UDPTimeout = cmp.Or(max(o.UDPTimeout, 0), DefaultUDPTimeout)
+	o.UDPResend = cmp.Or(max(o.UDPResend, 0), DefaultUDPResend)
 	o.ProgressEvery = cmp.Or(max(o.ProgressEvery, 0), DefaultProgressEvery)
 	o.MaxProbe = cmp.Or(max(o.MaxProbe, 0), DefaultMaxProbe)
 	if o.Now == nil {
@@ -141,6 +154,11 @@ const (
 	tcpClosed
 	tcpFiltered
 )
+
+type udpRun struct {
+	svc     *UDPService
+	replied bool
+}
 
 type job struct {
 	target int // índice em Request.Targets
@@ -198,6 +216,9 @@ func (p *Prober) Probe(ctx context.Context, req Request) (*proto.ProbeResult, er
 		lastNote  = p.o.Now()
 		wg        sync.WaitGroup
 		stateErrs int
+		// udpRuns guarda as sondagens UDP concluídas; a regra das 2 falhas só
+		// é aplicada no fim, quando já se sabe se o aparelho deu sinal de vida.
+		udpRuns = make([][]udpRun, len(req.Targets))
 	)
 	// progress é chamada com mu travado e devolve o aviso a mandar depois de
 	// destravar, para um envio lento não segurar os demais workers.
@@ -262,17 +283,10 @@ dispatch:
 			if err != nil {
 				p.o.Logger.Debug("sondagem UDP falhou", "ip", ip, "port", j.port, "err", err)
 			}
-			u, keep, serr := p.applyUDPRule(ip, *j.udp, replied)
 			mu.Lock()
-			if serr != nil {
-				stateErrs++
-			}
-			if keep {
-				t := &res.Targets[j.target]
-				t.UDP = append(t.UDP, u)
-				if u.State == proto.UDPOpen && u.Misses == 0 {
-					open++
-				}
+			udpRuns[j.target] = append(udpRuns[j.target], udpRun{svc: j.udp, replied: replied})
+			if replied {
+				open++
 			}
 			done++
 			send := progress(false)
@@ -281,6 +295,29 @@ dispatch:
 		})
 	}
 	wg.Wait()
+
+	// Regra das 2 falhas, como no original (Inventory.RecordPortRun): aparelho
+	// que não respondeu a nada na rodada (nenhuma TCP aberta ou recusada, nenhum
+	// UDP) estava dormindo ou fora: é ignorado, sem contar falha.
+	macs := p.arpTable()
+	for i, ip := range req.Targets {
+		t := &res.Targets[i]
+		t.Responsive = len(t.TCPOpen) > 0 || t.TCPClosed > 0 ||
+			slices.ContainsFunc(udpRuns[i], func(r udpRun) bool { return r.replied })
+		if !t.Responsive {
+			continue
+		}
+		dev := DeviceKey(ip, macs[ip])
+		for _, r := range udpRuns[i] {
+			u, keep, err := p.applyUDPRule(dev, *r.svc, r.replied)
+			if err != nil {
+				stateErrs++
+			}
+			if keep {
+				t.UDP = append(t.UDP, u)
+			}
+		}
+	}
 
 	for i := range res.Targets {
 		slices.Sort(res.Targets[i].TCPOpen)
@@ -363,14 +400,15 @@ func (p *Prober) plan(req Request, res *proto.ProbeResult) ([]int, []UDPService)
 
 // applyUDPRule aplica a regra das 2 falhas e devolve o estado a reportar.
 // keep=false: serviço que nunca respondeu (não aparece no resultado).
-func (p *Prober) applyUDPRule(ip netip.Addr, svc UDPService, replied bool) (proto.ProbeUDP, bool, error) {
+// Só é chamada para aparelhos que deram sinal de vida na rodada.
+func (p *Prober) applyUDPRule(dev string, svc UDPService, replied bool) (proto.ProbeUDP, bool, error) {
 	now := p.o.Now().UnixMilli()
 	u := proto.ProbeUDP{Port: svc.Port, Service: svc.Service}
 	if replied {
 		u.State, u.LastResponseAt = proto.UDPOpen, now
-		return u, true, p.o.State.SaveUDP(ip, svc.Port, UDPMemo{LastResponseMS: now})
+		return u, true, p.o.State.SaveUDP(dev, svc.Port, UDPMemo{LastResponseMS: now})
 	}
-	memo, known, err := p.o.State.LoadUDP(ip, svc.Port)
+	memo, known, err := p.o.State.LoadUDP(dev, svc.Port)
 	if err != nil || !known {
 		return u, false, err
 	}
@@ -379,12 +417,24 @@ func (p *Prober) applyUDPRule(ip netip.Addr, svc UDPService, replied bool) (prot
 	if memo.Misses < UDPMissesToStop {
 		// 1 falha isolada: ainda conta como aberto.
 		u.State = proto.UDPOpen
-		return u, true, p.o.State.SaveUDP(ip, svc.Port, memo)
+		return u, true, p.o.State.SaveUDP(dev, svc.Port, memo)
 	}
 	// 2ª falha seguida: reporta uma vez e esquece. Se voltar a responder,
 	// aparece de novo como aberto.
 	u.State = proto.UDPStoppedResponding
-	return u, true, p.o.State.DeleteUDP(ip, svc.Port)
+	return u, true, p.o.State.DeleteUDP(dev, svc.Port)
+}
+
+func (p *Prober) arpTable() map[netip.Addr]string {
+	if p.o.ARPTable == nil {
+		return nil
+	}
+	m, err := p.o.ARPTable()
+	if err != nil {
+		p.o.Logger.Warn("tabela ARP indisponível; estado UDP fica por IP", "err", err)
+		return nil
+	}
+	return m
 }
 
 func (p *Prober) probeTCP(ctx context.Context, ip netip.Addr, port int) tcpState {
@@ -415,12 +465,20 @@ func (p *Prober) realExchangeUDP(ctx context.Context, addr netip.AddrPort, paylo
 	}
 	conn := pc.(*net.UDPConn)
 	defer func() { _ = conn.Close() }()
-	deadline := time.Now().Add(p.o.UDPTimeout)
+	start := time.Now()
+	deadline := start.Add(p.o.UDPTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
-	if err := conn.SetDeadline(deadline); err != nil {
+	resendAt := start.Add(p.o.UDPResend)
+	resent := !resendAt.Before(deadline) // sem tempo para reenviar
+	if err := conn.SetReadDeadline(deadline); err != nil {
 		return false, err
+	}
+	if !resent {
+		if err := conn.SetReadDeadline(resendAt); err != nil {
+			return false, err
+		}
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
 	defer stop()
@@ -432,10 +490,21 @@ func (p *Prober) realExchangeUDP(ctx context.Context, addr netip.AddrPort, paylo
 		n, from, err := conn.ReadFromUDPAddrPort(buf)
 		if err != nil {
 			var ne net.Error
-			if errors.As(err, &ne) && ne.Timeout() && ctx.Err() == nil {
+			if !errors.As(err, &ne) || !ne.Timeout() || ctx.Err() != nil {
+				return false, err
+			}
+			if resent {
 				return false, nil
 			}
-			return false, err
+			// 1º prazo sem resposta: reenvia uma vez e espera até o fim.
+			resent = true
+			if err := conn.SetReadDeadline(deadline); err != nil {
+				return false, err
+			}
+			if _, err := conn.WriteToUDPAddrPort(payload, addr); err != nil {
+				return false, err
+			}
+			continue
 		}
 		if n > 0 && from.Addr().Unmap() == addr.Addr().Unmap() {
 			return true, nil

@@ -126,15 +126,18 @@ completo em [`testdata/v1/probe_result.json`](testdata/v1/probe_result.json).
 | `started_at`, `finished_at` | ms Unix, relógio do agente |
 | `catalog` | Versão do catálogo de portas do agente (`agent/internal/prober/catalog.yaml`) |
 | `tcp_ports`, `udp_ports` | Portas de fato sondadas, já filtradas pelo catálogo e por `allowed_ports`. Porta fora daqui **não foi testada** e não deve virar "fechada" |
-| `targets[]` | `ip`, `tcp_open` (handshake completo), `tcp_closed` (RST), `tcp_filtered` (sem resposta) e `udp[]` |
-| `udp[]` | Só serviços que respondem ou já responderam: `port`, `service`, `state` (`open` ou `stopped_responding`), `misses` (sondagens seguidas sem resposta) e `last_response_at` |
+| `targets[]` | `ip`, `responsive` (deu sinal de vida na rodada), `tcp_open` (handshake completo), `tcp_closed` (RST), `tcp_filtered` (sem resposta) e `udp[]` |
+| `udp[]` | Só serviços que respondem ou já responderam: `port`, `service`, `state` (`open` ou `stopped_responding`), `misses` (rodadas seguidas sem resposta com o aparelho vivo) e `last_response_at` |
 | `skipped[]` | Portas pedidas e não sondadas, com o motivo (fora do catálogo, fora de `allowed_ports`) |
 | `warnings[]` | Falhas parciais (ex.: sondagem interrompida pelo teto de tempo) |
 
-Regra das 2 falhas: o agente guarda localmente quais serviços UDP já responderam. Uma falha
-isolada mantém `state: open` com `misses: 1`; a 2ª seguida gera `stopped_responding` (uma
-vez só). O servidor pode tratar `stopped_responding` como evento sem contar falhas por conta
-própria.
+Regra das 2 falhas (como no original): o agente guarda localmente, por aparelho (MAC), quais
+serviços UDP já responderam. Falha só conta quando o aparelho deu sinal de vida na rodada
+(alguma TCP aberta ou recusada, ou outro UDP respondeu). Uma falha isolada mantém
+`state: open` com `misses: 1`; a 2ª seguida gera `stopped_responding` (uma vez só). O
+servidor pode tratar `stopped_responding` como evento sem contar falhas por conta própria.
+Aparelho com `responsive: false` estava dormindo ou fora: o servidor não deve gerar "porta
+fechou" a partir dessa rodada.
 
 ## Assinatura de comandos
 

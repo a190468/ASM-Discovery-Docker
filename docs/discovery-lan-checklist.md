@@ -127,10 +127,14 @@ agente), então rodar o comando várias vezes reproduz rodadas seguidas. Fora do
       aparelho, e as portas chegam intercaladas entre os aparelhos (não 94 SYN seguidos).
 - [ ] **IoT frágil:** a lâmpada/tomada Wi-Fi, a câmera e a TV continuam funcionando (app
       responde, vídeo não cai) durante e depois de 3 sondagens seguidas.
-- [ ] **Regra das 2 falhas:** com o `snmpd` respondendo, rode `probe -udp 161 <ip>` (estado
-      `open`, `misses: 0`); pare o `snmpd` e rode de novo (`open`, `misses: 1`); rode mais uma
-      vez (`stopped_responding`, `misses: 2`); na 4ª rodada o serviço some do resultado.
-      Reinicie o container entre a 2ª e a 3ª rodada para confirmar que o estado persiste.
+- [ ] **Regra das 2 falhas:** com o `snmpd` respondendo, rode `probe -tcp 22 -udp 161 <ip>`
+      (estado `open`, `misses: 0`); pare o `snmpd` e rode de novo (`open`, `misses: 1`); rode
+      mais uma vez (`stopped_responding`, `misses: 2`); na 4ª rodada o serviço some do
+      resultado. Reinicie o container entre a 2ª e a 3ª rodada para confirmar que o estado
+      persiste. A tcp/22 (aberta ou recusada) é o sinal de vida do aparelho.
+- [ ] **Aparelho dormindo:** com um serviço UDP já visto aberto, desligue o aparelho da rede
+      (ou bloqueie tudo com firewall) e rode 3 vezes: sai `responsive: false`, sem `udp`, e
+      ao religar o serviço volta com `misses: 0` (nenhuma falha contou enquanto ele estava fora).
 - [ ] **Política:** alvo fora de `allowed_cidrs` é recusado com "alvos recusados pela política
       local" e nada sai (`tcpdump`). Com `allowed_ports: [22, 80]`, só essas portas são
       sondadas e as demais aparecem em `skipped`. Com `active_scan_enabled: false`, a

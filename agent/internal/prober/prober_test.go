@@ -3,6 +3,7 @@ package prober
 import (
 	"bytes"
 	"context"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -163,7 +164,7 @@ func (r *routes) resolve(ip netip.Addr, port int, udp bool) netip.AddrPort {
 
 func newTestProber(t *testing.T, c *Catalog, r *routes, mut ...func(*Options)) *Prober {
 	t.Helper()
-	o := Options{Catalog: c, TCPTimeout: 300 * time.Millisecond, UDPTimeout: 200 * time.Millisecond, resolve: r.resolve}
+	o := Options{Catalog: c, TCPTimeout: 300 * time.Millisecond, UDPTimeout: 200 * time.Millisecond, UDPResend: 80 * time.Millisecond, resolve: r.resolve}
 	for _, m := range mut {
 		m(&o)
 	}
@@ -412,7 +413,9 @@ func TestProbePerDeviceFromPolicy(t *testing.T) {
 }
 
 // Regra das 2 falhas (ARCHITECTURE.md §3.2): um serviço UDP que respondia só vira
-// "parou de responder" após 2 sondagens seguidas sem resposta.
+// "parou de responder" após 2 rodadas seguidas sem resposta com o aparelho vivo.
+// Aqui o aparelho está sempre vivo: a porta tcp/22 recusa (RST), o que já é sinal
+// de vida, como no original.
 func TestUDPTwoMissRule(t *testing.T) {
 	c := testCatalog(t)
 	snmp, _ := c.udp(161)
@@ -425,9 +428,12 @@ func TestUDPTwoMissRule(t *testing.T) {
 
 	run := func() *proto.ProbeUDP {
 		t.Helper()
-		res, err := p.Probe(context.Background(), Request{ProbeID: "u", Targets: []netip.Addr{a}, UDPPorts: []int{161}})
+		res, err := p.Probe(context.Background(), Request{ProbeID: "u", Targets: []netip.Addr{a}, TCPPorts: []int{22}, UDPPorts: []int{161}})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if !res.Targets[0].Responsive {
+			t.Fatal("aparelho com tcp/22 recusando deveria contar como vivo")
 		}
 		if len(res.Targets[0].UDP) == 0 {
 			return nil
@@ -490,6 +496,149 @@ func TestUDPSilentAndOtherSourcePort(t *testing.T) {
 	}
 }
 
+// Aparelho dormindo (nada respondeu na rodada) não conta falha UDP, como no
+// original (Inventory.RecordPortRun). Só volta a contar quando ele dá sinal de vida.
+func TestUDPMuteDeviceDoesNotCountMiss(t *testing.T) {
+	c := testCatalog(t)
+	snmp, _ := c.udp(161)
+	r := newRoutes(t)
+	a := ip("10.0.0.11")
+	srv := newFakeUDP(t, snmp.Payload, false)
+	r.set(a, 161, true, srv.addr)
+	var asleep atomic.Bool
+	state := NewMemoryState()
+	p := newTestProber(t, c, r, func(o *Options) {
+		o.State = state
+		o.dialTCP = func(ctx context.Context, addr netip.AddrPort) (net.Conn, error) {
+			if asleep.Load() {
+				return nil, os.ErrDeadlineExceeded // sem SYN-ACK nem RST
+			}
+			var d net.Dialer
+			return d.DialContext(ctx, "tcp4", addr.String())
+		}
+	})
+	run := func() proto.ProbeTarget {
+		t.Helper()
+		res, err := p.Probe(context.Background(), Request{ProbeID: "m", Targets: []netip.Addr{a}, TCPPorts: []int{22, 23}, UDPPorts: []int{161}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Targets[0]
+	}
+	if tg := run(); !tg.Responsive || len(tg.UDP) != 1 || tg.UDP[0].State != proto.UDPOpen {
+		t.Fatalf("1ª rodada: %+v", tg)
+	}
+
+	// Aparelho dorme: 3 rodadas sem nada. Nenhuma falha conta.
+	asleep.Store(true)
+	srv.on.Store(false)
+	for i := range 3 {
+		tg := run()
+		if tg.Responsive || len(tg.UDP) != 0 || tg.TCPFiltered != 2 {
+			t.Fatalf("rodada dormindo %d: %+v", i+1, tg)
+		}
+	}
+	if m, ok, _ := state.LoadUDP(DeviceKey(a, ""), 161); !ok || m.Misses != 0 {
+		t.Fatalf("aparelho dormindo contou falha: %+v ok=%v", m, ok)
+	}
+
+	// Acorda (TCP recusa = vivo) com o SNMP mudo: agora conta.
+	asleep.Store(false)
+	if tg := run(); !tg.Responsive || len(tg.UDP) != 1 || tg.UDP[0].Misses != 1 || tg.UDP[0].State != proto.UDPOpen {
+		t.Fatalf("acordado, 1ª falha: %+v", tg)
+	}
+	if tg := run(); len(tg.UDP) != 1 || tg.UDP[0].State != proto.UDPStoppedResponding {
+		t.Fatalf("acordado, 2ª falha: %+v", tg)
+	}
+}
+
+// O estado UDP é por aparelho (MAC do cache ARP), não por IP: com DHCP, o IP
+// troca de dono e o histórico não pode ir junto.
+func TestUDPStateFollowsMAC(t *testing.T) {
+	c := testCatalog(t)
+	snmp, _ := c.udp(161)
+	r := newRoutes(t)
+	a, b := ip("10.0.0.12"), ip("10.0.0.13")
+	srvA := newFakeUDP(t, snmp.Payload, false)
+	r.set(a, 161, true, srvA.addr)
+	arp := map[netip.Addr]string{a: "AA:BB:CC:00:00:01"}
+	var mu sync.Mutex
+	state := NewMemoryState()
+	p := newTestProber(t, c, r, func(o *Options) {
+		o.State = state
+		o.ARPTable = func() (map[netip.Addr]string, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			return maps.Clone(arp), nil
+		}
+	})
+	run := func(target netip.Addr) proto.ProbeTarget {
+		t.Helper()
+		res, err := p.Probe(context.Background(), Request{ProbeID: "mac", Targets: []netip.Addr{target}, TCPPorts: []int{22}, UDPPorts: []int{161}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Targets[0]
+	}
+	if tg := run(a); len(tg.UDP) != 1 || tg.UDP[0].Misses != 0 {
+		t.Fatalf("1ª rodada: %+v", tg)
+	}
+	if _, ok, _ := state.LoadUDP("mac:aa:bb:cc:00:00:01", 161); !ok {
+		t.Fatal("estado deveria estar na chave do MAC")
+	}
+
+	// O IP antigo passa para outro aparelho (outro MAC), vivo e sem SNMP: não
+	// herda nada.
+	srvA.on.Store(false)
+	mu.Lock()
+	arp = map[netip.Addr]string{a: "aa:bb:cc:00:00:99", b: "aa:bb:cc:00:00:01"}
+	mu.Unlock()
+	if tg := run(a); len(tg.UDP) != 0 {
+		t.Fatalf("outro aparelho no mesmo IP herdou o estado: %+v", tg.UDP)
+	}
+	// O aparelho original, agora em outro IP, vivo e com SNMP mudo: a falha conta nele.
+	if tg := run(b); len(tg.UDP) != 1 || tg.UDP[0].Misses != 1 {
+		t.Fatalf("aparelho que trocou de IP perdeu o estado: %+v", tg.UDP)
+	}
+}
+
+// Sem resposta até UDPResend, o payload é reenviado uma vez (como o original).
+func TestUDPResend(t *testing.T) {
+	c := testCatalog(t)
+	snmp, _ := c.udp(161)
+	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	var got atomic.Int32
+	go func() { // ignora o 1º datagrama, responde ao 2º
+		buf := make([]byte, 2048)
+		for {
+			_, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			if got.Add(1) >= 2 {
+				_, _ = pc.WriteTo([]byte("ok"), from)
+			}
+		}
+	}()
+	addr := netip.MustParseAddrPort(pc.LocalAddr().String())
+
+	p := newTestProber(t, c, newRoutes(t), func(o *Options) { o.UDPTimeout, o.UDPResend = 400*time.Millisecond, 100*time.Millisecond })
+	replied, err := p.o.exchangeUDP(context.Background(), addr, snmp.Payload)
+	if err != nil || !replied || got.Load() != 2 {
+		t.Fatalf("com reenvio: replied=%v err=%v datagramas=%d", replied, err, got.Load())
+	}
+
+	got.Store(-10) // não responde mais nesta parte
+	noResend := newTestProber(t, c, newRoutes(t), func(o *Options) { o.UDPTimeout, o.UDPResend = 150*time.Millisecond, time.Second })
+	if replied, err := noResend.o.exchangeUDP(context.Background(), addr, snmp.Payload); err != nil || replied || got.Load() != -9 {
+		t.Fatalf("sem reenvio: replied=%v err=%v contador=%d", replied, err, got.Load())
+	}
+}
+
 // O estado UDP sobrevive a reinício do agente (SQLite).
 func TestUDPStatePersists(t *testing.T) {
 	c := testCatalog(t)
@@ -508,7 +657,7 @@ func TestUDPStatePersists(t *testing.T) {
 		}
 		defer func() { _ = st.Close() }()
 		p := newTestProber(t, c, r, func(o *Options) { o.State = st })
-		res, err := p.Probe(context.Background(), Request{ProbeID: "u", Targets: []netip.Addr{a}, UDPPorts: []int{161}})
+		res, err := p.Probe(context.Background(), Request{ProbeID: "u", Targets: []netip.Addr{a}, TCPPorts: []int{22}, UDPPorts: []int{161}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -528,7 +677,7 @@ func TestUDPStatePersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SaveUDP(a, 161, UDPMemo{LastResponseMS: time.Now().Add(-40 * 24 * time.Hour).UnixMilli()}); err != nil {
+	if err := st.SaveUDP(DeviceKey(a, ""), 161, UDPMemo{LastResponseMS: time.Now().Add(-40 * 24 * time.Hour).UnixMilli()}); err != nil {
 		t.Fatal(err)
 	}
 	_ = st.Close()
@@ -537,7 +686,7 @@ func TestUDPStatePersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
-	if _, ok, _ := st.LoadUDP(a, 161); ok {
+	if _, ok, _ := st.LoadUDP(DeviceKey(a, ""), 161); ok {
 		t.Fatal("memória antiga deveria ter sido apagada")
 	}
 }
@@ -591,7 +740,7 @@ func TestProbeProgressAndCancel(t *testing.T) {
 	// Cancelada no meio: resultado parcial com aviso, sem contar como falha UDP.
 	ctx, cancel := context.WithCancel(context.Background())
 	state := NewMemoryState()
-	_ = state.SaveUDP(a, 161, UDPMemo{LastResponseMS: 1})
+	_ = state.SaveUDP(DeviceKey(a, ""), 161, UDPMemo{LastResponseMS: 1})
 	p2 := newTestProber(t, testCatalog(t), r, func(o *Options) {
 		o.State = state
 		o.exchangeUDP = func(ctx context.Context, _ netip.AddrPort, _ []byte) (bool, error) {
@@ -607,7 +756,7 @@ func TestProbeProgressAndCancel(t *testing.T) {
 	if len(res.Warnings) == 0 {
 		t.Fatal("sondagem cancelada sem aviso")
 	}
-	if m, _, _ := state.LoadUDP(a, 161); m.Misses != 0 {
+	if m, _, _ := state.LoadUDP(DeviceKey(a, ""), 161); m.Misses != 0 {
 		t.Fatalf("cancelamento contou como falha UDP: %+v", m)
 	}
 }

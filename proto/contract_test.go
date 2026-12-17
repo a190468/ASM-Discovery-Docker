@@ -324,11 +324,11 @@ func TestContractProbeResultExample(t *testing.T) {
 		ProbeID: "probe_1", StartedAt: 1797508800000, FinishedAt: 1797508842000, Catalog: "v0.8.5-apendice-a",
 		TCPPorts: []int{22, 23, 80, 443}, UDPPorts: []int{161, 1900},
 		Targets: []ProbeTarget{
-			{IP: "192.168.1.1", TCPOpen: []int{80, 443}, TCPClosed: 2, UDP: []ProbeUDP{
+			{IP: "192.168.1.1", Responsive: true, TCPOpen: []int{80, 443}, TCPClosed: 2, UDP: []ProbeUDP{
 				{Port: 1900, Service: "ssdp", State: UDPOpen, LastResponseAt: 1797508841000},
 				{Port: 161, Service: "snmp", State: UDPOpen, Misses: 1, LastResponseAt: 1797422400000},
 			}},
-			{IP: "192.168.1.30", TCPOpen: []int{23}, TCPClosed: 3, UDP: []ProbeUDP{
+			{IP: "192.168.1.30", Responsive: true, TCPOpen: []int{23}, TCPClosed: 3, UDP: []ProbeUDP{
 				{Port: 1900, Service: "ssdp", State: UDPStoppedResponding, Misses: 2, LastResponseAt: 1797336000000},
 			}},
 			{IP: "192.168.1.31", TCPOpen: []int{}, TCPFiltered: 4},

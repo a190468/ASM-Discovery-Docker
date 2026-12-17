@@ -292,6 +292,11 @@ type ProbeResult struct {
 // ProbeTarget é o resultado de um aparelho.
 type ProbeTarget struct {
 	IP string `json:"ip"`
+	// Responsive: o aparelho deu sinal de vida na rodada (alguma TCP aberta ou
+	// recusada, ou algum UDP respondeu). Com false, o aparelho estava dormindo ou
+	// fora: o servidor não deve tirar conclusões ("porta fechou") desta rodada, e
+	// o agente não conta falha UDP.
+	Responsive bool `json:"responsive"`
 	// TCPOpen são as portas TCP que aceitaram conexão (handshake completo).
 	TCPOpen []int `json:"tcp_open"`
 	// TCPClosed conta as portas que recusaram (RST); TCPFiltered, as sem resposta
@@ -299,7 +304,8 @@ type ProbeTarget struct {
 	TCPClosed   int `json:"tcp_closed"`
 	TCPFiltered int `json:"tcp_filtered"`
 	// UDP traz só os serviços que respondem ou já responderam (estado guardado
-	// no agente). Serviço que nunca respondeu não aparece.
+	// no agente, por aparelho). Serviço que nunca respondeu não aparece, e
+	// aparelho com Responsive false não traz UDP.
 	UDP []ProbeUDP `json:"udp,omitempty"`
 }
 
@@ -308,7 +314,7 @@ type ProbeUDP struct {
 	Port    int    `json:"port"`
 	Service string `json:"service"`
 	State   string `json:"state"` // UDPOpen ou UDPStoppedResponding
-	// Misses conta as sondagens seguidas sem resposta (0 se respondeu agora).
+	// Misses conta as rodadas seguidas sem resposta com o aparelho vivo (0 se respondeu agora).
 	Misses int `json:"misses"`
 	// LastResponseAt é a última resposta vista (ms Unix), inclusive de rodadas anteriores.
 	LastResponseAt int64 `json:"last_response_at"`

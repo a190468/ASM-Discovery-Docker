@@ -1,0 +1,657 @@
+# Arquitetura — ASM-Discovery Docker & Web (base funcional v0.8.5)
+
+Documento de arquitetura consolidado para a versão **Docker + Interface Web** do **ASM-Discovery**, tendo como referência funcional a versão v0.8.5. A paridade é atingida **por marcos**, começando por uma fatia vertical standalone (ver [§8](#8-roadmap-por-marcos-e-checklist-de-paridade)).
+
+> **Revisão 2 (2026-12-17).** Esta versão incorpora a revisão de arquitetura: defesa do agente contra servidor comprometido, agente autônomo com buffer offline, RBAC por rede com auditoria, faseamento por marcos e ajustes no modelo de dados. O resumo das mudanças está em [§10](#10-registro-de-decisões-adr-e-changelog).
+
+---
+
+## 1. Decisões Arquiteturais Consolidadas
+
+| Dimensão | Decisão | Impacto Arquitetural |
+| :--- | :--- | :--- |
+| **Topologia** | Híbrida (Servidor central ou local + Agentes remotos), com **protocolo interno único** mesmo no modo standalone | Desacopla a interface web/banco de dados do coletor de rede L2/L3 sem duplicar código entre modos |
+| **Runtime dos Scanners** | Apenas containers Docker em **host Linux** com `network_mode: host` | Garante acesso direto a ARP, mDNS, SSDP, NetBIOS, ICMP e raw sockets sem NAT do Docker. Docker Desktop (macOS/Windows) **não** oferece L2 real e não é suportado para o agente |
+| **Comunicação Agente ↔ Servidor** | WebSocket (`WSS`) outbound persistente, **mTLS (ou certificado do servidor fixado)**, protocolo versionado e **comandos assinados** | Funciona atrás de NAT/CGNAT sem abrir portas no cliente e impede que um servidor falso ou comprometido comande o agente livremente |
+| **Autonomia do Agente** | **Agente agenda e executa localmente**; resultados vão para buffer local e são sincronizados ao reconectar | Queda do link não interrompe o monitoramento nem gera falsos "ausentes" |
+| **Fronteira de Confiança** | O agente aplica **política local** (allowlist de sub-redes/alvos, limites, kill-switch do Scan Ativo) que o servidor não pode sobrescrever | O servidor deixa de ser ponto único de comprometimento de todas as redes de clientes |
+| **Ciclo de Monitoramento** | Contínuo 24/7 no agente (configurável por site, política empurrada pelo servidor) | Gera eventos, alertas e snapshots diários automáticos (*visitas*) para Indicadores |
+| **Teste de Rede de Visitantes** | Multi-modo: 2ª interface/VLAN/Wi-Fi no host **ou** agente efêmero na rede visitante + fallback manual | Contorna o fato do agente principal geralmente estar cabeado na LAN principal |
+| **Autenticação Web** | Multi-usuário local com **papéis por rede** (`usuário × rede × papel`) e **log de auditoria** | Isola clientes entre si num cenário MSP e registra quem aprovou, verificou ou disparou ações intrusivas |
+| **Banco de Dados** | SQLite (WAL mode) em volume persistente por padrão + abstração pronta para PostgreSQL | Implantação simples com 1 comando (inclusive em Raspberry Pi), sem travar escala futura |
+| **Stack Tecnológica** | **Go** (Server + Agent) + **React / TypeScript / Tailwind CSS** (SPA). Justificativa em [ADR-001](#adr-001--go-em-vez-de-rust) | Imagens Docker leves (`amd64`/`arm64`), alta concorrência de rede e binário estático |
+| **IA (Claude) & Privacidade** | Chave Anthropic configurável na UI (criptografada no DB) ou via env var; revisão prévia mantida | Mantém o controle rígido do que sai da rede local e estima custo por modelo (Haiku/Sonnet/Opus) |
+| **Relatório A4 (Guia)** | Preview HTML na Web UI com CSS `@media print` (`@page A4`) + download `.html` autocontido | Mantém container leve sem headless Chromium (~400 MB) e preserva impressão/PDF idêntica |
+| **Escopo Inicial** | **Marco 1 = fatia vertical standalone** (descoberta, portas, eventos, UI básica). Multi-agente, IA e Guia nos marcos seguintes. Sem importador do SQLite macOS v11 | Reduz o risco de "efeito segundo sistema" e entrega valor antes; schema já nasce preparado para múltiplos agentes, sites e usuários |
+
+---
+
+## 2. Visão Geral da Topologia e Componentes
+
+A arquitetura separa o plano de controle/visualização (**`asm-server`**) do plano de coleta de rede (**`asm-agent`**). Em implantações em uma única rede local (homelab/escritório), ambos rodam no mesmo host Linux e conversam pelo **mesmo protocolo** usado no modo remoto. Em implantações multi-cliente, o `asm-server` fica centralizado e os `asm-agent` rodam nas redes dos clientes.
+
+```mermaid
+flowchart TD
+    User["Técnico / Admin (Navegador Web)"] -->|HTTPS + WebSocket UI| Proxy["Reverse Proxy (Traefik / Caddy / Nginx)"]
+    Proxy --> Server["asm-server (Go API + SPA + Política + SQLite WAL)"]
+
+    subgraph ClienteA["Rede Cliente A (host Linux)"]
+        AgentA["asm-agent (network_mode: host)<br/>Scheduler local + Buffer + Política local"]
+        DevicesA["Dispositivos LAN A (VLAN 10, VLAN 20)"]
+        GuestA["Rede Visitantes A (VLAN/Wi-Fi ou Container Efêmero)"]
+        AgentA <-->|ARP / mDNS / SSDP / NetBIOS / TCP-UDP| DevicesA
+        GuestA -.->|Teste de Isolamento| DevicesA
+    end
+
+    subgraph ClienteB["Rede Cliente B (host Linux)"]
+        AgentB["asm-agent (network_mode: host)"]
+        DevicesB["Dispositivos LAN B"]
+        AgentB <-->|ARP / mDNS / SSDP / NetBIOS / TCP-UDP| DevicesB
+    end
+
+    AgentA -->|WSS outbound + mTLS + protocolo vN| Proxy
+    AgentB -->|WSS outbound + mTLS + protocolo vN| Proxy
+    GuestA -.->|Resultado via WSS/HTTPS<br/>token uso único, TTL curto| Proxy
+
+    Server -->|CVEs por Fabricante/Modelo| NVD["NVD API (nvd.nist.gov)"]
+    Server -->|Prompt Revisado / Active Scan| Claude["Anthropic API (Haiku / Sonnet / Opus)"]
+    AgentA -->|Descobre IP Público + Consulta| Shodan["api.ipify.org e Shodan InternetDB"]
+```
+
+> **Onde cada consulta externa acontece (Privacidade & Precisão):**
+> - **IP Público & Shodan InternetDB:** executados a partir do **`asm-agent`** na ponta do cliente, garantindo que o IP público consultado seja o da conexão real daquele site (e nunca o IP do servidor central/VPS).
+> - **NVD & Anthropic API:** executados pelo **`asm-server`**, após higienização de IPs/MACs e (no caso de *Analisar aparelho*) aprovação explícita do texto editável na tela *"Revisar o que vai para a Anthropic"*.
+
+> **Pré-requisito de implantação:** o agente exige um host Linux com acesso L2 à rede monitorada (bare metal, VM em bridge ou Raspberry Pi). O `asm-server` pode rodar em qualquer host Docker.
+
+---
+
+## 3. Responsabilidades dos Módulos
+
+### 3.1 `asm-server` (Go)
+Contém a API REST, o servidor da SPA estática (`embed.FS`), o hub WebSocket de agentes e de UI, e toda a lógica de domínio:
+- **Auth & RBAC por rede:** Login local, hashes Argon2id, sessões em cookies `HttpOnly` com JWT assinado. Papéis (`admin`, `technician`, `viewer`) são atribuídos **por rede** em `ROLE_BINDINGS` (`usuário × rede × papel`). Um papel global `owner` administra usuários e o próprio servidor. Toda consulta da API é filtrada pelas redes do usuário na camada `Repository`, e não só na UI.
+- **Audit Log:** Registra em tabela *append-only* login, falhas de login, mudanças de papel, aprovação de aparelhos, checks do técnico, início/parada de *Scan Ativo*, envio de dados à Anthropic, emissão/revogação de tokens de agente e alterações de política. Cada entrada guarda ator, rede, ação, alvo, IP de origem e horário.
+- **Site & Router Manager:** Gerencia *Redes* (clientes) e *Roteadores* (identificados pelo MAC do gateway). Um **Site** continua sendo o par `Rede · Roteador`. Quando um agente detecta um gateway com MAC desconhecido, o servidor bloqueia a persistência automática e envia evento para a UI exibir o modal *"Roteador novo. De qual rede é?"* (permitindo vincular, criar rede ou mesclar como substituto). Um agente pode cobrir **vários roteadores/VLANs** (ver `AGENT_SCOPES` em [§5](#5-modelo-de-dados-conceitual)).
+- **Policy Publisher:** Mantém a política de cada site (intervalo de varredura, janela da sondagem diária, portas, regras) e a envia **assinada** ao agente. O servidor não agenda mais cada varredura: ele publica a política e o agente executa. *Varrer agora* e *Scan Ativo* continuam como comandos sob demanda, também assinados.
+- **Ingestão & Reconciliação:** Recebe resultados ao vivo ou em lote (buffer reenviado após reconexão), deduplica por `scan_id` (idempotência) e processa na ordem do relógio do agente (`observed_at`), não na ordem de chegada.
+- **Event & Alert Engine:** Compara o estado anterior com o novo scan:
+  - Marca ausente após **2 varreduras consecutivas sem resposta** (~20 min), contando **apenas varreduras efetivamente executadas** pelo agente.
+  - Distingue **agente offline** (sem heartbeat além do limite) de **aparelho ausente**: enquanto o agente estiver offline, os aparelhos daquele site ficam em estado *Desconhecido* e nenhum evento *Saiu da rede* é gerado. Um único alerta *Agente offline* substitui a enxurrada de ausências.
+  - Detecta *Apareceu pela primeira vez*, *Voltou à rede*, *Saiu da rede*, *Porta abriu/fechou*, *MAC trocado*, *IP/Tipo mudou*, *Flapping* (amarelo) e *Não está na lista aprovada* (laranja).
+  - Alimenta o histórico *append-only* do aparelho e a fila de avisos empilhados + painel do sino (24h / 7 dias).
+- **Security & Guide Engine:** Calcula os achados do *Centro de Riscos*, o semáforo do *Roteador*, os 5 gauges de *Indicadores* (incluindo barra roxa ao mudar versão do motor de checagem), os 6 passos e 10 critérios do *Guia do Técnico* (validade de 30 dias) e gera o payload do relatório A4.
+- **Claude Orchestrator:** Busca CVEs na NVD, monta o prompt no idioma ativo (`PT`/`EN`) com detector local de dados privados (IPs privados, MACs, hostnames), envia para a Anthropic, estima custo por tokens/modelo e coordena o loop de até 15 passos do *Scan Ativo* delegando cada verificação de rede ao `asm-agent`, que pode recusá-la pela política local.
+- **Secrets Vault:** Criptografa a chave da Anthropic e tokens com `AES-256-GCM` usando `ASM_MASTER_KEY` (com fallback opcional de leitura da env var `ANTHROPIC_API_KEY`). Limitação em [§6.4](#64-limitação-do-asm_master_key).
+- **Retenção & Purga:** Job diário aplica a política de retenção (ver [§6.6](#66-retenção-e-purga-de-dados)).
+
+### 3.2 `asm-agent` (Go — Container Linux `network_mode: host`)
+Container leve (`scratch`/`distroless`, multi-arch `linux/amd64` e `linux/arm64`) com **apenas `CAP_NET_RAW`**:
+- **Local Scheduler & Buffer:**
+  - Executa varreduras e sondagens conforme a última política válida recebida, **mesmo sem conexão** com o servidor.
+  - Grava cada resultado num buffer local (SQLite em volume dedicado), com `scan_id` único e `observed_at`. Limite configurável (padrão: 7 dias ou 200 MB, descartando os mais antigos primeiro e registrando a perda).
+  - Ao reconectar, envia o buffer em ordem e só apaga após ACK do servidor.
+  - Envia heartbeat a cada 30 s quando conectado.
+- **Local Policy Guard (fronteira de confiança):** Ver [§6.2](#62-defesa-do-agente-contra-servidor-comprometido). Toda ordem do servidor passa por aqui antes de executar.
+- **Discovery Collector:**
+  - Lê tabela ARP do kernel (`/proc/net/arp` / netlink) + ARP sweep ativo leve em **cada sub-rede do escopo do agente** (interfaces físicas ou VLAN `802.1Q` já configuradas no host).
+  - Ouve anúncios passivos/ativos de **mDNS/Bonjour** (`5353/udp`), **SSDP/UPnP** (`1900/udp`), **NetBIOS** (`137/udp`) e **WS-Discovery** (`3702/udp`).
+  - Resolve fabricante pelo prefixo MAC usando base OUI embutida (atualizável via UI com `oui.txt`/`oui.csv` sincronizado do servidor).
+  - Detecta MAC privado/aleatório (bit LAA — *Locally Administered Address* no primeiro octeto) e coleta sinais auxiliares de identidade (hostname mDNS/DHCP, nome NetBIOS, UUID UPnP) para o servidor agrupar MACs no mesmo aparelho lógico.
+- **Controlled Port Prober:**
+  - Testa as **94 portas TCP** e **10 serviços UDP** definidos no Apêndice A do manual.
+  - Rate-limit idêntico ao original para não travar IoT/lâmpadas: testa 1 porta por vez entre os dispositivos e limita a **no máximo ~6 conexões simultâneas por aparelho**.
+  - Regra UDP: envia payload específico do serviço e só marca como *"parou de responder"* após **2 sondagens seguidas** sem resposta.
+- **Risk & Router Inspector:**
+  - Executa checagens sem senha e sem exploit apenas nas portas abertas: Telnet (`23`, `2323`), ADB (`5555`), SMBv1 (`445`), FTP (`21`), UPnP IGD (XML/SOAP do roteador + portas mapeadas), SNMP community `"public"` (`161/udp`), Painel Admin HTTP (busca campo `<input type="password">` sem TLS), TLS 1.0 ou certificado expirado (`443`, `8443`, `9443`, `5001`).
+  - Checagem de DNS entregue pelo DHCP/roteador vs. esperado e painel HTTP/HTTPS do roteador.
+  - Consulta opcional ao IP público via `api.ipify.org` e portas abertas na internet via Shodan InternetDB.
+- **Active Scan Executor:** Recebe comandos da *lista fixa* escolhida por Claude (banner grab, HTTP GET sem login, teste de porta), **valida assinatura, alvo e tipo contra a política local**, aplica timeout rígido e sanitiza IPs/MACs locais antes de devolver ao servidor. Recusa tudo se o kill-switch local estiver ativo.
+- **Self-Update:** Ver [§6.5](#65-versionamento-do-protocolo-e-atualização-do-agente).
+- **Guest Isolation Tester:**
+  - *Modo Interface Secundária:* executa ping + até 3 portas abertas por aparelho + página do roteador principal fazendo bind na interface/VLAN/Wi-Fi visitante configurada no host Linux.
+  - *Modo Agente Efêmero:* executa comando único (`docker run --rm --network host ... guest-test --token <token>`) a partir de um laptop ou VM Linux temporariamente conectado no Wi-Fi de visitantes; recebe a lista de alvos do servidor, testa alcançabilidade (comparando MAC quando a faixa de IP colide) e envia o resultado `Isolada` / `Vaza N aparelhos` / `Inconclusivo`. O token é **de uso único com TTL curto** (padrão 15 min) e restrito ao escopo `guest-test` daquela rede.
+
+### 3.3 `asm-web` (React + TypeScript + Tailwind CSS)
+SPA responsiva com layout fiel às 5 áreas do aplicativo original:
+- **Barra Lateral:** Visão Geral (*Aparelhos*, *Indicadores*, *Histórico*, *Sondar portas*), Análise com IA (*Analisar aparelho*, *Scan ativo* `[intrusivo]`), Ferramentas (*Comparar com DHCP*, *Exportar CSV*, *Atualizar fabricantes*), Segurança (*Riscos da rede*, *Aparelhos autorizados*, *Roteador*, *Rede de visitantes*, *Guia do técnico*), Consumo (*Consumo API*) e card inferior de *Monitoramento* em tempo real (ou *Modo leitura* quando um site sem agente ativo está selecionado). Itens aparecem conforme o papel do usuário **naquela rede**.
+- **Barra Superior:** Seletor de Site (só as redes do usuário), *Varrer agora*, toggle *Repetir a cada 10 min*, busca instantânea, filtro *Todos / Online / Offline*, Sino de eventos, Fontes/Tamanho (`Aa`), Ajustes, Sobre/Novidades, Relatar problema, botão `PT / EN` com troca instantânea sem recarregar e Sair/Logout.
+- **Estado do Agente:** Indicador visível *Agente online / offline desde HH:MM / sincronizando N varreduras*. Com agente offline, a lista mostra aparelhos em cinza (*Desconhecido*) em vez de *Ausente*.
+- **Cartões de Resumo:** 4 KPIs com sparklines das últimas 12 varreduras (*Aparelhos online*, *Tipos de aparelho*, *Portas abertas*, *Tempo médio de resposta*).
+- **Lista Agrupada & Log de Sessão:** Agrupamento colapsável (*Rede*, *Celulares e tablets*, *Computadores*, *TV e casa conectada*, *Não identificados*, *Ausentes e só no roteador*), chips verdes (TCP) e azuis (`/udp`), badges (`GATEWAY`, `AGENTE`, `AUSENTE`, `SÓ NO ROTEADOR`), avisos empilhados e log inferior.
+- **Impressão A4:** Visualização dedicada do relatório de 1 página A4 com `@media print` para gerar PDF limpo via navegador.
+
+---
+
+## 4. Fluxos Críticos em Tempo Real
+
+### 4.1 Pareamento de Agente, Política e Ciclo de Scan Autônomo
+
+```mermaid
+sequenceDiagram
+    participant Agente as asm-agent (LAN)
+    participant Buffer as Buffer local (agente)
+    participant Server as asm-server (WSS Hub)
+    participant UI as Web UI (Navegador)
+
+    Agente->>Server: Conecta WSS (mTLS, cert do agente) + HELLO {proto: v1, agent_version}
+    Server-->>Agente: ACK {proto negociado} + POLICY assinada (escopos, intervalo 10m, janela 24h)
+    Agente->>Agente: Valida assinatura e interseção com política local
+
+    loop A cada 10 min (scheduler LOCAL, com ou sem conexão)
+        Agente->>Agente: Coleta ARP + mDNS + SSDP + NetBIOS + Gateway MAC por escopo
+        Agente->>Buffer: Grava SCAN_RESULT {scan_id, observed_at, gateway_mac, subnet, devices[]}
+        alt Conectado
+            Buffer->>Server: Envia SCAN_RESULT
+            Server-->>Buffer: ACK scan_id (remove do buffer)
+        else Desconectado
+            Buffer->>Buffer: Retém (até 7 dias / 200 MB)
+        end
+    end
+
+    Server->>Server: Processa por observed_at, idempotente por scan_id
+    alt Gateway MAC desconhecido e "Perguntar sempre" ativo
+        Server-->>UI: WS Event: UNKNOWN_ROUTER_PROMPT
+        UI->>Server: POST /api/routers/assign (rede, apelido ou substituir)
+    end
+    Server->>Server: Atualiza inventário, eventos, alertas e ausências (2 scans executados)
+    Server-->>UI: WS Push: SCAN_COMPLETED + novos eventos/alertas
+
+    opt Novo aparelho, IP mudou ou >24h
+        Agente->>Agente: PROBE_PORTS local (94 TCP + 10 UDP)
+        Agente->>Server: PROBE_RESULT (via buffer)
+        Server-->>UI: WS Push: PORTS_UPDATED
+    end
+
+    opt Clique "Varrer agora"
+        UI->>Server: POST /api/sites/{id}/scan
+        Server->>Agente: CMD assinado: RUN_SCAN {nonce, exp}
+    end
+```
+
+### 4.2 Agente Offline vs. Aparelho Ausente
+
+```mermaid
+stateDiagram-v2
+    [*] --> Online
+    Online --> Ausente: 2 varreduras EXECUTADAS sem resposta
+    Ausente --> Online: Respondeu (evento "Voltou à rede")
+    Online --> Desconhecido: Agente sem heartbeat > 90 s
+    Ausente --> Desconhecido: Agente sem heartbeat > 90 s
+    Desconhecido --> Online: Agente reconecta e buffer mostra aparelho presente
+    Desconhecido --> Ausente: Buffer sincronizado mostra 2 varreduras sem resposta
+    note right of Desconhecido
+        Nenhum evento "Saiu da rede" é gerado.
+        A UI mostra um único alerta "Agente offline".
+    end note
+```
+
+### 4.3 Análise de Vulnerabilidade e Scan Ativo com Claude
+
+```mermaid
+sequenceDiagram
+    participant UI as Web UI
+    participant Server as asm-server
+    participant NVD as NVD (nvd.nist.gov)
+    participant Claude as Anthropic API
+    participant Agente as asm-agent (LAN)
+
+    UI->>Server: POST /api/devices/{id}/analyze/prepare
+    Server->>NVD: Busca CVEs (vendor + model)
+    Server-->>UI: Retorna texto editável + estimativa de custo + alertas de dado privado
+    UI->>Server: POST /api/devices/{id}/analyze/run (texto revisado, depth: Quick/Standard/Deep)
+    Server->>Claude: Envia apenas texto revisado + prompt fixo
+    Claude-->>Server: Avaliação de CVEs + resumo + tokens usados
+    Server->>Server: Grava histórico do aparelho, log de custo API e AUDIT_LOG
+    Server-->>UI: Exibe tabela de CVEs e ações
+
+    Note over UI,Agente: Fluxo Scan Ativo (Intrusivo, até 15 passos, papel technician+ na rede)
+    UI->>Server: POST /api/devices/{id}/active-scan/start (autorizado = true)
+    Server->>Server: AUDIT_LOG: active_scan.start
+    loop Até 15 verificações ou Stop
+        Server->>Claude: Solicita próximo check da lista fixa (sem IP/MAC)
+        Claude-->>Server: Escolhe check (ex: HTTP GET /admin)
+        Server-->>UI: WS Stream: "Claude decidiu testar..."
+        Server->>Agente: CMD assinado: EXEC_ACTIVE_CHECK {target_ip, check, nonce, exp}
+        alt Kill-switch local ativo ou alvo fora da allowlist
+            Agente-->>Server: REJECTED {motivo}
+            Server-->>UI: WS Stream: "Agente recusou (política local)"
+        else Permitido
+            Agente-->>Server: Resposta sanitizada (sem IP/MAC)
+            Server-->>UI: WS Stream: "Enviado ao Claude..."
+        end
+    end
+    Server->>Server: Consolida achados por gravidade e salva no histórico
+    Server-->>UI: Scan Ativo Concluído
+```
+
+---
+
+## 5. Modelo de Dados Conceitual
+
+O banco principal utiliza **SQLite em modo WAL** (com backup automático `.bak` antes de migrations), estruturado via interface `Repository` em Go para suportar **PostgreSQL** futuramente sem reescrever regras de negócio.
+
+Mudanças desta revisão no modelo:
+- **Agente ↔ Roteador passa a ser N:N** via `AGENT_SCOPES`: um agente cobre várias VLANs/roteadores, e um roteador pode ter agente substituto.
+- **`DEVICES` vira o aparelho lógico**; os MACs ficam em `DEVICE_MACS` (vários por aparelho, com histórico). Resolve MAC aleatório sem perder o histórico.
+- **`PORT_STATES`** entra explicitamente no ER.
+- **`ROLE_BINDINGS`** e **`AUDIT_LOG`** implementam RBAC por rede e auditoria.
+- **`GUEST_TOKENS`** guarda tokens efêmeros de visitantes.
+
+```mermaid
+erDiagram
+    USERS ||--o{ ROLE_BINDINGS : has
+    NETWORKS ||--o{ ROLE_BINDINGS : scopes
+    USERS ||--o{ AUDIT_LOG : acts
+    NETWORKS ||--o{ AUDIT_LOG : concerns
+    USERS ||--o{ TECHNICIAN_CHECKS : performs
+    NETWORKS ||--o{ ROUTERS : contains
+    NETWORKS ||--o{ AGENTS : owns
+    AGENTS ||--o{ AGENT_SCOPES : covers
+    ROUTERS ||--o{ AGENT_SCOPES : covered_by
+    ROUTERS ||--o{ DEVICES : hosts
+    DEVICES ||--|{ DEVICE_MACS : identified_by
+    DEVICES ||--o{ DEVICE_HISTORY : logs
+    DEVICES ||--o{ PORT_STATES : exposes
+    NETWORKS ||--o{ FINDINGS : tracks
+    NETWORKS ||--o{ DAILY_VISITS : snapshots
+    NETWORKS ||--o{ APPROVALS : authorizes
+    NETWORKS ||--o{ TECHNICIAN_CHECKS : audits
+    NETWORKS ||--o{ GUEST_TOKENS : issues
+    DEVICES ||--o{ AI_ANALYSES : evaluated_by
+    AI_ANALYSES ||--o{ API_USAGE_LOGS : bills
+
+    USERS {
+        string id PK
+        string username
+        string password_hash
+        bool is_owner
+        bool disabled
+        datetime last_login_at
+    }
+    ROLE_BINDINGS {
+        string user_id FK
+        string network_id FK
+        string role
+        datetime granted_at
+        string granted_by FK
+    }
+    AUDIT_LOG {
+        int id PK
+        datetime created_at
+        string actor_user_id FK
+        string actor_agent_id FK
+        string network_id FK
+        string action
+        string target_type
+        string target_id
+        string source_ip
+        string detail_json
+    }
+    NETWORKS {
+        string id PK
+        string name
+        string contact
+        string address
+        string notes
+        bool shodan_opt_in
+        bool archived
+        int retention_days
+    }
+    ROUTERS {
+        string id PK
+        string network_id FK
+        string nickname
+        string gateway_mac
+        string subnet_cidr
+        string expected_dns
+        bool auto_scan_enabled
+        int scan_interval_sec
+        datetime last_scan_at
+    }
+    AGENTS {
+        string id PK
+        string network_id FK
+        string name
+        string cert_fingerprint
+        string status
+        string version
+        int proto_version
+        datetime last_seen_at
+        datetime offline_since
+    }
+    AGENT_SCOPES {
+        string agent_id FK
+        string router_id FK
+        string interface
+        string subnet_cidr
+        int vlan_id
+    }
+    DEVICES {
+        string id PK
+        string router_id FK
+        string current_ip
+        string detected_name
+        string custom_name
+        string detected_type
+        string custom_type
+        string vendor
+        string room
+        string owner
+        string purchase_ym
+        string notes
+        bool is_favorite
+        bool is_gateway
+        string presence_state
+        int missed_scans
+        int last_latency_ms
+        string auth_status
+    }
+    DEVICE_MACS {
+        string mac PK
+        string device_id FK
+        bool is_private_mac
+        string link_reason
+        datetime first_seen_at
+        datetime last_seen_at
+    }
+    PORT_STATES {
+        string device_id FK
+        int port
+        string proto
+        string state
+        int consecutive_misses
+        string banner
+        datetime first_open_at
+        datetime last_checked_at
+    }
+    DEVICE_HISTORY {
+        int id PK
+        string device_id FK
+        datetime created_at
+        datetime observed_at
+        string source
+        string severity_dot
+        string event_type
+        string detail
+        string lang
+    }
+    FINDINGS {
+        string id PK
+        string network_id FK
+        string device_id FK
+        string rule_key
+        string severity
+        string confidence
+        string source
+        string status
+        string title
+        string evidence
+        datetime first_seen_at
+        datetime resolved_at
+    }
+    DAILY_VISITS {
+        string id PK
+        string network_id FK
+        date visit_date
+        string app_version
+        int risk_points
+        int open_high
+        int risky_services
+        int resolved_count
+        int new_count
+        float coverage_pct
+    }
+    GUEST_TOKENS {
+        string id PK
+        string network_id FK
+        string token_hash
+        datetime expires_at
+        datetime used_at
+        string created_by FK
+    }
+```
+
+**Notas do modelo**
+- `DEVICES.presence_state` ∈ `online | absent | unknown`. `unknown` é usado quando o agente do escopo está offline ([§4.2](#42-agente-offline-vs-aparelho-ausente)).
+- `DEVICE_MACS.link_reason` registra por que um MAC foi associado ao aparelho (`manual_merge`, `mdns_hostname`, `upnp_uuid`, `first_seen`). A mesclagem automática é só sugestão; a confirmação continua manual (*Aparelhos autorizados → mesclar MAC aleatório*).
+- `ROLE_BINDINGS` tem chave composta (`user_id`, `network_id`). Papéis: `admin` (gerencia a rede, aprova aparelhos, Scan Ativo), `technician` (Guia, checks, Scan Ativo se habilitado pelo admin da rede), `viewer` (leitura).
+
+---
+
+## 6. Segurança, Privacidade e Empacotamento Docker
+
+### 6.1 Isolamento e Privilégios dos Containers
+- **`asm-server`**: Roda com usuário não-root (`UID 10001`), sem privilégios especiais de rede (`network_mode: bridge` atrás de proxy reverso TLS).
+- **`asm-agent`**: Roda em host Linux com `network_mode: host`, `cap_drop: [ALL]` e **`cap_add: [NET_RAW]`** apenas. Sistema de arquivos raiz `read_only: true`, `/tmp` em `tmpfs`, `no-new-privileges: true` e volume dedicado só para o buffer e a política local.
+  - `NET_RAW` cobre ARP sweep (`AF_PACKET`) e ICMP raw. Ler `/proc/net/arp`/netlink, entrar em grupos multicast (mDNS/SSDP/WS-Discovery) e fazer bind em interface (`SO_BINDTODEVICE`, kernel ≥ 5.7) não exigem capability extra.
+  - `NET_ADMIN` **foi removido**. Só seria necessário para o agente criar/alterar interfaces ou VLANs, o que fica a cargo do administrador do host. Se algum caso futuro exigir, ele entra num perfil opcional documentado, nunca no padrão.
+
+### 6.2 Defesa do Agente contra Servidor Comprometido
+O servidor central é o componente mais exposto (internet, várias redes, contas de usuários). Se ele ou uma conta `admin` for comprometido, o agente **não pode** virar uma porta de entrada irrestrita nas redes dos clientes. Defesa em camadas:
+
+```mermaid
+flowchart LR
+    S["asm-server"] -->|"CMD + assinatura Ed25519<br/>nonce + exp"| T["Transporte WSS<br/>mTLS / cert fixado"]
+    T --> V{"Assinatura válida?<br/>nonce novo? não expirou?"}
+    V -->|Não| R1["Rejeita + log local"]
+    V -->|Sim| P{"Política local<br/>(arquivo no host do cliente)"}
+    P -->|"Alvo fora da allowlist<br/>ou limite excedido"| R2["Rejeita + reporta"]
+    P -->|"Scan Ativo desligado<br/>(kill-switch)"| R3["Rejeita + reporta"]
+    P -->|Permitido| E["Executa com timeout<br/>e rate-limit locais"]
+```
+
+1. **Canal autenticado nos dois sentidos.** Agente e servidor usam mTLS com CA própria do `asm-server`. Em implantações atrás de proxy que termina TLS, o agente fixa (pinning) a chave pública do servidor e o servidor valida o certificado do agente repassado pelo proxy. O token de pareamento é de uso único e só serve para emitir o certificado do agente.
+2. **Comandos assinados.** Toda ordem (`POLICY`, `RUN_SCAN`, `EXEC_ACTIVE_CHECK`, `UPDATE`) é assinada com uma chave Ed25519 de comando, separada da chave TLS. Cada comando carrega `nonce` e `exp` (validade curta) contra replay. A chave de comando pode ficar fora do host do servidor (ex.: KMS ou HSM) em implantações MSP, de modo que roubar o banco ou o TLS não basta para comandar agentes.
+3. **Política local no agente (`/etc/asm-agent/policy.yaml`, somente leitura no container):**
+   - `allowed_cidrs`: sub-redes que o agente pode tocar. Padrão: apenas as sub-redes diretamente conectadas às interfaces do escopo.
+   - `denied_cidrs`: exceções (ex.: rede de OT, servidores críticos).
+   - `max_targets_per_cmd`, `max_concurrent_conns`, `allowed_ports`: tetos que o servidor não pode ultrapassar.
+   - `active_scan_enabled: false` (**kill-switch**): o cliente desliga o Scan Ativo do lado dele; o servidor só consegue ver o estado, nunca mudá-lo.
+   - `allow_remote_update`: se o agente aceita auto-update ([§6.5](#65-versionamento-do-protocolo-e-atualização-do-agente)).
+   - A política efetiva é a **interseção** da política do servidor com a local.
+4. **Superfície mínima.** O agente não abre portas de escuta, não executa comandos arbitrários (só a lista fixa de checks) e registra localmente (log rotativo) toda ordem recebida e recusada, para o cliente auditar sem depender do servidor.
+
+### 6.3 Autenticação Web, RBAC e Auditoria
+- Senhas com Argon2id; bloqueio progressivo após falhas; 2FA TOTP opcional (recomendado para `owner` e `admin`).
+- Autorização avaliada no servidor por (`usuário`, `rede`, `ação`). Não existe papel global além de `owner`.
+- Ações intrusivas (Scan Ativo, envio à Anthropic, aprovação de aparelho, mudança de política, emissão de token de agente/visitante) sempre geram entrada no `AUDIT_LOG`. O log é *append-only* na aplicação e exportável em CSV por rede.
+
+### 6.4 Limitação do `ASM_MASTER_KEY`
+`ASM_MASTER_KEY` fica no mesmo host que o banco. Isso protege **cópias do banco e backups** (um `.db` vazado sem a chave não revela a chave da Anthropic nem tokens), mas **não protege contra quem já controla o host ou o container** do `asm-server`, que consegue ler a variável de ambiente e o banco. Recomendações:
+- Fornecer a chave via Docker secret ou arquivo montado (`ASM_MASTER_KEY_FILE`), não via env var em texto no compose.
+- Guardar backups e chave em locais separados.
+- Para MSP, avaliar KMS externo (Vault, AWS KMS, etc.) numa fase futura.
+
+### 6.5 Versionamento do Protocolo e Atualização do Agente
+**Protocolo WSS versionado.** Agentes e servidor vão conviver em versões diferentes.
+- No `HELLO`, o agente informa `proto_min`/`proto_max` e o servidor escolhe a maior versão comum. Sem versão comum, o servidor responde `UPGRADE_REQUIRED` e o agente segue operando offline (buffer) até ser atualizado.
+- Mensagens em JSON (ou Protobuf numa versão futura) com envelope `{type, proto, id, ts, sig, payload}`. Campos novos são opcionais; remoção só em versão maior.
+- O servidor suporta **pelo menos N-1** versões maiores do protocolo.
+
+**Auto-update do agente.**
+- O servidor anuncia `UPDATE {version, image_digest, sig}` assinado. O agente só aceita se `allow_remote_update: true` na política local e se o digest bater com a assinatura do canal de release.
+- Implementação recomendada: o agente **não** atualiza a si mesmo dentro do container (isso exigiria acesso ao socket Docker, o que equivale a root no host). Em vez disso, a imagem é publicada com tags por canal (`stable`, `beta`) e a atualização fica a cargo de um mecanismo do host (Watchtower restrito ao container do agente, `systemd` timer com `docker compose pull`, ou atualização manual). O agente apenas reporta sua versão e se está desatualizado.
+- A UI mostra a versão de cada agente e alerta quando está abaixo do mínimo suportado.
+
+### 6.6 Retenção e Purga de Dados
+O histórico *append-only* cresce sem limite. Política padrão (configurável por rede em `NETWORKS.retention_days` e globalmente):
+
+| Dado | Retenção padrão | Observação |
+| :--- | :--- | :--- |
+| `DEVICE_HISTORY` | 365 dias | Eventos antigos agregados em resumo mensal antes da purga |
+| Resultados brutos de scan | 30 dias | Só os estados derivados são mantidos depois |
+| `DAILY_VISITS` | Indefinido | Pequeno; base dos Indicadores |
+| `AUDIT_LOG` | 2 anos | Não editável pela UI; purga só por job |
+| `API_USAGE_LOGS` | 2 anos | Base do *Consumo API* |
+| Buffer local do agente | 7 dias / 200 MB | Apagado após ACK do servidor |
+| Aparelhos não vistos | 180 dias | Arquivados (não apagados) após o prazo |
+
+A purga roda em job diário, em lotes, seguida de `VACUUM` incremental no SQLite. *Append-only* passa a significar "não editável pela aplicação", com expiração por política.
+
+### 6.7 Modos de `docker-compose` Previstos
+1. **Standalone (LAN única / Homelab) — Marco 1:**
+   - Sobe `asm-server` + `asm-agent` (`network_mode: host`) no mesmo `docker-compose.yml`, comunicando localmente pelo mesmo protocolo WSS (em `localhost`, com mTLS gerado automaticamente na primeira execução).
+2. **Central + Agentes Remotos (Multi-cliente) — Marco 2:**
+   - Servidor central com `docker-compose.server.yml` (atrás de Caddy/Traefik com HTTPS/WSS automático).
+   - Pontas remotas com `docker-compose.agent.yml` contendo `ASM_SERVER_URL=wss://...`, `ASM_PAIRING_TOKEN=...` (uso único), o fingerprint do servidor para pinning e o volume da política local.
+3. **Teste Efêmero de Rede Visitantes — Marco 3:**
+   - Execução pontual: `docker run --rm --network host ghcr.io/.../asm-agent guest-test --server wss://... --token <guest_token>`. Token de uso único, TTL padrão 15 min, só permite enviar o resultado do teste daquela rede.
+
+---
+
+## 7. Estrutura de Diretórios
+
+```text
+ASM-Discovery-Docker/
+├── docker-compose.yml              # Standalone (Server + Local Agent)
+├── docker-compose.server.yml       # Servidor Central + Reverse Proxy (opcional)
+├── docker-compose.agent.yml        # Agente Remoto leve para clientes Linux
+├── docs/
+│   └── ARCHITECTURE.md             # Documentação viva da arquitetura
+├── proto/                          # Contrato do protocolo agente↔servidor (versionado)
+├── server/                         # Módulo Go: asm-server
+│   ├── cmd/server/main.go
+│   ├── internal/
+│   │   ├── api/                    # Rotas REST, Auth, WebSockets (UI + Agentes)
+│   │   ├── authz/                  # RBAC por rede e Audit Log
+│   │   ├── domain/                 # Entidades, Regras de Risco, Guia, Indicadores
+│   │   ├── ingest/                 # Ingestão idempotente, reconciliação de buffer
+│   │   ├── policy/                 # Política por site + assinatura de comandos
+│   │   ├── ai/                     # Cliente NVD, Anthropic e Orquestrador Active Scan
+│   │   ├── report/                 # Gerador de Relatório A4 HTML/@media print
+│   │   ├── retention/              # Jobs de purga e agregação
+│   │   ├── storage/                # SQLite (WAL + migrations) e interface Repository
+│   │   └── crypto/                 # AES-256-GCM, Argon2id, CA interna, Ed25519
+│   └── Dockerfile
+├── agent/                          # Módulo Go: asm-agent
+│   ├── cmd/agent/main.go
+│   ├── internal/
+│   │   ├── scheduler/              # Agendador local (10m / 24h) a partir da política
+│   │   ├── buffer/                 # Buffer local SQLite com reenvio após ACK
+│   │   ├── guard/                  # Política local, allowlist, kill-switch, verificação de assinatura
+│   │   ├── discovery/              # ARP, mDNS, SSDP, NetBIOS, OUI, Gateway MAC
+│   │   ├── prober/                 # Scanner TCP (94) e UDP (10) com rate-limit
+│   │   ├── checks/                 # Risk checks, Router UPnP/DNS, Shodan/ipify
+│   │   ├── active/                 # Executor de lista fixa do Scan Ativo
+│   │   ├── guest/                  # Teste de isolamento (2ª interface / efêmero)
+│   │   └── transport/              # Cliente WSS outbound, mTLS, negociação de protocolo
+│   └── Dockerfile
+└── web/                            # SPA React + TypeScript + Tailwind CSS
+    ├── src/
+    │   ├── i18n/                   # Dicionários PT-BR e EN com troca instantânea
+    │   ├── components/             # Sidebar, TopBar, SummaryCards, DeviceList, Modais
+    │   ├── pages/                  # Devices, Indicators, Risks, AuthDevices, Router, Guest, Guide, APIUsage, Audit
+    │   └── print/                  # Template do Relatório A4
+    └── package.json
+```
+
+---
+
+## 8. Roadmap por Marcos e Checklist de Paridade
+
+A paridade com a v0.8.5 deixa de ser meta do primeiro marco. O Marco 1 é uma **fatia vertical** que atravessa todas as camadas (agente → protocolo → servidor → banco → UI) em modo standalone, valida as decisões mais arriscadas (acesso L2 em Docker, rate-limit, protocolo, autonomia do agente) e já é útil sozinha.
+
+```mermaid
+flowchart LR
+    M1["Marco 1<br/>Fatia vertical standalone"] --> M2["Marco 2<br/>Multi-site e multi-agente"]
+    M2 --> M3["Marco 3<br/>Segurança, Roteador e Visitantes"]
+    M3 --> M4["Marco 4<br/>Guia do Técnico e Relatório A4"]
+    M4 --> M5["Marco 5<br/>IA Claude e Scan Ativo"]
+```
+
+> O schema, o protocolo versionado, a assinatura de comandos e a política local entram **já no Marco 1**, mesmo rodando num host só. Adiá-los obrigaria a mudar o contrato quando os agentes remotos chegarem.
+
+### Marco 1 — Fatia vertical standalone
+- [ ] **Descoberta & Inventário:** ARP, mDNS, SSDP, NetBIOS, WS-Discovery, lookup OUI (atualizável via `oui.txt`/`oui.csv`), agrupamento por categoria, favoritos, edição protegida contra sobrescrita por scan, aparelho lógico com vários MACs.
+- [ ] **Sondagem de Portas:** Lista exata das 94 portas TCP e 10 serviços UDP (Apêndice A), limite de ~6 conexões por aparelho, regra de 2 falhas consecutivas para UDP.
+- [ ] **Eventos & Alertas:** Ausência após 2 scans executados, estado *Desconhecido* com agente offline, histórico *append-only*, avisos empilhados (máx. 2 visíveis), sino 24h/7 dias, detecção de flapping e MAC trocado.
+- [ ] **Agente autônomo:** scheduler local, buffer offline, reenvio idempotente, heartbeat.
+- [ ] **Base de segurança:** protocolo v1 com negociação, mTLS local automático, comandos assinados, política local com allowlist e kill-switch, `NET_RAW` apenas.
+- [ ] **UI básica:** Aparelhos, Histórico, Sondar portas, cartões de resumo, seletor PT/EN, login com um usuário `owner`.
+- [ ] **Ferramentas mínimas:** Exportar CSV.
+
+### Marco 2 — Multi-site e multi-agente
+- [ ] Central + agentes remotos (`docker-compose.server.yml` / `.agent.yml`), pareamento por token de uso único, pinning do servidor.
+- [ ] Agente cobrindo várias VLANs/roteadores (`AGENT_SCOPES`).
+- [ ] **Multi-site:** Seletor *Aqui agora* vs *Outros locais (modo leitura/remoto)*, modal de *Roteador novo* (com mesclagem de roteador substituído), *Gerenciar locais* (arquivamento, contato, endereço, notas).
+- [ ] Multiusuário com RBAC por rede, `AUDIT_LOG` e tela de auditoria.
+- [ ] Versão dos agentes na UI e alerta de agente desatualizado; retenção e purga.
+
+### Marco 3 — Segurança, Roteador e Visitantes
+- [ ] **Segurança & Borda:** Centro de Riscos (10 regras + Shodan opt-in), Indicadores (5 gauges, meta, 5 últimas visitas, barra roxa de versão), Aparelhos autorizados (aprovar, não reconheço, mesclar MAC aleatório), Roteador (6 caixas + confirmação manual WPS/WPA).
+- [ ] **Rede de Visitantes:** multi-modo, com token efêmero de uso único e TTL curto.
+- [ ] **Ferramentas & Preferências:** Comparar com DHCP (`.txt`, meta 95%), Atualizar fabricantes, Fonte/Tamanho (`Aa`), Sobre/Novidades.
+
+### Marco 4 — Guia do Técnico e Relatório
+- [ ] **Guia do Técnico & Relatório:** 6 passos com pular/retomar com motivo, 10 critérios com validade de 30 dias, relatório A4 de 1 página para assinatura em PT e EN.
+
+### Marco 5 — IA Claude
+- [ ] **IA Claude:** Chave segura, NVD, *Revisar o que é enviado* (Quick/Standard/Deep, edição livre, alerta de dados privados), *Scan ativo* (até 15 passos, streaming, botão Parar, respeito ao kill-switch local) e *Consumo API*.
+
+**Critério de saída de cada marco:** funcionalidades do marco testadas contra uma rede real de referência (homelab com IoT, VLAN de visitantes e ao menos um aparelho com MAC aleatório) e comparadas lado a lado com a v0.8.5.
+
+---
+
+## 9. Premissas a Validar
+
+| Premissa | Tipo | Como validar | Impacto se falsa |
+| :--- | :--- | :--- | :--- |
+| Há demanda real de MSP com vários clientes | Suposição | Contar clientes multi-site interessados antes do Marco 2 | Se a maioria for LAN única, o Marco 2 pode ser adiado e o produto ficar como binário único com agente embutido |
+| Todo cliente terá um host Linux com acesso L2 | Suposição | Levantar o parque dos primeiros clientes | Sem Linux, é preciso appliance (Raspberry Pi) ou agente nativo fora do Docker |
+| `NET_RAW` basta para todas as funções do agente | A validar no Marco 1 | Teste em Debian, Ubuntu e Raspberry Pi OS | Reintroduzir `NET_ADMIN` em perfil opcional |
+| SQLite aguenta o volume de um servidor MSP | Suposição | Teste de carga com 50 agentes simulados | Antecipar o PostgreSQL |
+
+---
+
+## 10. Registro de Decisões (ADR) e Changelog
+
+### ADR-001 — Go em vez de Rust
+**Status:** Aceita.
+
+**Contexto.** O trabalho pesado é I/O de rede concorrente (sondar 94 portas em muitos aparelhos, manter WebSockets, rodar agendadores) e parsing de protocolos de descoberta. O agente roda com `NET_RAW` na rede do cliente e processa dados que não controlamos.
+
+**Decisão.** Go para `asm-server` e `asm-agent`.
+
+**Motivos.**
+- Goroutines resolvem a concorrência de rede de forma simples.
+- Bibliotecas maduras: `gopacket` (ARP/raw sockets), `zeroconf` (mDNS), `nhooyr.io/websocket` (WSS), `modernc.org/sqlite` (sem CGO), `embed.FS` (SPA).
+- Binário estático trivial para `amd64` e `arm64`; imagem final de 10 a 20 MB.
+- Chega à paridade mais rápido, e escopo é o maior risco do projeto.
+- Go também é memory-safe; a vantagem de Rust no parsing de pacotes hostis é pequena.
+
+**Alternativa considerada.** Rust, pelo menos no agente, por memória/latência previsíveis e máxima robustez no parsing. Rejeitada por enquanto: o GC do Go é irrelevante para essa carga, inclusive em Raspberry Pi, e a diferença de tamanho de binário é de poucos MB.
+
+**Reavaliar se:** for necessário rodar o agente em hardware muito limitado (roteador OpenWrt, abaixo de 64 MB de RAM), ou se a equipe for fluente em Rust e não em Go. Como o contrato agente↔servidor é um protocolo versionado ([§6.5](#65-versionamento-do-protocolo-e-atualização-do-agente)), reescrever só o agente continua possível sem tocar no servidor.
+
+### ADR-002 — Agente autônomo com fronteira de confiança local
+**Status:** Aceita.
+
+**Contexto.** Na versão 1 do documento, o servidor agendava cada varredura e o agente apenas obedecia. Isso causava dois problemas: (a) perda de link parava o monitoramento e, após 2 ciclos, gerava falsos "ausentes"; (b) um servidor comprometido tinha controle total sobre todos os agentes, e portanto sobre todas as redes de clientes.
+
+**Decisão.** O agente agenda localmente, mantém buffer e aplica política local que o servidor não pode ampliar. Comandos são assinados e o canal usa mTLS/pinning. O servidor distingue *agente offline* de *aparelho ausente*.
+
+**Consequências.** Mais código no agente (scheduler, buffer, guard) e protocolo com idempotência. Em troca, a disponibilidade e o raio de impacto de um comprometimento do servidor ficam sob controle do cliente.
+
+### ADR-003 — RBAC por rede
+**Status:** Aceita.
+
+**Contexto.** Papéis globais (`Admin`/`Técnico`/`Leitura`) permitiam que o técnico do cliente A visse o cliente B.
+
+**Decisão.** Papéis atribuídos por rede (`ROLE_BINDINGS`), filtro aplicado na camada de repositório, `owner` como único papel global e `AUDIT_LOG` para ações sensíveis.
+
+### ADR-004 — Paridade por marcos, começando por fatia vertical
+**Status:** Aceita.
+
+**Contexto.** "Paridade completa no primeiro marco" concentrava todo o risco numa entrega única e ancorava o escopo na v0.8.5.
+
+**Decisão.** Marco 1 standalone com descoberta, portas, eventos e UI básica, já com o protocolo e a base de segurança definitivos. Multi-agente, segurança de borda, Guia e IA em marcos seguintes ([§8](#8-roadmap-por-marcos-e-checklist-de-paridade)).
+
+**Argumento contrário registrado.** Se a maioria dos usuários for de LAN única, a topologia híbrida é complexidade paga cedo demais; um binário único com agente embutido entregaria antes. Mitigação: o Marco 1 já é standalone, e o Marco 2 só começa após validar a demanda de MSP ([§9](#9-premissas-a-validar)).
+
+### Changelog
+
+| Versão | Data | Mudanças |
+| :--- | :--- | :--- |
+| 1 | — | Documento inicial (paridade completa v0.8.5 no primeiro marco). |
+| 2 | 2026-12-17 | **Segurança:** mTLS/pinning, comandos assinados Ed25519 com nonce/exp, política local no agente (allowlist, limites, kill-switch do Scan Ativo), novo diagrama de fronteira de confiança. **Agente autônomo:** scheduler local, buffer offline com reenvio idempotente, heartbeat, estado *Desconhecido* separado de *Ausente* (novo diagrama de estados). **RBAC:** papéis por rede (`ROLE_BINDINGS`), papel global `owner`, `AUDIT_LOG`. **Modelo de dados:** agente N:N roteador (`AGENT_SCOPES`), aparelho lógico + `DEVICE_MACS`, `PORT_STATES` no ER, `GUEST_TOKENS`, `presence_state`, `observed_at`, `retention_days`. **Containers:** removido `NET_ADMIN`; só `NET_RAW` + `no-new-privileges`. **Operação:** token de visitante de uso único com TTL de 15 min, limitação do `ASM_MASTER_KEY` documentada, versionamento do protocolo WSS (N-1), estratégia de atualização do agente, política de retenção e purga. **Escopo:** paridade substituída por 5 marcos, Marco 1 como fatia vertical standalone. **Novas seções:** Premissas a validar (§9) e ADRs (§10), incluindo Go vs Rust. |

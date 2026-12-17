@@ -1,0 +1,108 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
+	"github.com/a190468/asm-discovery-docker/server/internal/store"
+)
+
+// openDB abre o banco em DataDir/asm.db e sobe as migrations pendentes (com
+// backup .bak antes, se o banco já tinha schema).
+func openDB(ctx context.Context, dataDir string, logger *slog.Logger) (*store.DB, error) {
+	path := filepath.Join(dataDir, store.FileName)
+	db, err := store.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	from, err := db.Version(ctx)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	bak, err := db.Migrate(ctx)
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("migrar banco %s: %w", path, err)
+	}
+	if to := store.Latest(); to != from {
+		logger.Info("banco migrado", "path", path, "from", from, "to", to, "backup", bak)
+	}
+	return db, nil
+}
+
+// purgeLoop aplica a retenção dos resultados brutos uma vez por dia (e no início).
+func purgeLoop(ctx context.Context, e *inventory.Engine, logger *slog.Logger) {
+	t := time.NewTicker(24 * time.Hour)
+	defer t.Stop()
+	for {
+		if n, err := e.PurgeRaw(ctx); err != nil {
+			if ctx.Err() == nil {
+				logger.Error("purga de resultados brutos falhou", "err", err)
+			}
+		} else if n > 0 {
+			logger.Info("resultados brutos expirados apagados", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// runMigrate implementa `asm-server migrate status|up|down [versão]`.
+// down sem versão desce um passo. Toda mudança gera backup .bak antes.
+func runMigrate(args []string, ac agentConfig, stdout, stderr io.Writer) int {
+	ctx := context.Background()
+	sub := "status"
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	db, err := store.Open(filepath.Join(ac.DataDir, store.FileName))
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	defer func() { _ = db.Close() }()
+	cur, err := db.Version(ctx)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	var target int
+	switch sub {
+	case "status":
+		_, _ = fmt.Fprintf(stdout, "banco %s: schema v%d (binário conhece até v%d)\n", db.Path(), cur, store.Latest())
+		return 0
+	case "up":
+		target = store.Latest()
+	case "down":
+		target = cur - 1
+		if len(args) > 1 {
+			if target, err = strconv.Atoi(args[1]); err != nil {
+				_, _ = fmt.Fprintf(stderr, "versão inválida %q\n", args[1])
+				return 2
+			}
+		}
+	default:
+		_, _ = fmt.Fprintf(stderr, "uso: asm-server migrate status|up|down [versão]\n")
+		return 2
+	}
+	bak, err := db.MigrateTo(ctx, target)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	_, _ = fmt.Fprintf(stdout, "schema v%d → v%d\n", cur, target)
+	if bak != "" {
+		_, _ = fmt.Fprintf(stdout, "backup: %s\n", bak)
+	}
+	return 0
+}

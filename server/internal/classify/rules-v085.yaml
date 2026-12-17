@@ -1,0 +1,142 @@
+# Regras de classificação do ASM v0.8.5 (NetUtil.Classify, projeto Xojo).
+# Cada regra: trecho procurado (minúsculas), tipo, peso. Vence o tipo com maior soma.
+# Extras fixos: gateway padrão => Roteador +10; responde NetBIOS => 'Computador ou NAS' +3;
+# MAC com bit LAA => 'Celular ou computador (MAC privado)' +2; sem evidência => 'Desconhecido'.
+# Empate: vence o primeiro tipo que recebeu pontos (ordem de inserção).
+
+services:  # serviços mDNS e tipos UPnP (' '+services+' ')
+  - {match: "googlecast", type: "TV / streaming", weight: 6}
+  - {match: "airplay", type: "TV / streaming", weight: 3}
+  - {match: "raop", type: "Caixa de som / receiver", weight: 2}
+  - {match: "ipp", type: "Impressora", weight: 8}
+  - {match: "printer", type: "Impressora", weight: 8}
+  - {match: "pdl-datastream", type: "Impressora", weight: 8}
+  - {match: "uscan", type: "Impressora", weight: 6}
+  - {match: "scanner", type: "Impressora", weight: 4}
+  - {match: "hap", type: "Casa inteligente", weight: 5}
+  - {match: "homekit", type: "Casa inteligente", weight: 4}
+  - {match: "matter", type: "Casa inteligente", weight: 5}
+  - {match: "hue", type: "Casa inteligente", weight: 6}
+  - {match: "esphomelib", type: "Dispositivo IoT", weight: 7}
+  - {match: "miio", type: "Dispositivo IoT", weight: 6}
+  - {match: "companion-link", type: "Apple (iPhone, iPad ou Mac)", weight: 4}
+  - {match: "apple-mobdev2", type: "Apple (iPhone, iPad ou Mac)", weight: 4}
+  - {match: "rdlink", type: "Apple (iPhone, iPad ou Mac)", weight: 3}
+  - {match: "smb", type: "Computador ou NAS", weight: 3}
+  - {match: "afpovertcp", type: "Computador ou NAS", weight: 3}
+  - {match: "adisk", type: "Computador ou NAS", weight: 4}
+  - {match: "ssh", type: "Computador ou NAS", weight: 2}
+  - {match: "workstation", type: "Computador", weight: 3}
+  - {match: "spotify-connect", type: "Caixa de som", weight: 4}
+  - {match: "sonos", type: "Caixa de som", weight: 7}
+  - {match: "amzn-wplay", type: "TV / streaming", weight: 6}
+  - {match: "androidtvremote", type: "TV / streaming", weight: 6}
+  - {match: "meshcop", type: "Roteador Thread / hub", weight: 3}
+  - {match: "sleep-proxy", type: "Apple TV ou HomePod", weight: 3}
+  - {match: "upnp:internetgatewaydevice", type: "Roteador", weight: 6}
+  - {match: "upnp:wfadevice", type: "Roteador", weight: 3}
+  - {match: "upnp:mediarenderer", type: "TV / streaming", weight: 3}
+  - {match: "dial", type: "TV / streaming", weight: 4}
+  - {match: "upnp:mediaserver", type: "Computador ou NAS", weight: 2}
+  - {match: "upnp:printer", type: "Impressora", weight: 5}
+  - {match: "upnp:zoneplayer", type: "Caixa de som", weight: 7}
+
+model:  # modelo (TXT mDNS ou XML UPnP)
+  - {match: "mac", type: "Computador (Mac)", weight: 7}
+  - {match: "iphone", type: "Celular", weight: 8}
+  - {match: "ipad", type: "Tablet", weight: 8}
+  - {match: "appletv", type: "TV / streaming", weight: 9}
+  - {match: "audioaccessory", type: "Caixa de som", weight: 9}
+  - {match: "chromecast", type: "TV / streaming", weight: 6}
+  - {match: "printer", type: "Impressora", weight: 5}
+  - {match: "laserjet", type: "Impressora", weight: 7}
+  - {match: "deskjet", type: "Impressora", weight: 7}
+
+names:  # nomes: hostname, nome amigável, NetBIOS, friendlyName UPnP
+  - {match: "iphone", type: "Celular", weight: 6}
+  - {match: "ipad", type: "Tablet", weight: 6}
+  - {match: "android", type: "Celular", weight: 5}
+  - {match: "galaxy", type: "Celular", weight: 5}
+  - {match: "redmi", type: "Celular", weight: 5}
+  - {match: "macbook", type: "Computador (Mac)", weight: 6}
+  - {match: "imac", type: "Computador (Mac)", weight: 5}
+  - {match: "mac-mini", type: "Computador (Mac)", weight: 5}
+  - {match: "desktop-", type: "Computador", weight: 5}
+  - {match: "laptop-", type: "Computador", weight: 5}
+  - {match: "notebook", type: "Computador", weight: 4}
+  - {match: "echo", type: "Assistente / Echo", weight: 4}
+  - {match: "alexa", type: "Assistente / Echo", weight: 4}
+  - {match: "chromecast", type: "TV / streaming", weight: 5}
+  - {match: "fire tv", type: "TV / streaming", weight: 5}
+  - {match: "smart tv", type: "TV / streaming", weight: 4}
+  - {match: "-tv", type: "TV / streaming", weight: 3}
+  - {match: "tv-", type: "TV / streaming", weight: 3}
+  - {match: " tv", type: "TV / streaming", weight: 3}
+  - {match: "printer", type: "Impressora", weight: 5}
+  - {match: "impressora", type: "Impressora", weight: 5}
+  - {match: "epson", type: "Impressora", weight: 4}
+  - {match: "esp_", type: "Dispositivo IoT", weight: 5}
+  - {match: "esp-", type: "Dispositivo IoT", weight: 5}
+  - {match: "tasmota", type: "Dispositivo IoT", weight: 6}
+  - {match: "shelly", type: "Dispositivo IoT", weight: 6}
+  - {match: "camera", type: "Câmera", weight: 4}
+  - {match: "câmera", type: "Câmera", weight: 4}
+  - {match: "playstation", type: "Console", weight: 6}
+  - {match: "ps5", type: "Console", weight: 5}
+  - {match: "ps4", type: "Console", weight: 5}
+  - {match: "xbox", type: "Console", weight: 6}
+  - {match: "nintendo", type: "Console", weight: 6}
+  - {match: "homepod", type: "Caixa de som", weight: 7}
+  - {match: "apple-tv", type: "TV / streaming", weight: 6}
+  - {match: "appletv", type: "TV / streaming", weight: 6}
+
+vendor:  # fabricante OUI + manufacturer UPnP
+  - {match: "espressif", type: "Dispositivo IoT", weight: 3}
+  - {match: "tuya", type: "Dispositivo IoT", weight: 4}
+  - {match: "gaoshengda", type: "Dispositivo IoT", weight: 2}
+  - {match: "beken", type: "Dispositivo IoT", weight: 3}
+  - {match: "hikvision", type: "Câmera", weight: 5}
+  - {match: "dahua", type: "Câmera", weight: 5}
+  - {match: "ezviz", type: "Câmera", weight: 5}
+  - {match: "intelbras", type: "Dispositivo IoT", weight: 1}
+  - {match: "hp inc", type: "Impressora", weight: 3}
+  - {match: "hewlett", type: "Impressora", weight: 2}
+  - {match: "seiko epson", type: "Impressora", weight: 5}
+  - {match: "canon", type: "Impressora", weight: 3}
+  - {match: "brother", type: "Impressora", weight: 5}
+  - {match: "xerox", type: "Impressora", weight: 5}
+  - {match: "lexmark", type: "Impressora", weight: 5}
+  - {match: "tp-link", type: "Equipamento de rede", weight: 2}
+  - {match: "ubiquiti", type: "Equipamento de rede", weight: 4}
+  - {match: "mikrotik", type: "Equipamento de rede", weight: 5}
+  - {match: "arris", type: "Roteador", weight: 3}
+  - {match: "sagemcom", type: "Roteador", weight: 3}
+  - {match: "technicolor", type: "Roteador", weight: 3}
+  - {match: "askey", type: "Roteador", weight: 3}
+  - {match: "mitrastar", type: "Roteador", weight: 3}
+  - {match: "zte", type: "Roteador", weight: 2}
+  - {match: "d-link", type: "Equipamento de rede", weight: 2}
+  - {match: "netgear", type: "Equipamento de rede", weight: 2}
+  - {match: "mercusys", type: "Equipamento de rede", weight: 3}
+  - {match: "roku", type: "TV / streaming", weight: 5}
+  - {match: "sony interactive", type: "Console", weight: 6}
+  - {match: "nintendo", type: "Console", weight: 6}
+  - {match: "microsoft", type: "Computador", weight: 2}
+  - {match: "amazon", type: "Assistente / Echo", weight: 3}
+  - {match: "google", type: "Google Nest / Chromecast", weight: 3}
+  - {match: "sonos", type: "Caixa de som", weight: 6}
+  - {match: "raspberry", type: "Raspberry Pi", weight: 6}
+  - {match: "apple", type: "Apple (iPhone, iPad ou Mac)", weight: 2}
+  - {match: "samsung", type: "TV ou celular", weight: 2}
+  - {match: "lg electronics", type: "TV / streaming", weight: 2}
+  - {match: "tcl", type: "TV / streaming", weight: 3}
+  - {match: "hisense", type: "TV / streaming", weight: 3}
+  - {match: "xiaomi", type: "Celular ou IoT", weight: 2}
+  - {match: "motorola", type: "Celular", weight: 3}
+  - {match: "intel corporate", type: "Computador", weight: 3}
+  - {match: "liteon", type: "Computador", weight: 2}
+  - {match: "dell", type: "Computador", weight: 3}
+  - {match: "lenovo", type: "Computador", weight: 3}
+  - {match: "asustek", type: "Computador", weight: 2}
+  - {match: "signify", type: "Casa inteligente", weight: 5}
+  - {match: "philips", type: "Casa inteligente", weight: 2}

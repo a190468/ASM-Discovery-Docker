@@ -80,6 +80,15 @@ Contém a API REST, o servidor da SPA estática (`embed.FS`), o hub WebSocket de
   - Distingue **agente offline** (sem heartbeat além do limite) de **aparelho ausente**: enquanto o agente estiver offline, os aparelhos daquele site ficam em estado *Desconhecido* e nenhum evento *Saiu da rede* é gerado. Um único alerta *Agente offline* substitui a enxurrada de ausências.
   - Detecta *Apareceu pela primeira vez*, *Voltou à rede*, *Saiu da rede*, *Porta abriu/fechou*, *MAC trocado*, *IP/Tipo mudou*, *Flapping* (amarelo) e *Não está na lista aprovada* (laranja).
   - Alimenta o histórico *append-only* do aparelho e a fila de avisos empilhados + painel do sino (24h / 7 dias).
+  - **Implementação (Marco 1, `server/internal/inventory`)**, com as regras do `Inventory.xojo_code` da v0.8.5:
+    - Cada `RESULT` é uma transação: o `result_id` entra em `results` (dedupe persistido) junto com tudo o que ele muda. O hub só manda `ACK` depois do commit; se a transação falha, nada fica gravado e o agente reenvia do buffer. Payload ilegível fica registrado e recebe `ACK`, para não prender o buffer.
+    - Presença conta **rodadas executadas**: só escopo com ARP sweep ativo (`swept`) conta rodada perdida. Ausente na 2ª seguida; *Voltou* quando um ausente responde. O estado `new` dura até a próxima rodada em que o aparelho aparece. Rodada com `observed_at` anterior à última aplicada no roteador (buffer fora de ordem) fica registrada com `applied = 0` e não mexe em presença.
+    - Agente sem mensagens por `OfflineAfter` (90 s): um único evento `agent_offline` em `NETWORK_EVENTS`, e os aparelhos `new`/`online` dos roteadores que ele cobre vão para `unknown`. Aparelho já ausente continua ausente. Ao reconectar, só as rodadas que chegarem (inclusive do buffer) mudam presença. Depois de um reinício do servidor, o prazo conta a partir do início do processo.
+    - Identidade como o `FindAsset` do original: MAC; senão órfão sem MAC no mesmo IP (candidato único); senão, para MAC privado, mesmo nome mDNS e depois mesmo hostname entre aparelhos com MAC privado (candidato único, que não respondeu na rodada). O MAC novo entra em `DEVICE_MACS` com `link_reason` (`orphan_ip`, `mdns_name`, `hostname`). Na dúvida, aparelho novo: duplicar é melhor que fundir aparelhos diferentes. Mesclar dois aparelhos existentes continua manual.
+    - Eventos no histórico (`DEVICE_HISTORY`, *append-only* por trigger: sem `UPDATE` nem `DELETE`): `new`, `returned`, `absent`, `changed` (`ip`, `type`), `mac_changed`, `port_opened`, `port_closed`. Os textos são montados na exibição, no idioma ativo.
+    - Portas como o `RecordPortRun`: aparelho sem sinal de vida na rodada é ignorado; TCP abre/fecha; UDP passa por `miss1` antes de fechar (o agente já manda o estado das 2 falhas; o servidor aplica a mesma regra se o agente perder o estado); porta que entrou agora na lista testada e aparece aberta num aparelho sem registro é gravada sem evento.
+    - **Flapping não é gravado**, como no original: o pacote `timeline` agrupa na exibição (24 h ou 7 dias) IP alternando (≥ 2 trocas e trocas ≥ IPs distintos), porta abrindo e fechando (amarelo com N ≥ 3) e presença (≥ 4 saídas/voltas).
+    - Tipo detectado: porta do `NetUtil.Classify` (`server/internal/classify`, regras da v0.8.5). Serviços acumulam entre rodadas e campo vazio não apaga o anterior, para o tipo não oscilar. **Decisão nova:** empate vai para o primeiro tipo pontuado (no original o empate dependia da ordem de um `Dictionary` e era indefinido).
 - **Security & Guide Engine:** Calcula os achados do *Centro de Riscos*, o semáforo do *Roteador*, os 5 gauges de *Indicadores* (incluindo barra roxa ao mudar versão do motor de checagem), os 6 passos e 10 critérios do *Guia do Técnico* (validade de 30 dias) e gera o payload do relatório A4.
 - **Claude Orchestrator:** Busca CVEs na NVD, monta o prompt no idioma ativo (`PT`/`EN`) com detector local de dados privados (IPs privados, MACs, hostnames), envia para a Anthropic, estima custo por tokens/modelo e coordena o loop de até 15 passos do *Scan Ativo* delegando cada verificação de rede ao `asm-agent`, que pode recusá-la pela política local.
 - **Secrets Vault:** Criptografa a chave da Anthropic e tokens com `AES-256-GCM` usando `ASM_MASTER_KEY` (com fallback opcional de leitura da env var `ANTHROPIC_API_KEY`). Limitação em [§6.4](#64-limitação-do-asm_master_key).
@@ -425,6 +434,8 @@ erDiagram
 **Notas do modelo**
 - `DEVICES.presence_state` ∈ `online | absent | unknown`. `unknown` é usado quando o agente do escopo está offline ([§4.2](#42-agente-offline-vs-aparelho-ausente)).
 - `DEVICE_MACS.link_reason` registra por que um MAC foi associado ao aparelho (`manual_merge`, `mdns_hostname`, `upnp_uuid`, `first_seen`). A mesclagem automática é só sugestão; a confirmação continua manual (*Aparelhos autorizados → mesclar MAC aleatório*).
+- **Schema implementado no Marco 1** (`server/internal/store/migrations/0001_inventario.*.sql`): `NETWORKS` (com a rede padrão do standalone), `ROUTERS` (chave = MAC do gateway, ou `subnet:<cidr>` sem gateway), `AGENTS`, `AGENT_SCOPES`, `DEVICES`, `DEVICE_MACS`, `PORT_STATES` (`open | closed | miss1`), `DEVICE_HISTORY` (campos estruturados `origin/kind/field/old_value/new_value/ref`, como o `asset_events` do original, no lugar de `detail/lang`), `NETWORK_EVENTS` (eventos sem aparelho: `agent_offline`, `agent_online`, `router_new`), `AUDIT_LOG`, `RESULTS` (dedupe + evidência bruta), `SCANS`, `PROBE_RUNS` e `SETTINGS`. Versão em `PRAGMA user_version`; `asm-server migrate status|up|down [versão]` sobe e desce, sempre com backup `asm.db.v<versão>.bak` (via `VACUUM INTO`) antes. O servidor sobe as migrations pendentes ao iniciar. `USERS`, `ROLE_BINDINGS` e o resto entram em migrations próprias nos PRs que os usam.
+- `DEVICES.presence_state` ganhou `new` (paridade com o estado *novo* da v0.8.5).
 - `ROLE_BINDINGS` tem chave composta (`user_id`, `network_id`). Papéis: `admin` (gerencia a rede, aprova aparelhos, Scan Ativo), `technician` (Guia, checks, Scan Ativo se habilitado pelo admin da rede), `viewer` (leitura).
 
 ---
@@ -490,8 +501,8 @@ O histórico *append-only* cresce sem limite. Política padrão (configurável p
 
 | Dado | Retenção padrão | Observação |
 | :--- | :--- | :--- |
-| `DEVICE_HISTORY` | 365 dias | Eventos antigos agregados em resumo mensal antes da purga |
-| Resultados brutos de scan | 30 dias | Só os estados derivados são mantidos depois |
+| `DEVICE_HISTORY` | 365 dias | Eventos antigos agregados em resumo mensal antes da purga. **Marco 1:** nunca apagado, como na v0.8.5 (trigger bloqueia `DELETE`); a purga entra junto com a agregação mensal |
+| Resultados brutos de scan | 30 dias | Só os estados derivados são mantidos depois. A v0.8.5 guardava 90 dias. Purga diária implementada no Marco 1 |
 | `DAILY_VISITS` | Indefinido | Pequeno; base dos Indicadores |
 | `AUDIT_LOG` | 2 anos | Não editável pela UI; purga só por job |
 | `API_USAGE_LOGS` | 2 anos | Base do *Consumo API* |
@@ -539,12 +550,14 @@ ASM-Discovery-Docker/
 │   │   ├── agents/                 # Hub WSS de agentes: pareamento, sessão, comandos assinados
 │   │   ├── authz/                  # RBAC por rede e Audit Log
 │   │   ├── domain/                 # Entidades, Regras de Risco, Guia, Indicadores
-│   │   ├── ingest/                 # Ingestão idempotente, reconciliação de buffer
+│   │   ├── inventory/              # Ingestão idempotente (dedupe no banco, ACK pós-commit), inventário e motor de eventos
+│   │   ├── classify/               # Classificação de tipo (NetUtil.Classify da v0.8.5)
+│   │   ├── timeline/               # Linha do tempo com flapping agrupado na exibição
 │   │   ├── policy/                 # Política por site + assinatura de comandos
 │   │   ├── ai/                     # Cliente NVD, Anthropic e Orquestrador Active Scan
 │   │   ├── report/                 # Gerador de Relatório A4 HTML/@media print
 │   │   ├── retention/              # Jobs de purga e agregação
-│   │   ├── storage/                # SQLite (WAL + migrations) e interface Repository
+│   │   ├── store/                  # SQLite (WAL + migrations up/down com backup .bak)
 │   │   ├── crypto/                 # AES-256-GCM, Argon2id, CA interna, Ed25519
 │   │   └── webui/                  # embed.FS da SPA (dist/ copiado de web/ no build da imagem)
 │   └── Dockerfile
@@ -687,3 +700,4 @@ flowchart LR
 | 2.4 | 2026-12-17 | Atualização semanal automática da base OUI por GitHub Actions (IEEE, com `oui-data` como alternativa), validada e proposta por PR (§3.2). |
 | 2.5 | 2026-12-17 | Sondagem de portas no agente (Marco 1, PR 4): §3.2 descreve o Controlled Port Prober (comando `PROBE_PORTS`, `PROBE_PROGRESS` efêmero, `PROBE_RESULT`), o catálogo em arquivo de dados (lista oficial do Apêndice A da v0.8.5, PR #10), o despacho "porta por porta" com até `max_concurrent_conns` por aparelho, a regra das 2 falhas UDP como no original (só conta com o aparelho vivo na rodada, estado por aparelho em SQLite), teto global 32, UDP com reenvio e a aplicação de `allowed_ports` (o kill-switch do Scan Ativo não se aplica à sondagem). |
 | 2.6 | 2026-12-17 | Paridade restante com a v0.8.5 (§3.2): payloads UDP do catálogo viram modelos montados na hora (SNMPv3 *discovery* + v2c, IP do alvo no SSDP, IP local no SIP, ids aleatórios); descoberta ganha mDNS direto, lista de tipos mDNS do original, XML de descrição UPnP e `rtt_ms`. |
+| 2.7 | 2026-12-17 | Eventos e persistência no servidor (Marco 1, PR 5): §3.1 descreve a implementação do Event & Alert Engine com as regras do `Inventory.xojo_code` da v0.8.5 (presença por rodadas executadas, `FindAsset`, `RecordPortRun`, flapping agrupado na exibição) e a decisão nova de desempate da classificação; §5 lista o schema implementado, `presence_state = new` e o `asm-server migrate`; §6.6 registra que o histórico ainda não é purgado e o prazo de 90 dias do original para dados brutos; §7 troca `ingest/` e `storage/` por `inventory/`, `classify/`, `timeline/` e `store/`. |

@@ -1,0 +1,285 @@
+package inventory
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/a190468/asm-discovery-docker/proto"
+	"github.com/a190468/asm-discovery-docker/server/internal/store"
+)
+
+// Estados de port_states.state (asset_ports do original).
+const (
+	PortOpen   = "open"
+	PortClosed = "closed"
+	PortMiss1  = "miss1" // UDP: 1 sondagem sem resposta, ainda conta como aberta
+)
+
+// Chaves de settings com a última lista de portas testada. Porta que entra na
+// lista agora e aparece aberta num aparelho sem registro é gravada sem evento
+// (baseline de lista nova, como no RecordPortRun do original).
+const (
+	settingTestedTCP = "probe_tested_tcp"
+	settingTestedUDP = "probe_tested_udp"
+)
+
+func openish(state string) bool { return state == PortOpen || state == PortMiss1 }
+
+type portCtx struct {
+	tx                 *sql.Tx
+	deviceID           string
+	created, observed  string
+	ref                string
+	newTCP, newUDP     map[int]bool // portas que entraram agora na lista testada
+	openEvents, silent int
+}
+
+func (e *Engine) applyProbe(ctx context.Context, tx *sql.Tx, agentID, resultID string, observedAt time.Time, pr *proto.ProbeResult) error {
+	observed := store.FormatTime(observedAt)
+	created := e.nowStr()
+	newTCP, err := newPorts(ctx, tx, settingTestedTCP, pr.TCPPorts)
+	if err != nil {
+		return err
+	}
+	newUDP, err := newPorts(ctx, tx, settingTestedUDP, pr.UDPPorts)
+	if err != nil {
+		return err
+	}
+
+	responsive, totalOpen, silent := 0, 0, 0
+	for i := range pr.Targets {
+		t := &pr.Targets[i]
+		// Aparelho que não respondeu a nada: nada muda (paridade v0.8.5).
+		if !t.Responsive {
+			continue
+		}
+		responsive++
+		totalOpen += len(t.TCPOpen)
+		dev, err := e.deviceByIP(ctx, tx, agentID, t.IP)
+		if err != nil {
+			return err
+		}
+		if dev == "" {
+			e.log.Warn("PROBE_RESULT para IP sem aparelho no inventário; ignorado", "ip", t.IP, "result_id", resultID)
+			continue
+		}
+		pc := &portCtx{tx: tx, deviceID: dev, created: created, observed: observed, ref: "probe:" + resultID,
+			newTCP: newTCP, newUDP: newUDP}
+		if err := pc.applyTCP(ctx, pr.TCPPorts, t.TCPOpen); err != nil {
+			return err
+		}
+		if err := pc.applyUDP(ctx, pr.UDPPorts, t.UDP); err != nil {
+			return err
+		}
+		silent += pc.silent
+		if _, err := tx.ExecContext(ctx, `UPDATE devices SET ports_checked_at = ?, ports_checked_ip = ? WHERE id = ?`,
+			observed, t.IP, dev); err != nil {
+			return err
+		}
+	}
+	if err := saveTested(ctx, tx, settingTestedTCP, pr.TCPPorts); err != nil {
+		return err
+	}
+	if err := saveTested(ctx, tx, settingTestedUDP, pr.UDPPorts); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO probe_runs (agent_id, result_id, probe_id, catalog, started_at, finished_at, observed_at,
+		targets, responsive, open_count, silent_baseline) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		agentID, resultID, nullStr(pr.ProbeID), nullStr(pr.Catalog), msTime(pr.StartedAt), msTime(pr.FinishedAt), observed,
+		len(pr.Targets), responsive, totalOpen, silent)
+	return err
+}
+
+// deviceByIP acha o aparelho com o IP nos roteadores cobertos pelo agente.
+func (e *Engine) deviceByIP(ctx context.Context, tx *sql.Tx, agentID, ip string) (string, error) {
+	var id string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM devices WHERE current_ip = ? AND merged_into IS NULL
+		AND router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)
+		ORDER BY last_seen_at DESC LIMIT 1`, ip, agentID).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// newPorts devolve as portas de cur que não estavam na última lista testada.
+// Sem lista anterior (primeira sondagem), nenhuma porta é "nova".
+func newPorts(ctx context.Context, tx *sql.Tx, key string, cur []int) (map[int]bool, error) {
+	var raw sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !raw.Valid) {
+		return map[int]bool{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var prev []int
+	if err := json.Unmarshal([]byte(raw.String), &prev); err != nil {
+		return map[int]bool{}, nil //nolint:nilerr // setting corrompido: trata como sem lista anterior
+	}
+	out := map[int]bool{}
+	for _, p := range cur {
+		if !slices.Contains(prev, p) {
+			out[p] = true
+		}
+	}
+	return out, nil
+}
+
+func saveTested(ctx context.Context, tx *sql.Tx, key string, ports []int) error {
+	if len(ports) == 0 {
+		return nil
+	}
+	data, _ := json.Marshal(ports)
+	_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(data))
+	return err
+}
+
+type portState struct {
+	state  string
+	misses int
+	exists bool
+}
+
+func (pc *portCtx) load(ctx context.Context, proto string) (map[int]portState, error) {
+	rows, err := pc.tx.QueryContext(ctx, `SELECT port, state, consecutive_misses FROM port_states WHERE device_id = ? AND proto = ?`,
+		pc.deviceID, proto)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[int]portState{}
+	for rows.Next() {
+		var p int
+		var st portState
+		if err := rows.Scan(&p, &st.state, &st.misses); err != nil {
+			return nil, err
+		}
+		st.exists = true
+		out[p] = st
+	}
+	return out, rows.Err()
+}
+
+func (pc *portCtx) set(ctx context.Context, proto string, port int, state string, misses int) error {
+	var openAt any
+	if state == PortOpen {
+		openAt = pc.observed
+	}
+	_, err := pc.tx.ExecContext(ctx, `INSERT INTO port_states (device_id, proto, port, state, consecutive_misses, first_open_at, last_open_at, last_checked_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(device_id, proto, port) DO UPDATE SET state = excluded.state, consecutive_misses = excluded.consecutive_misses,
+			first_open_at = COALESCE(first_open_at, excluded.first_open_at), last_open_at = COALESCE(excluded.last_open_at, last_open_at),
+			last_checked_at = excluded.last_checked_at`,
+		pc.deviceID, proto, port, state, misses, openAt, openAt, pc.observed)
+	return err
+}
+
+func (pc *portCtx) event(ctx context.Context, kind, proto string, port int, oldV, newV string) error {
+	return insertHistory(ctx, pc.tx, pc.deviceID, pc.created, pc.observed, OriginProbe, kind,
+		fmt.Sprintf("%s/%s", proto, strconv.Itoa(port)), oldV, newV, pc.ref)
+}
+
+// opened grava a abertura: evento, exceto baseline de lista nova.
+func (pc *portCtx) opened(ctx context.Context, proto string, port int, prev portState, isNew bool) error {
+	if !prev.exists && isNew {
+		pc.silent++
+		return nil
+	}
+	pc.openEvents++
+	return pc.event(ctx, EventPortOpened, proto, port, prev.state, PortOpen)
+}
+
+// applyTCP: aberta gera "abriu" se antes não estava aberta; porta que não
+// aparece aberta e tinha registro vira fechada, com "fechou" se estava aberta.
+func (pc *portCtx) applyTCP(ctx context.Context, tested, open []int) error {
+	prev, err := pc.load(ctx, "tcp")
+	if err != nil {
+		return err
+	}
+	for _, p := range tested {
+		st := prev[p]
+		if slices.Contains(open, p) {
+			if st.state != PortOpen {
+				if err := pc.opened(ctx, "tcp", p, st, pc.newTCP[p]); err != nil {
+					return err
+				}
+			}
+			if err := pc.set(ctx, "tcp", p, PortOpen, 0); err != nil {
+				return err
+			}
+			continue
+		}
+		if !st.exists {
+			continue
+		}
+		if st.state == PortOpen {
+			if err := pc.event(ctx, EventPortClosed, "tcp", p, PortOpen, PortClosed); err != nil {
+				return err
+			}
+		}
+		if err := pc.set(ctx, "tcp", p, PortClosed, 0); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// applyUDP segue a regra de 2 falhas do original. O agente já guarda o estado
+// por aparelho e manda open (com misses 0 ou 1) ou stopped_responding; serviço
+// ausente da lista nunca respondeu do ponto de vista do agente, e aí vale a
+// regra do servidor (aberta → miss1 → fechada).
+func (pc *portCtx) applyUDP(ctx context.Context, tested []int, udp []proto.ProbeUDP) error {
+	prev, err := pc.load(ctx, "udp")
+	if err != nil {
+		return err
+	}
+	byPort := map[int]proto.ProbeUDP{}
+	for _, u := range udp {
+		byPort[u.Port] = u
+	}
+	for _, p := range tested {
+		st := prev[p]
+		u, reported := byPort[p]
+		var next string
+		misses := 0
+		switch {
+		case reported && u.State == proto.UDPOpen && u.Misses == 0:
+			next = PortOpen
+		case reported && u.State == proto.UDPOpen:
+			next, misses = PortMiss1, u.Misses
+		case reported: // stopped_responding
+			next, misses = PortClosed, u.Misses
+		case st.state == PortOpen:
+			next, misses = PortMiss1, 1
+		case st.state == PortMiss1:
+			next, misses = PortClosed, 2
+		default:
+			continue // nunca respondeu: nada a registrar
+		}
+		switch {
+		case openish(next) && !openish(st.state):
+			if err := pc.opened(ctx, "udp", p, st, pc.newUDP[p]); err != nil {
+				return err
+			}
+		case next == PortClosed && openish(st.state):
+			if err := pc.event(ctx, EventPortClosed, "udp", p, st.state, PortClosed); err != nil {
+				return err
+			}
+		}
+		if next == PortClosed && !st.exists {
+			continue
+		}
+		if err := pc.set(ctx, "udp", p, next, misses); err != nil {
+			return err
+		}
+	}
+	return nil
+}

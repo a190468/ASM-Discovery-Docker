@@ -40,6 +40,15 @@ pública de comando e um token de pareamento de uso único. O agente pareia, gua
 próprio certificado (volume `asm-agent-data`) e conecta por WSS + mTLS na porta 8443, que
 só escuta em loopback por padrão.
 
+O inventário fica no banco SQLite `asm.db`, no mesmo volume `asm-server-data`. O servidor
+aplica as migrations pendentes ao subir, sempre com um backup `asm.db.v<versão>.bak` antes.
+Para operar à mão:
+
+```bash
+docker compose run --rm asm-server migrate status
+docker compose run --rm asm-server migrate down   # volta uma versão (com backup .bak)
+```
+
 A interface fica em `http://<host>:8080`. Variáveis úteis: `ASM_HTTP_PORT` (padrão 8080),
 `ASM_AGENT_PORT` (padrão 8443), `ASM_LOG_LEVEL` (`debug`, `info`, `warn`, `error`).
 

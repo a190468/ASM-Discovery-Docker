@@ -2,7 +2,8 @@
 //
 // Uso:
 //
-//	asm-server [serve]     inicia o servidor HTTP (padrão)
+//	asm-server [serve]     migra o banco e inicia o servidor HTTP (padrão)
+//	asm-server migrate     status | up | down [versão]: migrations do banco (com backup .bak)
 //	asm-server healthcheck consulta /healthz local; usado pelo HEALTHCHECK do Docker
 //	asm-server version     imprime versão e commit
 package main
@@ -24,6 +25,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/server/internal/agents"
 	"github.com/a190468/asm-discovery-docker/server/internal/api"
 	"github.com/a190468/asm-discovery-docker/server/internal/buildinfo"
+	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
 	"github.com/a190468/asm-discovery-docker/server/internal/webui"
 )
 
@@ -51,6 +53,8 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 			return 1
 		}
 		return 0
+	case "migrate":
+		return runMigrate(args[1:], agentConfigFromEnv(getenv), stdout, stderr)
 	case "healthcheck":
 		if err := healthcheck(addr); err != nil {
 			_, _ = fmt.Fprintln(stderr, "unhealthy:", err)
@@ -61,7 +65,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		_, _ = fmt.Fprintf(stdout, "asm-server %s (%s)\n", buildinfo.Version, buildinfo.Commit)
 		return 0
 	default:
-		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use serve, healthcheck ou version)\n", cmd)
+		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use serve, migrate, healthcheck ou version)\n", cmd)
 		return 2
 	}
 }
@@ -70,13 +74,29 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	db, err := openDB(ctx, ac.DataDir, logger)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	engine := inventory.New(db, inventory.Options{Logger: logger})
+	go purgeLoop(ctx, engine, logger)
+
 	var hub *agents.Hub
 	var agentSrv *http.Server
 	if ac.Addr != "off" {
-		var err error
-		if hub, agentSrv, err = setupAgents(ac, logger); err != nil {
+		if hub, agentSrv, err = setupAgents(ac, engine, logger); err != nil {
 			return err
 		}
+		known, err := engine.KnownAgents(ctx)
+		if err != nil {
+			return err
+		}
+		ids := make([]string, 0, len(known))
+		for _, k := range known {
+			ids = append(ids, k.ID)
+		}
+		go hub.Run(ctx, ids, 0)
 	}
 
 	opts := api.Options{

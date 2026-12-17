@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"regexp"
 	"sort"
@@ -50,6 +51,22 @@ type Options struct {
 	Heartbeat          time.Duration
 	OfflineAfter       time.Duration
 	Now                func() time.Time
+	// Sink persiste resultados e o ciclo de vida dos agentes (pacote inventory).
+	// Com Sink, a deduplicação por result_id é a do banco e o ACK só sai depois
+	// do commit. Sem Sink (testes do protocolo), a deduplicação fica em memória.
+	Sink Sink
+}
+
+// Sink é o destino persistente dos resultados e dos eventos de agente.
+type Sink interface {
+	// Ingest grava o resultado numa transação. dup = result_id já processado.
+	// Erro = nada gravado: o hub não manda ACK e o agente reenvia do buffer.
+	Ingest(ctx context.Context, agentID string, r *proto.Result) (dup bool, err error)
+	AgentEnrolled(ctx context.Context, id, hostname, version, sourceIP string) error
+	AgentConnected(ctx context.Context, id, version string, protoVersion int) error
+	// AgentOffline é chamado uma vez quando o agente fica sem mensagens além de
+	// OfflineAfter (ARCHITECTURE.md §4.2).
+	AgentOffline(ctx context.Context, id string, lastSeen time.Time) error
 }
 
 // AgentInfo é o estado de um agente exposto pela API.
@@ -71,6 +88,8 @@ type agentState struct {
 	info  AgentInfo
 	conn  *websocket.Conn
 	pings map[string]bool // cmd_id de PINGs aguardando pong
+	// offlineReported: AgentOffline já foi chamado desde a última conexão.
+	offlineReported bool
 }
 
 // Hub mantém os agentes conectados.
@@ -145,6 +164,12 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.o.Logger.Info("agente pareado", "agent_id", id, "hostname", req.Hostname, "agent_version", req.AgentVersion, "remote", r.RemoteAddr)
+	if h.o.Sink != nil {
+		host, _, _ := net.SplitHostPort(r.RemoteAddr)
+		if err := h.o.Sink.AgentEnrolled(r.Context(), id, req.Hostname, req.AgentVersion, host); err != nil {
+			h.o.Logger.Error("falha ao gravar pareamento do agente", "agent_id", id, "err", err)
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(proto.EnrollResponse{AgentID: id, CertPEM: string(certPEM)})
 }
@@ -175,6 +200,11 @@ func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request) {
 	}
 	h.register(id, conn, v, hello)
 	defer h.unregister(id, conn)
+	if h.o.Sink != nil {
+		if err := h.o.Sink.AgentConnected(ctx, id, hello.AgentVersion, v); err != nil {
+			log.Error("falha ao gravar conexão do agente", "err", err)
+		}
+	}
 	ack, _ := proto.New(proto.TypeHelloAck, v, h.o.Now(),
 		proto.HelloAck{Proto: v, AgentID: id, HeartbeatSeconds: int(h.o.Heartbeat / time.Second)})
 	if err := write(ctx, conn, ack); err != nil {
@@ -250,6 +280,7 @@ func (h *Hub) register(id string, conn *websocket.Conn, v int, hello *proto.Hell
 	old := st.conn
 	st.conn = conn
 	st.pings = map[string]bool{}
+	st.offlineReported = false
 	st.info = AgentInfo{
 		ID: id, Connected: true, Proto: v, Version: hello.AgentVersion,
 		ConnectedAt: &now, LastSeen: &now, LastPingOK: st.info.LastPingOK,
@@ -312,11 +343,21 @@ func (h *Hub) handle(ctx context.Context, conn *websocket.Conn, id string, e *pr
 			log.Warn("RESULT inválido", "err", err)
 			return
 		}
-		dup := h.markSeen(r.ResultID)
+		var dup bool
+		if h.o.Sink != nil {
+			var err error
+			if dup, err = h.o.Sink.Ingest(ctx, id, &r); err != nil {
+				// Sem ACK: o resultado continua no buffer do agente e volta depois.
+				log.Error("falha ao persistir resultado; sem ACK", "result_id", r.ResultID, "kind", r.Kind, "err", err)
+				return
+			}
+		} else {
+			dup = h.markSeen(r.ResultID)
+		}
 		if !dup {
 			h.process(id, &r, log)
 		}
-		// ACK sempre, inclusive de duplicados: o agente só apaga do buffer com ACK.
+		// ACK depois do commit, inclusive de duplicados: o agente só apaga do buffer com ACK.
 		ack, _ := proto.New(proto.TypeAck, e.Proto, h.o.Now(), proto.Ack{ResultIDs: []string{r.ResultID}})
 		if err := write(ctx, conn, ack); err != nil {
 			log.Warn("falha ao enviar ACK", "err", err)
@@ -326,8 +367,8 @@ func (h *Hub) handle(ctx context.Context, conn *websocket.Conn, id string, e *pr
 	}
 }
 
-// process trata um resultado novo. Persistência e eventos entram nos PRs de
-// descoberta e persistência; aqui só o pong atualiza o estado.
+// process trata um resultado novo, já persistido pelo Sink. Aqui só o pong
+// atualiza o estado em memória.
 func (h *Hub) process(id string, r *proto.Result, log *slog.Logger) {
 	log.Info("resultado recebido", "result_id", r.ResultID, "kind", r.Kind, "cmd_id", r.CmdID,
 		"observed_at", time.UnixMilli(r.ObservedAt).UTC().Format(time.RFC3339))
@@ -418,4 +459,68 @@ func write(ctx context.Context, conn *websocket.Conn, e *proto.Envelope) error {
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
 	return conn.Write(ctx, websocket.MessageText, data)
+}
+
+// Run vigia agentes desconectados e chama Sink.AgentOffline quando passam de
+// OfflineAfter sem mensagens. Agentes que o banco conhece (known) e que não
+// reconectarem até OfflineAfter depois do início também são reportados, com o
+// relógio contando a partir de agora (um reinício do servidor não é queda do
+// agente). Bloqueia até ctx terminar.
+func (h *Hub) Run(ctx context.Context, known []string, tick time.Duration) {
+	if h.o.Sink == nil {
+		return
+	}
+	if tick <= 0 {
+		tick = 5 * time.Second
+	}
+	start := h.o.Now().UTC()
+	h.mu.Lock()
+	for _, id := range known {
+		if _, ok := h.agents[id]; !ok {
+			t := start
+			h.agents[id] = &agentState{info: AgentInfo{ID: id, LastSeen: &t}}
+		}
+	}
+	h.mu.Unlock()
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	for {
+		h.checkOffline(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (h *Hub) checkOffline(ctx context.Context) {
+	now := h.o.Now()
+	type due struct {
+		id   string
+		seen time.Time
+	}
+	var list []due
+	h.mu.Lock()
+	for id, st := range h.agents {
+		if st.conn != nil || st.offlineReported || st.info.LastSeen == nil {
+			continue
+		}
+		if now.Sub(*st.info.LastSeen) >= h.o.OfflineAfter {
+			list = append(list, due{id, *st.info.LastSeen})
+		}
+	}
+	h.mu.Unlock()
+	for _, d := range list {
+		if err := h.o.Sink.AgentOffline(ctx, d.id, d.seen); err != nil {
+			h.o.Logger.Error("falha ao gravar agente offline", "agent_id", d.id, "err", err)
+			continue
+		}
+		h.o.Logger.Warn("agente offline", "agent_id", d.id, "last_seen", d.seen.Format(time.RFC3339))
+		h.mu.Lock()
+		if st, ok := h.agents[d.id]; ok && st.conn == nil {
+			st.offlineReported = true
+		}
+		h.mu.Unlock()
+	}
 }

@@ -1,0 +1,444 @@
+// Package prober é o Controlled Port Prober do agente (ARCHITECTURE.md §3.2):
+// sonda as portas TCP e os serviços UDP do catálogo (catalog.yaml) nos aparelhos
+// pedidos por um PROBE_PORTS, sem derrubar IoT frágil.
+//
+// Ritmo:
+//   - As sondagens saem na ordem "porta por porta": a porta 1 em todos os
+//     aparelhos, depois a porta 2 em todos, e assim por diante. Entre duas
+//     conexões ao mesmo aparelho passam as dos demais.
+//   - Cada aparelho tem no máximo PerDevice sondagens em andamento (padrão 6,
+//     o max_concurrent_conns da política), e o agente inteiro no máximo
+//     MaxInFlight.
+//
+// TCP é connect() simples: aberta (handshake completo, fechada na hora),
+// fechada (RST) ou filtrada (sem resposta no prazo). Nada é enviado.
+//
+// UDP manda o payload específico do serviço a partir de uma porta efêmera e
+// espera uma resposta do IP do aparelho. Silêncio em UDP é ambíguo (perda de
+// pacote, aparelho dormindo), então vale a regra das 2 falhas: um serviço que já
+// respondeu só passa a "parou de responder" depois de 2 sondagens seguidas sem
+// resposta. O estado fica num StateStore e sobrevive a reinícios.
+//
+// Nenhuma capability é necessária: TCP connect e UDP de porta efêmera rodam
+// como qualquer processo. O agente continua só com NET_RAW, que é da descoberta.
+package prober
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/netip"
+	"slices"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/a190468/asm-discovery-docker/proto"
+)
+
+// Valores padrão.
+const (
+	DefaultPerDevice     = 6
+	DefaultMaxInFlight   = 64
+	DefaultTCPTimeout    = 1500 * time.Millisecond
+	DefaultUDPTimeout    = 2 * time.Second
+	DefaultProgressEvery = 2 * time.Second
+	DefaultMaxProbe      = 20 * time.Minute
+	// UDPMissesToStop é a regra das 2 falhas (ARCHITECTURE.md §3.2).
+	UDPMissesToStop = 2
+)
+
+// Options configura o Prober.
+type Options struct {
+	Catalog *Catalog
+	// State guarda o histórico UDP. nil = em memória (perde-se ao reiniciar).
+	State StateStore
+	// MaxInFlight limita as sondagens simultâneas no agente inteiro.
+	MaxInFlight   int
+	TCPTimeout    time.Duration
+	UDPTimeout    time.Duration
+	ProgressEvery time.Duration
+	// MaxProbe limita a duração total de um PROBE_PORTS.
+	MaxProbe time.Duration
+	Now      func() time.Time
+	Logger   *slog.Logger
+
+	// Ganchos de teste. nil = rede de verdade.
+	dialTCP     func(ctx context.Context, addr netip.AddrPort) (net.Conn, error)
+	exchangeUDP func(ctx context.Context, addr netip.AddrPort, payload []byte) (bool, error)
+	// resolve troca o endereço de destino (testes apontam IPs fictícios para
+	// servidores falsos em 127.0.0.1).
+	resolve func(ip netip.Addr, port int, udp bool) netip.AddrPort
+}
+
+// Request é um PROBE_PORTS já aprovado pelo guard.
+type Request struct {
+	ProbeID string
+	CmdID   string
+	Targets []netip.Addr
+	// TCPPorts/UDPPorts vazios = catálogo inteiro.
+	TCPPorts []int
+	UDPPorts []int
+	// AllowedPorts é o allowed_ports da política efetiva (nil = qualquer).
+	AllowedPorts map[int]bool
+	// PerDevice é o max_concurrent_conns da política efetiva (0 = padrão).
+	PerDevice int
+	// Progress recebe o andamento (pode ser nil).
+	Progress func(proto.ProbeProgress)
+}
+
+// Prober executa sondagens, uma por vez.
+type Prober struct {
+	o  Options
+	mu sync.Mutex
+}
+
+// New cria um Prober.
+func New(o Options) (*Prober, error) {
+	if o.Catalog == nil {
+		return nil, errors.New("prober sem catálogo")
+	}
+	if o.State == nil {
+		o.State = NewMemoryState()
+	}
+	o.MaxInFlight = cmp.Or(max(o.MaxInFlight, 0), DefaultMaxInFlight)
+	o.TCPTimeout = cmp.Or(max(o.TCPTimeout, 0), DefaultTCPTimeout)
+	o.UDPTimeout = cmp.Or(max(o.UDPTimeout, 0), DefaultUDPTimeout)
+	o.ProgressEvery = cmp.Or(max(o.ProgressEvery, 0), DefaultProgressEvery)
+	o.MaxProbe = cmp.Or(max(o.MaxProbe, 0), DefaultMaxProbe)
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	p := &Prober{o: o}
+	if p.o.dialTCP == nil {
+		p.o.dialTCP = p.realDialTCP
+	}
+	if p.o.exchangeUDP == nil {
+		p.o.exchangeUDP = p.realExchangeUDP
+	}
+	if p.o.resolve == nil {
+		p.o.resolve = func(ip netip.Addr, port int, _ bool) netip.AddrPort {
+			return netip.AddrPortFrom(ip, uint16(port)) //nolint:gosec // porta validada no catálogo
+		}
+	}
+	return p, nil
+}
+
+// Catalog devolve o catálogo em uso.
+func (p *Prober) Catalog() *Catalog { return p.o.Catalog }
+
+// estados de uma sondagem TCP
+type tcpState int
+
+const (
+	tcpOpen tcpState = iota
+	tcpClosed
+	tcpFiltered
+)
+
+type job struct {
+	target int // índice em Request.Targets
+	port   int
+	udp    *UDPService
+}
+
+// Probe roda a sondagem. Erros de rede de um aparelho não abortam os demais;
+// erro só volta se nada pôde ser feito.
+func (p *Prober) Probe(ctx context.Context, req Request) (*proto.ProbeResult, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	res := &proto.ProbeResult{
+		ProbeID:   req.ProbeID,
+		StartedAt: p.o.Now().UnixMilli(),
+		Catalog:   p.o.Catalog.Version,
+		TCPPorts:  []int{},
+		UDPPorts:  []int{},
+		Targets:   make([]proto.ProbeTarget, len(req.Targets)),
+	}
+	tcpPorts, udpSvcs := p.plan(req, res)
+	for i, ip := range req.Targets {
+		res.Targets[i] = proto.ProbeTarget{IP: ip.String(), TCPOpen: []int{}}
+	}
+
+	// Ordem "porta por porta": todas as portas TCP e depois os serviços UDP,
+	// cada um em todos os aparelhos antes do próximo.
+	jobs := make([]job, 0, len(req.Targets)*(len(tcpPorts)+len(udpSvcs)))
+	for _, port := range tcpPorts {
+		for t := range req.Targets {
+			jobs = append(jobs, job{target: t, port: port})
+		}
+	}
+	for i := range udpSvcs {
+		for t := range req.Targets {
+			jobs = append(jobs, job{target: t, port: udpSvcs[i].Port, udp: &udpSvcs[i]})
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, p.o.MaxProbe)
+	defer cancel()
+
+	perDevice := cmp.Or(max(req.PerDevice, 0), DefaultPerDevice)
+	devSem := make([]chan struct{}, len(req.Targets))
+	for i := range devSem {
+		devSem[i] = make(chan struct{}, perDevice)
+	}
+	global := make(chan struct{}, p.o.MaxInFlight)
+
+	var (
+		mu        sync.Mutex
+		done      int
+		open      int
+		lastNote  = p.o.Now()
+		wg        sync.WaitGroup
+		stateErrs int
+	)
+	// progress é chamada com mu travado e devolve o aviso a mandar depois de
+	// destravar, para um envio lento não segurar os demais workers.
+	progress := func(force bool) func() {
+		if req.Progress == nil {
+			return func() {}
+		}
+		now := p.o.Now()
+		if !force && now.Sub(lastNote) < p.o.ProgressEvery {
+			return func() {}
+		}
+		lastNote = now
+		pp := proto.ProbeProgress{ProbeID: req.ProbeID, CmdID: req.CmdID, Done: done, Total: len(jobs), Open: open}
+		return func() { req.Progress(pp) }
+	}
+	progress(true)()
+
+	dispatched := 0
+dispatch:
+	for _, j := range jobs {
+		select {
+		case devSem[j.target] <- struct{}{}:
+		case <-ctx.Done():
+			break dispatch
+		}
+		select {
+		case global <- struct{}{}:
+		case <-ctx.Done():
+			<-devSem[j.target]
+			break dispatch
+		}
+		dispatched++
+		wg.Go(func() {
+			defer func() { <-global; <-devSem[j.target] }()
+			ip := req.Targets[j.target]
+			if j.udp == nil {
+				st := p.probeTCP(ctx, ip, j.port)
+				if ctx.Err() != nil {
+					return // interrompida: o resultado desta porta não vale
+				}
+				mu.Lock()
+				t := &res.Targets[j.target]
+				switch st {
+				case tcpOpen:
+					t.TCPOpen = append(t.TCPOpen, j.port)
+					open++
+				case tcpClosed:
+					t.TCPClosed++
+				default:
+					t.TCPFiltered++
+				}
+				done++
+				send := progress(false)
+				mu.Unlock()
+				send()
+				return
+			}
+			replied, err := p.o.exchangeUDP(ctx, p.o.resolve(ip, j.port, true), j.udp.Payload)
+			if err != nil && ctx.Err() != nil {
+				return // interrompida: sem resposta não conta como falha
+			}
+			if err != nil {
+				p.o.Logger.Debug("sondagem UDP falhou", "ip", ip, "port", j.port, "err", err)
+			}
+			u, keep, serr := p.applyUDPRule(ip, *j.udp, replied)
+			mu.Lock()
+			if serr != nil {
+				stateErrs++
+			}
+			if keep {
+				t := &res.Targets[j.target]
+				t.UDP = append(t.UDP, u)
+				if u.State == proto.UDPOpen && u.Misses == 0 {
+					open++
+				}
+			}
+			done++
+			send := progress(false)
+			mu.Unlock()
+			send()
+		})
+	}
+	wg.Wait()
+
+	for i := range res.Targets {
+		slices.Sort(res.Targets[i].TCPOpen)
+		slices.SortFunc(res.Targets[i].UDP, func(a, b proto.ProbeUDP) int { return a.Port - b.Port })
+	}
+	if dispatched < len(jobs) || ctx.Err() != nil {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("sondagem interrompida (%v): %d de %d sondagens concluídas",
+			context.Cause(ctx), done, len(jobs)))
+	}
+	if stateErrs > 0 {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("%d falhas ao gravar o estado UDP local", stateErrs))
+	}
+	progress(true)()
+	res.FinishedAt = p.o.Now().UnixMilli()
+	return res, nil
+}
+
+// plan aplica o subconjunto pedido, o catálogo e o allowed_ports.
+func (p *Prober) plan(req Request, res *proto.ProbeResult) ([]int, []UDPService) {
+	c := p.o.Catalog
+	allowed := func(port int) bool { return req.AllowedPorts == nil || req.AllowedPorts[port] }
+
+	var tcp []int
+	if len(req.TCPPorts) == 0 && len(req.UDPPorts) == 0 {
+		for _, t := range c.TCP {
+			tcp = append(tcp, t.Port)
+		}
+	} else {
+		for _, port := range req.TCPPorts {
+			if _, ok := c.tcp(port); !ok {
+				res.Skipped = append(res.Skipped, fmt.Sprintf("tcp/%d: fora do catálogo", port))
+				continue
+			}
+			tcp = append(tcp, port)
+		}
+	}
+	var udp []UDPService
+	if len(req.TCPPorts) == 0 && len(req.UDPPorts) == 0 {
+		udp = slices.Clone(c.UDP)
+	} else {
+		for _, port := range req.UDPPorts {
+			u, ok := c.udp(port)
+			if !ok {
+				res.Skipped = append(res.Skipped, fmt.Sprintf("udp/%d: fora do catálogo", port))
+				continue
+			}
+			udp = append(udp, u)
+		}
+	}
+
+	seenTCP, seenUDP := map[int]bool{}, map[int]bool{}
+	tcp = slices.DeleteFunc(tcp, func(port int) bool {
+		if seenTCP[port] {
+			return true
+		}
+		seenTCP[port] = true
+		if !allowed(port) {
+			res.Skipped = append(res.Skipped, fmt.Sprintf("tcp/%d: fora de allowed_ports", port))
+			return true
+		}
+		return false
+	})
+	udp = slices.DeleteFunc(udp, func(u UDPService) bool {
+		if seenUDP[u.Port] {
+			return true
+		}
+		seenUDP[u.Port] = true
+		if !allowed(u.Port) {
+			res.Skipped = append(res.Skipped, fmt.Sprintf("udp/%d: fora de allowed_ports", u.Port))
+			return true
+		}
+		return false
+	})
+	res.TCPPorts = append(res.TCPPorts, tcp...)
+	for _, u := range udp {
+		res.UDPPorts = append(res.UDPPorts, u.Port)
+	}
+	return tcp, udp
+}
+
+// applyUDPRule aplica a regra das 2 falhas e devolve o estado a reportar.
+// keep=false: serviço que nunca respondeu (não aparece no resultado).
+func (p *Prober) applyUDPRule(ip netip.Addr, svc UDPService, replied bool) (proto.ProbeUDP, bool, error) {
+	now := p.o.Now().UnixMilli()
+	u := proto.ProbeUDP{Port: svc.Port, Service: svc.Service}
+	if replied {
+		u.State, u.LastResponseAt = proto.UDPOpen, now
+		return u, true, p.o.State.SaveUDP(ip, svc.Port, UDPMemo{LastResponseMS: now})
+	}
+	memo, known, err := p.o.State.LoadUDP(ip, svc.Port)
+	if err != nil || !known {
+		return u, false, err
+	}
+	memo.Misses++
+	u.Misses, u.LastResponseAt = memo.Misses, memo.LastResponseMS
+	if memo.Misses < UDPMissesToStop {
+		// 1 falha isolada: ainda conta como aberto.
+		u.State = proto.UDPOpen
+		return u, true, p.o.State.SaveUDP(ip, svc.Port, memo)
+	}
+	// 2ª falha seguida: reporta uma vez e esquece. Se voltar a responder,
+	// aparece de novo como aberto.
+	u.State = proto.UDPStoppedResponding
+	return u, true, p.o.State.DeleteUDP(ip, svc.Port)
+}
+
+func (p *Prober) probeTCP(ctx context.Context, ip netip.Addr, port int) tcpState {
+	conn, err := p.o.dialTCP(ctx, p.o.resolve(ip, port, false))
+	if err == nil {
+		_ = conn.Close()
+		return tcpOpen
+	}
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return tcpClosed
+	}
+	return tcpFiltered
+}
+
+func (p *Prober) realDialTCP(ctx context.Context, addr netip.AddrPort) (net.Conn, error) {
+	d := net.Dialer{Timeout: p.o.TCPTimeout}
+	return d.DialContext(ctx, "tcp4", addr.String())
+}
+
+// realExchangeUDP manda o payload de uma porta efêmera e espera qualquer
+// datagrama vindo do IP do aparelho (alguns respondem de outra porta, como
+// SSDP e WS-Discovery). O socket não é "connected" justamente por isso.
+func (p *Prober) realExchangeUDP(ctx context.Context, addr netip.AddrPort, payload []byte) (bool, error) {
+	var lc net.ListenConfig
+	pc, err := lc.ListenPacket(ctx, "udp4", ":0")
+	if err != nil {
+		return false, err
+	}
+	conn := pc.(*net.UDPConn)
+	defer func() { _ = conn.Close() }()
+	deadline := time.Now().Add(p.o.UDPTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		return false, err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
+	defer stop()
+	if _, err := conn.WriteToUDPAddrPort(payload, addr); err != nil {
+		return false, err
+	}
+	buf := make([]byte, 2048)
+	for {
+		n, from, err := conn.ReadFromUDPAddrPort(buf)
+		if err != nil {
+			var ne net.Error
+			if errors.As(err, &ne) && ne.Timeout() && ctx.Err() == nil {
+				return false, nil
+			}
+			return false, err
+		}
+		if n > 0 && from.Addr().Unmap() == addr.Addr().Unmap() {
+			return true, nil
+		}
+	}
+}

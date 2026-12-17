@@ -40,6 +40,7 @@ const (
 	KindPong        = "pong"
 	KindScan        = "scan"
 	KindActiveCheck = "active_check"
+	KindProbe       = "probe"
 )
 
 // Result carrega um resultado produzido pelo agente. É idempotente por ResultID:
@@ -240,4 +241,75 @@ type WSDInfo struct {
 	UUID   string   `json:"uuid,omitempty"`
 	Types  []string `json:"types,omitempty"` // ex. "wsdp:Device", "pub:Computer"
 	XAddrs []string `json:"xaddrs,omitempty"`
+}
+
+// ProbePorts pede a sondagem de portas (PROBE_PORTS, ARCHITECTURE.md §3.2) dos
+// aparelhos em Targets. Sem TCPPorts/UDPPorts, o agente usa o catálogo inteiro
+// embutido nele; com eles, só a interseção com o catálogo (o servidor não
+// consegue mandar sondar uma porta fora do catálogo).
+type ProbePorts struct {
+	ProbeID  string   `json:"probe_id"`
+	Targets  []string `json:"targets"` // IPs
+	TCPPorts []int    `json:"tcp_ports,omitempty"`
+	UDPPorts []int    `json:"udp_ports,omitempty"`
+}
+
+// ProbeProgress é enviado durante a sondagem (no máximo a cada ~2 s) e ao fim.
+// É só para a UI: não vai para o buffer e pode se perder.
+type ProbeProgress struct {
+	ProbeID string `json:"probe_id"`
+	CmdID   string `json:"cmd_id,omitempty"`
+	Done    int    `json:"done"`  // sondagens concluídas (aparelho × porta)
+	Total   int    `json:"total"` // sondagens previstas
+	Open    int    `json:"open"`  // portas abertas achadas até agora
+}
+
+// Estados de um serviço UDP em ProbeUDP.State.
+const (
+	// UDPOpen: respondeu nesta rodada, ou já respondeu antes e só falhou 1 vez seguida.
+	UDPOpen = "open"
+	// UDPStoppedResponding: respondia e falhou 2 sondagens seguidas.
+	UDPStoppedResponding = "stopped_responding"
+)
+
+// ProbeResult é o Result.Data de kind=probe (PROBE_RESULT em ARCHITECTURE.md §4.1).
+type ProbeResult struct {
+	ProbeID    string `json:"probe_id"`
+	StartedAt  int64  `json:"started_at"`  // ms Unix
+	FinishedAt int64  `json:"finished_at"` // ms Unix
+	// Catalog identifica a lista de portas usada (versão do arquivo de dados).
+	Catalog string `json:"catalog"`
+	// TCPPorts/UDPPorts são as portas de fato sondadas, já filtradas pela
+	// política local. Porta fora daqui não foi testada (não é "fechada").
+	TCPPorts []int         `json:"tcp_ports"`
+	UDPPorts []int         `json:"udp_ports"`
+	Targets  []ProbeTarget `json:"targets"`
+	// Skipped lista portas pedidas e não sondadas, com o motivo.
+	Skipped  []string `json:"skipped,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// ProbeTarget é o resultado de um aparelho.
+type ProbeTarget struct {
+	IP string `json:"ip"`
+	// TCPOpen são as portas TCP que aceitaram conexão (handshake completo).
+	TCPOpen []int `json:"tcp_open"`
+	// TCPClosed conta as portas que recusaram (RST); TCPFiltered, as sem resposta
+	// no prazo. Servem para diagnóstico ("aparelho sumiu" vs "tudo fechado").
+	TCPClosed   int `json:"tcp_closed"`
+	TCPFiltered int `json:"tcp_filtered"`
+	// UDP traz só os serviços que respondem ou já responderam (estado guardado
+	// no agente). Serviço que nunca respondeu não aparece.
+	UDP []ProbeUDP `json:"udp,omitempty"`
+}
+
+// ProbeUDP é o estado de um serviço UDP num aparelho.
+type ProbeUDP struct {
+	Port    int    `json:"port"`
+	Service string `json:"service"`
+	State   string `json:"state"` // UDPOpen ou UDPStoppedResponding
+	// Misses conta as sondagens seguidas sem resposta (0 se respondeu agora).
+	Misses int `json:"misses"`
+	// LastResponseAt é a última resposta vista (ms Unix), inclusive de rodadas anteriores.
+	LastResponseAt int64 `json:"last_response_at"`
 }

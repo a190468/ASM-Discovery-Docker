@@ -4,28 +4,35 @@
 // certificado mTLS e abre a sessão WSS outbound com o servidor, reconectando
 // sozinho. Comandos só executam depois de passar pelo guard (assinatura +
 // política local). RUN_SCAN roda o Discovery Collector (ARP, mDNS, SSDP,
-// NetBIOS e WS-Discovery); EXEC_ACTIVE_CHECK ainda é stub.
+// NetBIOS e WS-Discovery); PROBE_PORTS roda o Controlled Port Prober (94 TCP +
+// 10 UDP); EXEC_ACTIVE_CHECK ainda é stub.
 //
 // Uso:
 //
-//	asm-agent [run]               inicia o agente (padrão)
-//	asm-agent scan <cidr> [...]   varredura única, JSON na saída (validação manual em LAN)
-//	asm-agent version             imprime versão e commit
+//	asm-agent [run]                       inicia o agente (padrão)
+//	asm-agent scan <cidr> [...]           varredura única, JSON na saída (validação manual em LAN)
+//	asm-agent probe [flags] <ip|cidr> ... sondagem de portas única, JSON na saída
+//	asm-agent version                     imprime versão e commit
 package main
 
 import (
 	"cmp"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -37,6 +44,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/agent/internal/discovery/oui"
 	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
 	"github.com/a190468/asm-discovery-docker/agent/internal/identity"
+	"github.com/a190468/asm-discovery-docker/agent/internal/prober"
 	"github.com/a190468/asm-discovery-docker/agent/internal/transport"
 	"github.com/a190468/asm-discovery-docker/proto"
 )
@@ -75,11 +83,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return 0
 	case "scan":
 		return runScanOnce(ctx, args[1:], getenv, stdout, stderr)
+	case "probe":
+		return runProbeOnce(ctx, args[1:], getenv, stdout, stderr)
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "asm-agent %s (%s)\n", buildinfo.Version, buildinfo.Commit)
 		return 0
 	default:
-		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use run, scan ou version)\n", cmd)
+		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use run, scan, probe ou version)\n", cmd)
 		return 2
 	}
 }
@@ -125,6 +135,21 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	}
 	logger.Info("base OUI carregada", "prefixes", ouiDB.Len())
 	collector := discovery.New(discovery.Options{Net: discovery.SystemNet{}, OUI: ouiDB, Logger: logger})
+	catalog, err := prober.DefaultCatalog()
+	if err != nil {
+		return err
+	}
+	probeState, err := prober.OpenSQLiteState(filepath.Join(cfg.DataDir, prober.StateFileName), time.Now())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = probeState.Close() }()
+	portProber, err := prober.New(prober.Options{Catalog: catalog, State: probeState, Logger: logger})
+	if err != nil {
+		return err
+	}
+	logger.Info("catálogo de portas carregado", "version", catalog.Version, "tcp", len(catalog.TCP), "udp", len(catalog.UDP))
+	runner := &commands.Runner{Scanner: collector, Prober: portProber, Policy: g.Effective}
 
 	tlsCfg, err := transport.TLSConfig(cfg.ServerCAFile, cfg.ServerPin, &id.Cert)
 	if err != nil {
@@ -137,9 +162,10 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		AgentVersion: buildinfo.Version,
 		Guard:        g,
 		Buffer:       buf,
-		Exec:         commands.Runner{Scanner: collector},
+		Exec:         runner,
 		Logger:       logger,
 	})
+	runner.Progress = func(p proto.ProbeProgress) { client.Notify(ctx, proto.TypeProbeProgress, p) }
 	return client.Run(ctx)
 }
 
@@ -184,6 +210,169 @@ func runScanOnce(ctx context.Context, cidrs []string, getenv func(string) string
 		return 1
 	}
 	return 0
+}
+
+// runProbeOnce roda o Controlled Port Prober uma vez, sem servidor, com os
+// mesmos limites de um PROBE_PORTS (alvos e allowed_ports da política local,
+// max_concurrent_conns por aparelho). Aceita IPs e CIDRs. O estado UDP fica em
+// -state (padrão: $ASM_DATA_DIR/probe_state.db se ASM_DATA_DIR existir, senão em
+// memória; ASM_DATA_DIR tem como padrão o volume do agente), para testar a regra
+// das 2 falhas rodando o comando várias vezes.
+func runProbeOnce(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("probe", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	tcpList := fs.String("tcp", "", "portas TCP do catálogo, separadas por vírgula (padrão: todas)")
+	udpList := fs.String("udp", "", "portas UDP do catálogo, separadas por vírgula (padrão: todas)")
+	statePath := fs.String("state", "", "arquivo SQLite do estado UDP (vazio = $ASM_DATA_DIR/probe_state.db, se o diretório existir, ou memória)")
+	list := fs.Bool("list", false, "só lista o catálogo e sai")
+	fs.Usage = func() {
+		_, _ = fmt.Fprintln(stderr, "uso: asm-agent probe [-tcp 22,80] [-udp 161] [-state arquivo] <ip|cidr> ...")
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	catalog, err := prober.DefaultCatalog()
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	if *list {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if enc.Encode(catalog) != nil {
+			return 1
+		}
+		return 0
+	}
+	if fs.NArg() == 0 {
+		fs.Usage()
+		return 2
+	}
+	tcpPorts, err1 := parsePorts(*tcpList)
+	udpPorts, err2 := parsePorts(*udpList)
+	if err := errors.Join(err1, err2); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	targets, err := expandTargets(fs.Args())
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+
+	logger := newLogger(stderr, "info")
+	local, err := guard.LoadLocalPolicy(cmp.Or(getenv("ASM_POLICY_FILE"), config.DefaultPolicyFile))
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	eff, err := local.Resolve(guard.ConnectedSubnets)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	cmd := proto.ProbePorts{ProbeID: proto.NewID("probe"), Targets: targets, TCPPorts: tcpPorts, UDPPorts: udpPorts}
+	if err := eff.CheckProbe(cmd); err != nil {
+		_, _ = fmt.Fprintln(stderr, "alvos recusados pela política local:", err)
+		return 2
+	}
+
+	var state prober.StateStore = prober.NewMemoryState()
+	path := *statePath
+	if dir := cmp.Or(getenv("ASM_DATA_DIR"), config.DefaultDataDir); path == "" {
+		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+			path = filepath.Join(dir, prober.StateFileName)
+		}
+	}
+	if path != "" {
+		st, err := prober.OpenSQLiteState(path, time.Now())
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, err)
+			return 1
+		}
+		defer func() { _ = st.Close() }()
+		state = st
+		logger.Info("estado UDP persistente", "file", path)
+	}
+	p, err := prober.New(prober.Options{Catalog: catalog, State: state, Logger: logger})
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	runner := &commands.Runner{Prober: p, Policy: func() guard.Effective { return eff },
+		Progress: func(pp proto.ProbeProgress) {
+			logger.Info("andamento", "done", pp.Done, "total", pp.Total, "open", pp.Open)
+		}}
+	res, err := runner.Execute(ctx, "cli", &cmd)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "sondagem falhou:", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(res.Data); err != nil {
+		return 1
+	}
+	return 0
+}
+
+func parsePorts(s string) ([]int, error) {
+	var out []int
+	for f := range strings.SplitSeq(s, ",") {
+		if f = strings.TrimSpace(f); f == "" {
+			continue
+		}
+		n, err := strconv.Atoi(f)
+		if err != nil || n < 1 || n > 65535 {
+			return nil, fmt.Errorf("porta inválida %q", f)
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
+// expandTargets aceita IPs e CIDRs IPv4. O teto de alvos é o max_targets_per_cmd
+// da política, conferido depois em CheckProbe; aqui só se evita expandir um /8.
+func expandTargets(args []string) ([]string, error) {
+	const hardMax = 1 << 16
+	var out []string
+	for _, a := range args {
+		if !strings.Contains(a, "/") {
+			ip, err := netip.ParseAddr(a)
+			if err != nil {
+				return nil, fmt.Errorf("alvo inválido %q", a)
+			}
+			out = append(out, ip.String())
+			continue
+		}
+		p, err := netip.ParsePrefix(a)
+		if err != nil || !p.Addr().Is4() {
+			return nil, fmt.Errorf("CIDR inválido %q (só IPv4)", a)
+		}
+		p = p.Masked()
+		if p.Bits() < 16 {
+			return nil, fmt.Errorf("%s tem endereços demais", p)
+		}
+		first, last := p.Addr(), lastAddr(p)
+		for ip := first; p.Contains(ip); ip = ip.Next() {
+			// Em /31 e /32 todos os endereços são hosts; nos demais, pula rede e broadcast.
+			if p.Bits() < 31 && (ip == first || ip == last) {
+				continue
+			}
+			out = append(out, ip.String())
+			if len(out) > hardMax {
+				return nil, errors.New("alvos demais")
+			}
+		}
+	}
+	return out, nil
+}
+
+func lastAddr(p netip.Prefix) netip.Addr {
+	a := p.Addr().As4()
+	binary.BigEndian.PutUint32(a[:], binary.BigEndian.Uint32(a[:])|(uint32(1)<<(32-p.Bits())-1))
+	return netip.AddrFrom4(a)
 }
 
 // ensureIdentity carrega o certificado do agente ou faz o pareamento, tentando

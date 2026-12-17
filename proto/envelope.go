@@ -23,6 +23,8 @@ const (
 	TypeHeartbeat = "HEARTBEAT"
 	TypeResult    = "RESULT"
 	TypeCmdAck    = "CMD_ACK"
+	// TypeProbeProgress é informativo e efêmero: não passa pelo buffer nem tem ACK.
+	TypeProbeProgress = "PROBE_PROGRESS"
 
 	// Servidor → agente, sem assinatura: não mandam o agente fazer nada na rede.
 	TypeHelloAck        = "HELLO_ACK"
@@ -34,13 +36,14 @@ const (
 	TypePing            = "PING"
 	TypeRunScan         = "RUN_SCAN"
 	TypeExecActiveCheck = "EXEC_ACTIVE_CHECK"
+	TypeProbePorts      = "PROBE_PORTS"
 )
 
 // IsCommand informa se o tipo é um comando do servidor, que exige assinatura,
 // nonce, exp e destinatário.
 func IsCommand(t string) bool {
 	switch t {
-	case TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck:
+	case TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck, TypeProbePorts:
 		return true
 	}
 	return false

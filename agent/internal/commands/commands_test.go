@@ -7,11 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
+	"github.com/a190468/asm-discovery-docker/agent/internal/prober"
 	"github.com/a190468/asm-discovery-docker/proto"
 )
 
 func TestRunnerSemScanner(t *testing.T) {
-	s := Runner{Now: func() time.Time { return time.UnixMilli(1000) }}
+	s := &Runner{Now: func() time.Time { return time.UnixMilli(1000) }}
 	if r, err := s.Execute(context.Background(), "cmd_p", &proto.Policy{}); r != nil || err != nil {
 		t.Fatalf("POLICY não gera RESULT: %v %v", r, err)
 	}
@@ -51,7 +53,7 @@ func (f *fakeScanner) Scan(_ context.Context, scanID string, cidrs []string) (*p
 func TestRunnerRunScan(t *testing.T) {
 	fs := &fakeScanner{res: &proto.ScanResult{ScanID: "s1", Scopes: []proto.ScanScope{{Interface: "eth0",
 		Devices: []proto.ScanDevice{{IP: "192.168.0.10", Sources: []string{proto.SourceARPSweep}}}}}}}
-	r, err := Runner{Scanner: fs}.Execute(context.Background(), "cmd_1",
+	r, err := (&Runner{Scanner: fs}).Execute(context.Background(), "cmd_1",
 		&proto.RunScan{ScanID: "s1", CIDRs: []string{"192.168.0.0/24"}})
 	if err != nil || r.Kind != proto.KindScan {
 		t.Fatalf("r=%+v err=%v", r, err)
@@ -67,7 +69,7 @@ func TestRunnerRunScan(t *testing.T) {
 
 func TestRunnerRunScanFalhaViraAviso(t *testing.T) {
 	fs := &fakeScanner{err: errors.New("listar interfaces: boom")}
-	r, err := Runner{Scanner: fs}.Execute(context.Background(), "cmd_1",
+	r, err := (&Runner{Scanner: fs}).Execute(context.Background(), "cmd_1",
 		&proto.RunScan{ScanID: "s1", CIDRs: []string{"192.168.0.0/24"}})
 	if err != nil {
 		t.Fatal(err)
@@ -75,5 +77,67 @@ func TestRunnerRunScanFalhaViraAviso(t *testing.T) {
 	var sr proto.ScanResult
 	if err := json.Unmarshal(r.Data, &sr); err != nil || sr.ScanID != "s1" || len(sr.Warnings) != 1 || sr.Scopes == nil {
 		t.Fatalf("data=%s err=%v", r.Data, err)
+	}
+}
+
+type fakeProber struct {
+	req prober.Request
+	res *proto.ProbeResult
+	err error
+}
+
+func (f *fakeProber) Probe(_ context.Context, req prober.Request) (*proto.ProbeResult, error) {
+	f.req = req
+	if req.Progress != nil {
+		req.Progress(proto.ProbeProgress{ProbeID: req.ProbeID, Done: 1, Total: 1})
+	}
+	return f.res, f.err
+}
+
+// PROBE_PORTS leva os limites da política efetiva ao prober e devolve kind=probe.
+func TestRunnerProbePorts(t *testing.T) {
+	fp := &fakeProber{res: &proto.ProbeResult{ProbeID: "p1", Catalog: "c", TCPPorts: []int{22}, UDPPorts: []int{},
+		Targets: []proto.ProbeTarget{{IP: "192.168.0.10", TCPOpen: []int{22}}}}}
+	var progress []proto.ProbeProgress
+	r := &Runner{
+		Prober: fp,
+		Policy: func() guard.Effective {
+			return guard.Effective{MaxConcurrentConns: 3, AllowedPorts: map[int]bool{22: true}}
+		},
+		Progress: func(p proto.ProbeProgress) { progress = append(progress, p) },
+	}
+	res, err := r.Execute(context.Background(), "cmd_7", &proto.ProbePorts{ProbeID: "p1", Targets: []string{"192.168.0.10"}, TCPPorts: []int{22}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kind != proto.KindProbe || res.CmdID != "cmd_7" {
+		t.Fatalf("RESULT: %+v", res)
+	}
+	if fp.req.PerDevice != 3 || !fp.req.AllowedPorts[22] || fp.req.CmdID != "cmd_7" || fp.req.Targets[0].String() != "192.168.0.10" {
+		t.Fatalf("request ao prober: %+v", fp.req)
+	}
+	if len(progress) != 1 {
+		t.Fatalf("andamento não repassado: %+v", progress)
+	}
+	var pr proto.ProbeResult
+	if err := json.Unmarshal(res.Data, &pr); err != nil || pr.ProbeID != "p1" || pr.Targets[0].TCPOpen[0] != 22 {
+		t.Fatalf("data: %s (%v)", res.Data, err)
+	}
+
+	// Falha total ainda gera PROBE_RESULT com o motivo.
+	fp.res, fp.err = nil, errors.New("sem rede")
+	res, err = r.Execute(context.Background(), "cmd_8", &proto.ProbePorts{ProbeID: "p2", Targets: []string{"192.168.0.10"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = json.Unmarshal(res.Data, &pr)
+	if pr.ProbeID != "p2" || len(pr.Warnings) != 1 {
+		t.Fatalf("falha total: %s", res.Data)
+	}
+
+	// Sem prober: stub.
+	res, err = (&Runner{}).Execute(context.Background(), "cmd_9", &proto.ProbePorts{ProbeID: "p3", Targets: []string{"192.168.0.10"}})
+	if err != nil || res.Kind != proto.KindProbe {
+		t.Fatalf("stub: %+v %v", res, err)
 	}
 }

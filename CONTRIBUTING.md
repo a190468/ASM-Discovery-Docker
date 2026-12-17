@@ -41,7 +41,7 @@ A validação numa **LAN real** (ARP, mDNS, SSDP, NetBIOS e sondagem de portas c
 aparelhos de verdade) não roda no CI: os runners do GitHub não têm uma rede local com
 dispositivos. Ela é um checklist manual por marco, executado num host Linux com acesso
 L2 (bare metal, VM em bridge ou Raspberry Pi). Docker Desktop no macOS/Windows **não**
-serve para essa validação. O checklist da descoberta está em
+serve para essa validação. O checklist da descoberta e da sondagem de portas está em
 [docs/discovery-lan-checklist.md](docs/discovery-lan-checklist.md).
 
 ## Ambiente local

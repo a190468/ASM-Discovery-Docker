@@ -155,6 +155,21 @@ func TestContractGuardRejects(t *testing.T) {
 		{"payload malformado", func(t *testing.T) *proto.Envelope {
 			return command(t, proto.TypeRunScan, json.RawMessage(`[1,2]`), cmdKey)
 		}, proto.RejectBadPayload},
+		{"sondagem fora da allowlist", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeProbePorts, proto.ProbePorts{ProbeID: "p1", Targets: []string{"192.168.0.10", "172.16.0.5"}}, cmdKey)
+		}, proto.RejectPolicyDenied},
+		{"sondagem em denied_cidrs", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeProbePorts, proto.ProbePorts{ProbeID: "p1", Targets: []string{"10.10.99.7"}}, cmdKey)
+		}, proto.RejectPolicyDenied},
+		{"sondagem IPv6", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeProbePorts, proto.ProbePorts{ProbeID: "p1", Targets: []string{"fe80::1"}}, cmdKey)
+		}, proto.RejectPolicyDenied},
+		{"sondagem sem alvos", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeProbePorts, proto.ProbePorts{ProbeID: "p1"}, cmdKey)
+		}, proto.RejectPolicyDenied},
+		{"sondagem com porta inválida", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeProbePorts, proto.ProbePorts{ProbeID: "p1", Targets: []string{"192.168.0.10"}, TCPPorts: []int{0}}, cmdKey)
+		}, proto.RejectPolicyDenied},
 		{"scan ativo com kill-switch local", func(t *testing.T) *proto.Envelope {
 			return command(t, proto.TypeExecActiveCheck,
 				proto.ActiveCheck{Check: proto.CheckBannerGrab, Target: "192.168.0.10", Port: 22}, cmdKey)
@@ -180,6 +195,28 @@ func TestContractGuardAcceptsSignedCommand(t *testing.T) {
 	}
 	if rs, ok := cmd.(*proto.RunScan); !ok || rs.ScanID != "s1" {
 		t.Fatalf("payload = %#v", cmd)
+	}
+}
+
+// PROBE_PORTS é a coleta de base: passa com o kill-switch do Scan Ativo desligado.
+func TestContractGuardAcceptsProbePorts(t *testing.T) {
+	g, _ := newGuard(t, false)
+	cmd, err := g.Check(command(t, proto.TypeProbePorts,
+		proto.ProbePorts{ProbeID: "p1", Targets: []string{"192.168.0.10", "10.10.1.20"}, TCPPorts: []int{22}}, cmdKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pp, ok := cmd.(*proto.ProbePorts); !ok || pp.ProbeID != "p1" || len(pp.Targets) != 2 {
+		t.Fatalf("payload = %#v", cmd)
+	}
+}
+
+func TestCheckProbeMaxTargets(t *testing.T) {
+	eff := localPolicy(t, false)
+	eff.MaxTargetsPerCmd = 2
+	err := eff.CheckProbe(proto.ProbePorts{ProbeID: "p", Targets: []string{"192.168.0.1", "192.168.0.2", "192.168.0.3"}})
+	if err == nil {
+		t.Fatal("3 alvos com max_targets_per_cmd=2 deveriam ser recusados")
 	}
 }
 

@@ -75,7 +75,8 @@ um campo ou mudar seu significado exige nova versão maior.
 | :--- | :--- | :--- | :--- |
 | `HELLO` | agente → servidor | não | `agent_version`, `proto_min`, `proto_max`, `active_scan_enabled`, `buffered` |
 | `HEARTBEAT` | agente → servidor | não | `uptime_seconds`, `buffered`, `dropped` |
-| `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `active_check`), `observed_at`, `data` |
+| `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `probe`, `active_check`), `observed_at`, `data` |
+| `PROBE_PROGRESS` | agente → servidor | não | `probe_id`, `cmd_id`, `done`, `total`, `open` (efêmero: sem buffer e sem `ACK`) |
 | `CMD_ACK` | agente → servidor | não | `cmd_id`, `status` (`accepted`/`rejected`), `code`, `reason` |
 | `HELLO_ACK` | servidor → agente | não | `proto`, `agent_id`, `heartbeat_seconds` |
 | `UPGRADE_REQUIRED` | servidor → agente | não | `server_proto_min`, `server_proto_max` |
@@ -84,6 +85,7 @@ um campo ou mudar seu significado exige nova versão maior.
 | `PING` | servidor → agente | **sim** | `{}` |
 | `RUN_SCAN` | servidor → agente | **sim** | `scan_id`, `cidrs` |
 | `EXEC_ACTIVE_CHECK` | servidor → agente | **sim** | `check` (`tcp_connect`, `banner_grab`, `http_get`), `target`, `port`, `timeout_ms` |
+| `PROBE_PORTS` | servidor → agente | **sim** | `probe_id`, `targets` (IPs), `tcp_ports?`, `udp_ports?` (subconjunto do catálogo; vazio = catálogo inteiro) |
 
 Mensagens agente → servidor dispensam assinatura porque o canal já é autenticado pelo
 certificado mTLS do agente. Mensagens servidor → agente sem assinatura não mandam o
@@ -91,8 +93,10 @@ agente fazer nada na rede. Exemplos de cada uma estão em
 [`testdata/v1/messages.jsonl`](testdata/v1/messages.jsonl).
 
 `RUN_SCAN` roda o Discovery Collector do agente e devolve um `RESULT` com `kind: scan`
-(o `SCAN_RESULT`). `EXEC_ACTIVE_CHECK` ainda executa um stub (`"stub": true`, sem tocar a
-rede) até o PR de sondagem de portas.
+(o `SCAN_RESULT`). `PROBE_PORTS` roda o Controlled Port Prober, manda `PROBE_PROGRESS`
+durante a sondagem e devolve um `RESULT` com `kind: probe` (o `PROBE_RESULT`).
+`EXEC_ACTIVE_CHECK` ainda executa um stub (`"stub": true`, sem tocar a rede) até o marco do
+Scan Ativo.
 
 ### `SCAN_RESULT` (`RESULT.data` de `kind: scan`)
 
@@ -110,6 +114,30 @@ completo em [`testdata/v1/scan_result.json`](testdata/v1/scan_result.json).
 Só aparecem aparelhos dentro dos `cidrs` pedidos. O servidor não deve tratar como
 "ausente" um aparelho de um escopo com `swept: false`, porque nesse caso só as fontes
 passivas rodaram.
+
+### `PROBE_RESULT` (`RESULT.data` de `kind: probe`)
+
+Tipos em [`messages.go`](messages.go) (`ProbeResult`, `ProbeTarget`, `ProbeUDP`). Exemplo
+completo em [`testdata/v1/probe_result.json`](testdata/v1/probe_result.json).
+
+| Campo | Descrição |
+| :--- | :--- |
+| `probe_id` | O do `PROBE_PORTS` |
+| `started_at`, `finished_at` | ms Unix, relógio do agente |
+| `catalog` | Versão do catálogo de portas do agente (`agent/internal/prober/catalog.yaml`) |
+| `tcp_ports`, `udp_ports` | Portas de fato sondadas, já filtradas pelo catálogo e por `allowed_ports`. Porta fora daqui **não foi testada** e não deve virar "fechada" |
+| `targets[]` | `ip`, `responsive` (deu sinal de vida na rodada), `tcp_open` (handshake completo), `tcp_closed` (RST), `tcp_filtered` (sem resposta) e `udp[]` |
+| `udp[]` | Só serviços que respondem ou já responderam: `port`, `service`, `state` (`open` ou `stopped_responding`), `misses` (rodadas seguidas sem resposta com o aparelho vivo) e `last_response_at` |
+| `skipped[]` | Portas pedidas e não sondadas, com o motivo (fora do catálogo, fora de `allowed_ports`) |
+| `warnings[]` | Falhas parciais (ex.: sondagem interrompida pelo teto de tempo) |
+
+Regra das 2 falhas (como no original): o agente guarda localmente, por aparelho (MAC), quais
+serviços UDP já responderam. Falha só conta quando o aparelho deu sinal de vida na rodada
+(alguma TCP aberta ou recusada, ou outro UDP respondeu). Uma falha isolada mantém
+`state: open` com `misses: 1`; a 2ª seguida gera `stopped_responding` (uma vez só). O
+servidor pode tratar `stopped_responding` como evento sem contar falhas por conta própria.
+Aparelho com `responsive: false` estava dormindo ou fora: o servidor não deve gerar "porta
+fechou" a partir dessa rodada.
 
 ## Assinatura de comandos
 
@@ -151,7 +179,10 @@ log local do agente:
 | `nonce` inédito | `replay` |
 | Payload válido | `bad_payload` |
 | Alvos dentro de `allowed_cidrs`, fora de `denied_cidrs`, dentro dos limites | `policy_denied` |
-| Scan Ativo ligado na política local | `kill_switch` |
+| Scan Ativo ligado na política local (só `EXEC_ACTIVE_CHECK`) | `kill_switch` |
+
+Em `PROBE_PORTS`, portas fora de `allowed_ports` não recusam o comando: são puladas e
+aparecem em `skipped`. O limite por aparelho é o `max_concurrent_conns` efetivo.
 
 A política efetiva é a **interseção** da política local
 ([`deploy/agent/policy.yaml`](../deploy/agent/policy.yaml)) com o `POLICY` do servidor: o

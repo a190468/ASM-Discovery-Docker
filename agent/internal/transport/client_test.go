@@ -30,6 +30,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/agent/internal/buffer"
 	"github.com/a190468/asm-discovery-docker/agent/internal/commands"
 	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
+	"github.com/a190468/asm-discovery-docker/agent/internal/prober"
 	"github.com/a190468/asm-discovery-docker/proto"
 )
 
@@ -186,7 +187,7 @@ type harness struct {
 	done   chan struct{}
 }
 
-func startClient(t *testing.T, p *pki, url string, active bool) *harness {
+func startClient(t *testing.T, p *pki, url string, active bool, runnerOpts ...func(*commands.Runner, *Client)) *harness {
 	t.Helper()
 	pub := cmdKey.Public().(ed25519.PublicKey)
 	eff, err := guard.LocalPolicy{AllowedCIDRs: []string{"192.168.0.0/24"}, ActiveScanEnabled: active}.Resolve(nil)
@@ -206,12 +207,16 @@ func startClient(t *testing.T, p *pki, url string, active bool) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	runner := &commands.Runner{}
 	c := New(Options{
 		URL: url, TLS: tlsCfg, AgentID: testAgentID, AgentVersion: "test",
-		Guard: g, Buffer: buf, Exec: commands.Runner{},
+		Guard: g, Buffer: buf, Exec: runner,
 		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		BackoffMin: 20 * time.Millisecond, BackoffMax: 100 * time.Millisecond,
 	})
+	for _, o := range runnerOpts {
+		o(runner, c)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &harness{client: c, buf: buf, cancel: cancel, done: make(chan struct{})}
 	go func() { _ = c.Run(ctx); close(h.done) }()
@@ -320,6 +325,52 @@ func TestKillSwitchRejectsActiveCheckEndToEnd(t *testing.T) {
 	s.send(t, signed(t, proto.TypeExecActiveCheck, proto.ActiveCheck{Check: proto.CheckBannerGrab, Target: "192.168.0.10", Port: 22}))
 	if a := cmdAck(t, expect(t, s, proto.TypeCmdAck)); a.Code != proto.RejectKillSwitch {
 		t.Fatalf("CMD_ACK = %+v", a)
+	}
+}
+
+type stubProber struct{}
+
+func (stubProber) Probe(_ context.Context, req prober.Request) (*proto.ProbeResult, error) {
+	req.Progress(proto.ProbeProgress{ProbeID: req.ProbeID, CmdID: req.CmdID, Done: 1, Total: 2})
+	return &proto.ProbeResult{ProbeID: req.ProbeID, Catalog: "teste", TCPPorts: []int{22}, UDPPorts: []int{},
+		Targets: []proto.ProbeTarget{{IP: req.Targets[0].String(), TCPOpen: []int{22}}}}, nil
+}
+
+// PROBE_PORTS assinado: CMD_ACK, PROBE_PROGRESS efêmero (fora do buffer) e
+// PROBE_RESULT como RESULT kind=probe (no buffer até o ACK).
+func TestProbePortsEndToEnd(t *testing.T) {
+	p := newPKI(t)
+	fs := newFakeServer(t, p)
+	h := startClient(t, p, fs.wsURL(), false, func(r *commands.Runner, c *Client) {
+		r.Prober = stubProber{}
+		r.Progress = func(pp proto.ProbeProgress) { c.Notify(context.Background(), proto.TypeProbeProgress, pp) }
+	})
+	s := fs.waitSession(t)
+
+	cmd := signed(t, proto.TypeProbePorts, proto.ProbePorts{ProbeID: "p1", Targets: []string{"192.168.0.10"}})
+	s.send(t, cmd)
+	if a := cmdAck(t, expect(t, s, proto.TypeCmdAck)); a.Status != proto.CmdAccepted {
+		t.Fatalf("CMD_ACK = %+v (kill-switch desligado não pode barrar a sondagem)", a)
+	}
+	var pp proto.ProbeProgress
+	if err := expect(t, s, proto.TypeProbeProgress).DecodePayload(&pp); err != nil || pp.CmdID != cmd.ID || pp.Done != 1 {
+		t.Fatalf("PROBE_PROGRESS = %+v err=%v", pp, err)
+	}
+	var r proto.Result
+	if err := expect(t, s, proto.TypeResult).DecodePayload(&r); err != nil || r.Kind != proto.KindProbe || r.CmdID != cmd.ID {
+		t.Fatalf("RESULT = %+v err=%v", r, err)
+	}
+	if h.buf.Len() != 1 {
+		t.Fatalf("só o PROBE_RESULT vai para o buffer; len=%d", h.buf.Len())
+	}
+
+	// Alvo fora da allowlist: recusado sem executar.
+	s.send(t, signed(t, proto.TypeProbePorts, proto.ProbePorts{ProbeID: "p2", Targets: []string{"10.0.0.1"}}))
+	if a := cmdAck(t, expect(t, s, proto.TypeCmdAck)); a.Code != proto.RejectPolicyDenied {
+		t.Fatalf("CMD_ACK = %+v", a)
+	}
+	if e, err := s.next(t, 300*time.Millisecond); err == nil {
+		t.Fatalf("agente produziu %s para sondagem recusada", e.Type)
 	}
 }
 

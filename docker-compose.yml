@@ -70,7 +70,7 @@ services:
       ASM_PAIRING_TOKEN_FILE: /run/asm-bootstrap/pairing.token
       ASM_LOG_LEVEL: ${ASM_LOG_LEVEL:-info}
     volumes:
-      # Identidade mTLS do agente e buffer de resultados sem ACK.
+      # Identidade mTLS do agente, buffer de resultados sem ACK e estado UDP da sondagem.
       - asm-agent-data:/var/lib/asm-agent
       - asm-bootstrap:/run/asm-bootstrap:ro
       # Política local: edite deploy/agent/policy.yaml no host. O container só lê.

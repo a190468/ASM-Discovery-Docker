@@ -1,16 +1,20 @@
 // Package commands executa os comandos já aprovados pelo guard.
 //
 // PING responde pong. RUN_SCAN chama o Scanner (Discovery Collector) e devolve
-// um SCAN_RESULT. EXEC_ACTIVE_CHECK ainda é stub ("stub": true, sem tocar a
-// rede) até o PR de sondagem de portas.
+// um SCAN_RESULT. PROBE_PORTS chama o Prober (Controlled Port Prober), manda
+// PROBE_PROGRESS pelo caminho efêmero e devolve um PROBE_RESULT. EXEC_ACTIVE_CHECK
+// ainda é stub ("stub": true, sem tocar a rede) até o marco do Scan Ativo.
 package commands
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"time"
 
+	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
+	"github.com/a190468/asm-discovery-docker/agent/internal/prober"
 	"github.com/a190468/asm-discovery-docker/proto"
 )
 
@@ -19,15 +23,27 @@ type Scanner interface {
 	Scan(ctx context.Context, scanID string, cidrs []string) (*proto.ScanResult, error)
 }
 
+// Prober executa uma sondagem de portas (prober.Prober).
+type Prober interface {
+	Probe(ctx context.Context, req prober.Request) (*proto.ProbeResult, error)
+}
+
 // Runner implementa transport.Executor.
 type Runner struct {
 	Now func() time.Time
 	// Scanner nil = RUN_SCAN devolve um resultado stub (usado em testes de transporte).
 	Scanner Scanner
+	// Prober nil = PROBE_PORTS devolve um resultado stub.
+	Prober Prober
+	// Policy devolve a política efetiva (limites por aparelho e allowed_ports).
+	// nil = padrões do prober.
+	Policy func() guard.Effective
+	// Progress recebe o andamento de PROBE_PORTS (envio efêmero, sem buffer).
+	Progress func(proto.ProbeProgress)
 }
 
 // Execute devolve o RESULT do comando, ou nil para POLICY.
-func (s Runner) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Result, error) {
+func (s *Runner) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Result, error) {
 	now := time.Now
 	if s.Now != nil {
 		now = s.Now
@@ -54,12 +70,22 @@ func (s Runner) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Resu
 				CIDRs: c.CIDRs, Scopes: []proto.ScanScope{}, Warnings: []string{"varredura falhou: " + err.Error()}}
 		}
 		data = res
+	case *proto.ProbePorts:
+		res, err := s.probe(ctx, cmdID, c, now)
+		if err != nil {
+			return nil, err
+		}
+		kind, data = proto.KindProbe, res
 	case *proto.ActiveCheck:
 		kind, data = proto.KindActiveCheck, map[string]any{"check": c.Check, "target": c.Target, "port": c.Port,
 			"stub": true, "status": "not_implemented"}
 	default:
 		return nil, fmt.Errorf("comando sem executor: %T", cmd)
 	}
+	return s.result(cmdID, kind, data, now)
+}
+
+func (s *Runner) result(cmdID, kind string, data any, now func() time.Time) (*proto.Result, error) {
 	raw, err := json.Marshal(data)
 	if err != nil {
 		return nil, err
@@ -71,4 +97,32 @@ func (s Runner) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Resu
 		ObservedAt: now().UnixMilli(),
 		Data:       raw,
 	}, nil
+}
+
+func (s *Runner) probe(ctx context.Context, cmdID string, c *proto.ProbePorts, now func() time.Time) (*proto.ProbeResult, error) {
+	started := now().UnixMilli()
+	if s.Prober == nil {
+		return &proto.ProbeResult{ProbeID: c.ProbeID, StartedAt: started, FinishedAt: started, Catalog: "stub",
+			TCPPorts: []int{}, UDPPorts: []int{}, Targets: []proto.ProbeTarget{}, Warnings: []string{"stub"}}, nil
+	}
+	req := prober.Request{ProbeID: c.ProbeID, CmdID: cmdID, TCPPorts: c.TCPPorts, UDPPorts: c.UDPPorts, Progress: s.Progress}
+	if s.Policy != nil {
+		eff := s.Policy()
+		req.AllowedPorts, req.PerDevice = eff.AllowedPorts, eff.MaxConcurrentConns
+	}
+	for _, t := range c.Targets {
+		ip, err := netip.ParseAddr(t)
+		if err != nil { // o guard já validou; defesa em profundidade
+			return nil, fmt.Errorf("alvo inválido %q", t)
+		}
+		req.Targets = append(req.Targets, ip.Unmap())
+	}
+	res, err := s.Prober.Probe(ctx, req)
+	if err != nil {
+		// Falha total ainda gera PROBE_RESULT, com o motivo em warnings.
+		res = &proto.ProbeResult{ProbeID: c.ProbeID, StartedAt: started, FinishedAt: now().UnixMilli(),
+			TCPPorts: []int{}, UDPPorts: []int{}, Targets: []proto.ProbeTarget{},
+			Warnings: []string{"sondagem falhou: " + err.Error()}}
+	}
+	return res, nil
 }

@@ -1,9 +1,11 @@
-# Checklist manual — descoberta em LAN real (Marco 1)
+# Checklist manual — descoberta e sondagem de portas em LAN real (Marco 1)
 
 O CI cobre a descoberta com pcaps gerados pelo Scapy e fixtures de `/proc`
-(`agent/internal/discovery/testdata/`). Este checklist cobre o que só uma LAN de verdade
-prova: acesso L2 dentro do Docker, `NET_RAW` bastando, e aparelhos reais respondendo.
-Rode a cada mudança relevante em `agent/internal/discovery/` e antes de fechar o Marco 1.
+(`agent/internal/discovery/testdata/`), e a sondagem de portas com servidores TCP/UDP falsos
+(`agent/internal/prober/`). Este checklist cobre o que só uma LAN de verdade prova: acesso
+L2 dentro do Docker, `NET_RAW` bastando, aparelhos reais respondendo e IoT frágil
+aguentando a sondagem. Rode a cada mudança relevante em `agent/internal/discovery/` ou
+`agent/internal/prober/` e antes de fechar o Marco 1.
 
 ## Ambiente
 
@@ -13,6 +15,9 @@ Rode a cada mudança relevante em `agent/internal/discovery/` e antes de fechar 
   Isso também valida a premissa "`NET_RAW` basta" (ARCHITECTURE §9).
 - Na LAN, idealmente: roteador com UPnP, um celular com MAC privado ligado, um Chromecast
   ou TV, uma impressora de rede, um Mac e um PC Windows (ou Samba com `wsdd`).
+- Para a sondagem de portas, idealmente também: uma lâmpada ou tomada Wi-Fi barata (o caso
+  frágil que o rate-limit protege), uma câmera IP ou DVR, um NAS e um roteador com SNMP
+  ligado (ou `snmpd` num Linux).
 - Ferramentas de referência no host (fora do container): `nmap`, `avahi-utils`,
   `gupnp-tools` (`gssdp-discover`), `samba-common-bin` (`nmblookup`), `tcpdump`.
 
@@ -96,12 +101,56 @@ Anote o resultado de cada item (ok / falhou / n.a.) e o host usado no PR ou na i
 - [ ] PC Windows (ou Linux com `wsdd`) traz `pub:Computer` em `wsd.types`.
 - [ ] Câmera ONVIF, se houver, traz `NetworkVideoTransmitter` em `wsd.types`.
 
+### Sondagem de portas
+
+Sondagem única com as mesmas capabilities do serviço. Use os IPs vivos do `scan.json`:
+
+```bash
+docker compose run --rm --no-deps asm-agent probe 192.168.1.1 192.168.1.30 > probe.json
+docker compose run --rm --no-deps asm-agent probe -tcp 22,80 -udp 161,1900 192.168.1.1
+docker compose run --rm --no-deps asm-agent probe -list   # catálogo em uso
+```
+
+O estado UDP da regra das 2 falhas fica em `$ASM_DATA_DIR/probe_state.db` (volume do
+agente), então rodar o comando várias vezes reproduz rodadas seguidas. Fora do Docker,
+`-state /tmp/probe_state.db` faz o mesmo.
+
+- [ ] `probe.json` sai sem `warnings`, com `catalog` preenchido, 94 portas em `tcp_ports` e
+      10 em `udp_ports` (com `allowed_ports: []`).
+- [ ] Portas TCP abertas conferem com `nmap -sT -Pn -p <lista do catálogo> <ip>` para o
+      roteador, um PC e o NAS (diferença aceitável: portas que oscilam).
+- [ ] UDP abertos conferem com o esperado: roteador com UPnP traz `ssdp`; PC Windows traz
+      `netbios-ns` e `ws-discovery`; Mac/Chromecast trazem `mdns`; o host com `snmpd` e
+      community `public` traz `snmp`.
+- [ ] **Rate-limit:** com `tcpdump -ni <if> 'host <ip-da-lampada> and tcp[tcpflags] & tcp-syn != 0'`
+      durante a sondagem de um /24, nunca há mais de 6 conexões em aberto com o mesmo
+      aparelho, e as portas chegam intercaladas entre os aparelhos (não 94 SYN seguidos).
+- [ ] **IoT frágil:** a lâmpada/tomada Wi-Fi, a câmera e a TV continuam funcionando (app
+      responde, vídeo não cai) durante e depois de 3 sondagens seguidas.
+- [ ] **Regra das 2 falhas:** com o `snmpd` respondendo, rode `probe -tcp 22 -udp 161 <ip>`
+      (estado `open`, `misses: 0`); pare o `snmpd` e rode de novo (`open`, `misses: 1`); rode
+      mais uma vez (`stopped_responding`, `misses: 2`); na 4ª rodada o serviço some do
+      resultado. Reinicie o container entre a 2ª e a 3ª rodada para confirmar que o estado
+      persiste. A tcp/22 (aberta ou recusada) é o sinal de vida do aparelho.
+- [ ] **Aparelho dormindo:** com um serviço UDP já visto aberto, desligue o aparelho da rede
+      (ou bloqueie tudo com firewall) e rode 3 vezes: sai `responsive: false`, sem `udp`, e
+      ao religar o serviço volta com `misses: 0` (nenhuma falha contou enquanto ele estava fora).
+- [ ] **Política:** alvo fora de `allowed_cidrs` é recusado com "alvos recusados pela política
+      local" e nada sai (`tcpdump`). Com `allowed_ports: [22, 80]`, só essas portas são
+      sondadas e as demais aparecem em `skipped`. Com `active_scan_enabled: false`, a
+      sondagem roda normalmente (o kill-switch é só do Scan Ativo).
+- [ ] **Privilégios:** removendo `cap_add: [NET_RAW]` (teste pontual), a sondagem de portas
+      funciona igual (ela não usa raw sockets).
+- [ ] Um /24 com ~30 aparelhos vivos termina em poucos minutos (anote o tempo no registro).
+
 ### Ponta a ponta
 
 - [ ] Com o compose completo de pé (`docker compose up -d`), o log do `asm-agent` mostra
       `base OUI carregada` com mais de 40 mil prefixos e nenhuma regressão no pareamento.
-      O disparo de `RUN_SCAN` pela UI/API e a ingestão no servidor entram nos PRs seguintes;
-      até lá, o caminho `RUN_SCAN → SCAN_RESULT → buffer` é coberto pelos testes Go.
+      O disparo de `RUN_SCAN`/`PROBE_PORTS` pela UI/API e a ingestão no servidor entram nos
+      PRs seguintes; até lá, os caminhos `RUN_SCAN → SCAN_RESULT → buffer` e
+      `PROBE_PORTS → PROBE_PROGRESS + PROBE_RESULT → buffer` são cobertos pelos testes Go.
+- [ ] O log do `asm-agent` mostra `catálogo de portas carregado` com `tcp: 94` e `udp: 10`.
 
 ## Registro
 

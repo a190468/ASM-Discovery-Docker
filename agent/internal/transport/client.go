@@ -150,6 +150,26 @@ func (c *Client) Emit(ctx context.Context, r proto.Result) error {
 	return nil
 }
 
+// Notify envia uma mensagem informativa (ex.: PROBE_PROGRESS) se houver sessão.
+// Não passa pelo buffer: sem sessão, ou se o envio falhar, a mensagem se perde.
+func (c *Client) Notify(ctx context.Context, typ string, payload any) {
+	c.mu.Lock()
+	v, conn := c.proto, c.conn
+	c.mu.Unlock()
+	if conn == nil || v == 0 {
+		return
+	}
+	e, err := proto.New(typ, v, c.o.Now(), payload)
+	if err != nil {
+		return
+	}
+	// Sem sendMu: um reenvio longo do buffer não deve atrasar o andamento. A
+	// escrita no websocket já é segura entre goroutines.
+	if err := write(ctx, conn, e); err != nil {
+		c.o.Logger.Debug("aviso efêmero não enviado", "type", typ, "err", err)
+	}
+}
+
 func (c *Client) session(ctx context.Context) (established bool, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

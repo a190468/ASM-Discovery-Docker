@@ -14,13 +14,15 @@ denied_cidrs: []
 
 # Tetos por comando. O servidor não consegue ultrapassá-los.
 max_targets_per_cmd: 1024
-max_concurrent_conns: 6
+max_concurrent_conns: 6   # por aparelho, na sondagem de portas
 
-# Portas que o Scan Ativo pode tocar. Vazio = qualquer porta.
+# Portas que o agente pode tocar, na sondagem de portas (as fora daqui são puladas
+# e listadas em "skipped") e no Scan Ativo (recusado). Vazio = qualquer porta.
 allowed_ports: []
 
 # Kill-switch do Scan Ativo. Com false, o agente recusa todo EXEC_ACTIVE_CHECK,
-# mesmo assinado. O servidor só enxerga este estado.
+# mesmo assinado. O servidor só enxerga este estado. Não afeta a descoberta nem a
+# sondagem de portas, que são a coleta de base.
 active_scan_enabled: false
 
 # Auto-update remoto (ainda não implementado no protocolo v1).

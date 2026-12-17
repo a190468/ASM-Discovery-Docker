@@ -189,10 +189,12 @@ func TestContractMessageExamples(t *testing.T) {
 		TypePing:            Ping{},
 		TypeRunScan:         RunScan{ScanID: "scan_1", CIDRs: []string{"192.168.0.0/24"}},
 		TypeExecActiveCheck: ActiveCheck{Check: CheckBannerGrab, Target: "192.168.0.10", Port: 22, TimeoutMS: 3000},
+		TypeProbePorts:      ProbePorts{ProbeID: "probe_1", Targets: []string{"192.168.0.10", "192.168.0.20"}, TCPPorts: []int{22, 23}, UDPPorts: []int{161}},
+		TypeProbeProgress:   ProbeProgress{ProbeID: "probe_1", CmdID: "cmd_1", Done: 120, Total: 208, Open: 3},
 	}
 	var buf bytes.Buffer
 	for _, typ := range []string{TypeHello, TypeHelloAck, TypeUpgradeRequired, TypeHeartbeat, TypeResult, TypeAck,
-		TypeCmdAck, TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck} {
+		TypeCmdAck, TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck, TypeProbePorts, TypeProbeProgress} {
 		raw, err := json.Marshal(examples[typ])
 		if err != nil {
 			t.Fatal(err)
@@ -314,4 +316,34 @@ func TestContractScanResultExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, "scan_result.json", raw)
+}
+
+// Exemplo de PROBE_RESULT (Result.Data de kind=probe).
+func TestContractProbeResultExample(t *testing.T) {
+	ex := ProbeResult{
+		ProbeID: "probe_1", StartedAt: 1797508800000, FinishedAt: 1797508842000, Catalog: "v0.8.5-apendice-a",
+		TCPPorts: []int{22, 23, 80, 443}, UDPPorts: []int{161, 1900},
+		Targets: []ProbeTarget{
+			{IP: "192.168.1.1", Responsive: true, TCPOpen: []int{80, 443}, TCPClosed: 2, UDP: []ProbeUDP{
+				{Port: 1900, Service: "ssdp", State: UDPOpen, LastResponseAt: 1797508841000},
+				{Port: 161, Service: "snmp", State: UDPOpen, Misses: 1, LastResponseAt: 1797422400000},
+			}},
+			{IP: "192.168.1.30", Responsive: true, TCPOpen: []int{23}, TCPClosed: 3, UDP: []ProbeUDP{
+				{Port: 1900, Service: "ssdp", State: UDPStoppedResponding, Misses: 2, LastResponseAt: 1797336000000},
+			}},
+			{IP: "192.168.1.31", TCPOpen: []int{}, TCPFiltered: 4},
+		},
+		Skipped: []string{"tcp/3389: fora de allowed_ports"},
+	}
+	raw, err := json.MarshalIndent(ex, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "probe_result.json", raw)
+}
+
+func TestProbePortsIsCommand(t *testing.T) {
+	if !IsCommand(TypeProbePorts) || IsCommand(TypeProbeProgress) {
+		t.Fatal("PROBE_PORTS é comando assinado; PROBE_PROGRESS não")
+	}
 }

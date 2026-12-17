@@ -225,6 +225,40 @@ func (e Effective) CheckActive(c proto.ActiveCheck) error {
 	return nil
 }
 
+// CheckProbe valida um PROBE_PORTS: alvos IPv4 dentro de allowed_cidrs e fora
+// de denied_cidrs, no máximo max_targets_per_cmd, e portas válidas. Portas fora de
+// allowed_ports não recusam o comando: o prober as pula e lista em skipped.
+//
+// O kill-switch do Scan Ativo não se aplica: a sondagem de portas é a coleta de
+// base (roda também pelo scheduler local), não o Scan Ativo guiado pela IA.
+func (e Effective) CheckProbe(p proto.ProbePorts) error {
+	if p.ProbeID == "" {
+		return errors.New("probe_id vazio")
+	}
+	if len(p.Targets) == 0 {
+		return errors.New("nenhum alvo")
+	}
+	if len(p.Targets) > e.MaxTargetsPerCmd {
+		return fmt.Errorf("%d alvos excedem max_targets_per_cmd=%d", len(p.Targets), e.MaxTargetsPerCmd)
+	}
+	for _, t := range p.Targets {
+		ip, err := netip.ParseAddr(t)
+		if err != nil || !ip.Unmap().Is4() {
+			return fmt.Errorf("alvo inválido %q (só IPv4)", t)
+		}
+		ip = ip.Unmap()
+		if err := e.checkPrefix(netip.PrefixFrom(ip, 32)); err != nil {
+			return err
+		}
+	}
+	for _, port := range slices.Concat(p.TCPPorts, p.UDPPorts) {
+		if port < 1 || port > 65535 {
+			return fmt.Errorf("porta inválida %d", port)
+		}
+	}
+	return nil
+}
+
 func (e Effective) checkPrefix(p netip.Prefix) error {
 	inside := false
 	for _, a := range e.Allowed {

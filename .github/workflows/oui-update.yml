@@ -1,0 +1,135 @@
+# Atualização semanal da base OUI embutida no agente
+# (agent/internal/discovery/oui/data/oui.tsv.gz).
+#
+# Baixa a lista pública da IEEE (MA-L, MA-M e MA-S). Se a IEEE falhar, usa o pacote
+# npm oui-data (BSD-2-Clause), que espelha os mesmos CSVs. O gerador valida a base
+# nova (mínimo de prefixos, três faixas presentes, queda máxima de 2% em relação à
+# atual) e roda os testes do pacote oui. Se a base mudou, abre ou atualiza um PR na
+# branch automation/oui-update. O merge é sempre humano.
+#
+# Requisitos no repositório (Settings → Actions → General → Workflow permissions):
+# "Allow GitHub Actions to create and approve pull requests" ligado.
+#
+# PRs abertos com o GITHUB_TOKEN não disparam o workflow CI por pull_request; por
+# isso este job dispara o CI na branch com workflow_dispatch, que é permitido, e os
+# checks (incluindo o DoD) aparecem no commit do PR.
+name: Atualizar base OUI
+
+on:
+  schedule:
+    - cron: "17 9 * * 1" # segunda-feira, 09:17 UTC (06:17 em Brasília)
+  workflow_dispatch:
+
+concurrency:
+  group: oui-update
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  BRANCH: automation/oui-update
+  DATA_DIR: agent/internal/discovery/oui/data
+
+jobs:
+  update:
+    name: Baixar, validar e propor a base OUI
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+
+      - name: Baixar CSVs da IEEE
+        id: ieee
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/oui"
+          for f in oui mam oui36; do
+            curl --fail --silent --show-error --location --retry 3 --retry-delay 10 --max-time 120 \
+              --user-agent "asm-discovery-oui-update (+https://github.com/${{ github.repository }})" \
+              --output "$RUNNER_TEMP/oui/$f.csv" "https://standards-oui.ieee.org/$f/$f.csv"
+          done
+          ls -l "$RUNNER_TEMP/oui"
+
+      - name: Gerar a partir da IEEE
+        id: gen_ieee
+        if: steps.ieee.outcome == 'success'
+        continue-on-error: true
+        working-directory: agent
+        run: |
+          go run ./internal/discovery/oui/gen/main.go \
+            -csv "$RUNNER_TEMP/oui/oui.csv,$RUNNER_TEMP/oui/mam.csv,$RUNNER_TEMP/oui/oui36.csv" \
+            -source "IEEE Registration Authority (standards-oui.ieee.org: oui.csv, mam.csv, oui36.csv)"
+          echo "source=IEEE" >> "$GITHUB_OUTPUT"
+
+      - name: Alternativa - gerar a partir do oui-data (npm)
+        id: gen_npm
+        if: steps.gen_ieee.outcome != 'success'
+        working-directory: agent
+        run: |
+          set -euo pipefail
+          git checkout -- "../$DATA_DIR"
+          cd "$RUNNER_TEMP"
+          npm pack oui-data --silent
+          version=$(npm view oui-data version)
+          tar xzf oui-data-*.tgz
+          cd "$GITHUB_WORKSPACE/agent"
+          go run ./internal/discovery/oui/gen/main.go -in "$RUNNER_TEMP/package/index.json" \
+            -source "oui-data $version (npm, espelho da IEEE; a IEEE falhou nesta execução)"
+          cp "$RUNNER_TEMP/package/LICENSE" "../$DATA_DIR/LICENSE.oui-data"
+          echo "source=oui-data $version" >> "$GITHUB_OUTPUT"
+
+      - name: Testar o pacote oui com a base nova
+        working-directory: agent
+        run: go test -count=1 ./internal/discovery/oui/
+
+      - name: Verificar mudança
+        id: diff
+        run: |
+          if git diff --quiet -- "$DATA_DIR/oui.tsv.gz"; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Base OUI sem mudanças."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            {
+              echo 'summary<<EOF'
+              cat "$DATA_DIR/SOURCE"
+              echo EOF
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Abrir ou atualizar o PR
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_NAME: ${{ steps.gen_ieee.outputs.source || steps.gen_npm.outputs.source }}
+          SUMMARY: ${{ steps.diff.outputs.summary }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add "$DATA_DIR"
+          git commit -m "chore: atualiza base OUI ($SOURCE_NAME)"
+          git push --force origin "$BRANCH"
+
+          body=$(printf 'Atualização automática da base OUI embutida no agente (workflow `oui-update`).\n\n```\n%s\n```\n\nValidações que já passaram: cabeçalho dos CSVs, mínimo de 40 mil prefixos, faixas MA-L/MA-M/MA-S presentes, queda máxima de 2%% e `go test ./internal/discovery/oui/`. O CI completo foi disparado nesta branch.\n\nRevise o diff de `SOURCE` e faça o merge se estiver ok.' "$SUMMARY")
+          existing=$(gh api "repos/${{ github.repository }}/pulls?head=${{ github.repository_owner }}:$BRANCH&state=open" --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/pulls/$existing" -f body="$body" > /dev/null
+            echo "PR #$existing atualizado."
+          else
+            gh api -X POST "repos/${{ github.repository }}/pulls" -f title="Atualiza base OUI ($SOURCE_NAME)" \
+              -f head="$BRANCH" -f base="${{ github.event.repository.default_branch }}" -f body="$body" --jq '.html_url'
+          fi
+          # PRs criados pelo GITHUB_TOKEN não disparam pull_request; workflow_dispatch é permitido.
+          gh workflow run ci.yml --ref "$BRANCH"

@@ -2,37 +2,53 @@
 
 | Item | Valor |
 | :--- | :--- |
-| Arquivo | `oui.tsv.gz` — `PREFIXO<TAB>Organização`, ordenado, gzip |
+| Arquivo | `oui.tsv.gz`: `PREFIXO<TAB>Organização`, ordenado, gzip determinístico |
 | Conteúdo | Registros MA-L (24 bits), MA-M (28 bits) e MA-S (36 bits) da IEEE Registration Authority |
-| Fonte | pacote npm [`oui-data`](https://github.com/silverwind/oui-data) **2.1.81** (publicado em 2026-12-17), que espelha os CSVs públicos da IEEE |
-| Licença da fonte | BSD-2-Clause (cópia em [`LICENSE.oui-data`](LICENSE.oui-data)), compatível com a Apache-2.0 do projeto |
+| Fonte e data da versão atual | [`SOURCE`](SOURCE), gravado pelo gerador |
 | Gerador | [`../gen/main.go`](../gen/main.go) |
+| Atualização | Automática e semanal, pelo workflow [`oui-update`](../../../../../.github/workflows/oui-update.yml), que abre um PR |
 
-## Por que esta fonte
+## Fontes
 
-- **IEEE direto** (`standards-oui.ieee.org`) é a origem dos dados e continua sendo o
-  formato aceito pela atualização via UI (`oui.txt`/`oui.csv`, ver `oui.Parse`). O
-  gerador aceita os CSVs da IEEE com `-csv`. Não foi usado aqui porque o ambiente de
-  build deste PR não alcança esse host.
-- **Wireshark `manuf`** foi descartado: GPL-2.0, incompatível com distribuir embutido
-  num binário Apache-2.0.
-- **`nmap-mac-prefixes`** foi descartado: licença própria do Nmap (NPSL), com
-  restrições de redistribuição.
-- **`oui-data`** é BSD-2-Clause, atualizado automaticamente a partir da IEEE e traz as
-  três faixas (MA-L, MA-M e MA-S), que o `oui.txt` sozinho não traz.
+1. **IEEE Registration Authority** (preferida): `oui.csv`, `mam.csv` e `oui36.csv` em
+   `standards-oui.ieee.org`. É a origem dos dados e o mesmo formato que a atualização
+   via UI vai aceitar (`oui.Parse`). A IEEE publica a lista para consulta pública e não
+   traz uma licença explícita de redistribuição. O conteúdo são fatos (prefixo e nome
+   da organização), e embuti-lo é prática comum em projetos de licença permissiva,
+   como o `netaddr` (BSD) e o próprio `oui-data`.
+2. **[`oui-data`](https://github.com/silverwind/oui-data)** (alternativa): pacote npm
+   **BSD-2-Clause** que espelha os CSVs da IEEE. O workflow só usa essa fonte quando o
+   download ou a validação dos CSVs da IEEE falha. A primeira versão da base (2.1.81) veio
+   daqui porque o ambiente onde ela foi gerada não alcançava o host da IEEE. A nota de
+   copyright está em [`LICENSE.oui-data`](LICENSE.oui-data) e vai na imagem do agente em
+   `/licenses/oui-data.LICENSE`.
 
-Os nomes de fabricante são fatos do registro público da IEEE; a licença BSD cobre a
-compilação. A nota de copyright do `oui-data` acompanha o código-fonte neste diretório.
+Fontes descartadas: o `manuf` do Wireshark (GPL-2.0, incompatível com embutir num
+binário Apache-2.0) e o `nmap-mac-prefixes` (licença NPSL, com restrições de
+redistribuição).
 
-## Atualizar
+## Validação
+
+O gerador recusa a base nova, sem gravar nada, quando:
+
+- os CSVs não começam com o cabeçalho da IEEE (ex.: página de erro ou de bloqueio);
+- há menos de 40 mil prefixos;
+- falta alguma das três faixas (MA-L, MA-M ou MA-S);
+- a contagem cai mais de 2% em relação à base atual.
+
+Blocos MA-L que a IEEE subdividiu (organização "IEEE Registration Authority") são
+omitidos: sem um prefixo mais longo, esse nome só confundiria.
+
+## Atualizar à mão
 
 A partir de `agent/`:
 
 ```bash
-npm pack oui-data && tar xzf oui-data-*.tgz
-go run ./internal/discovery/oui/gen/main.go -in package/index.json -version <versão>
-```
+# IEEE
+for f in oui mam oui36; do curl -fsSL -o /tmp/$f.csv https://standards-oui.ieee.org/$f/$f.csv; done
+go run ./internal/discovery/oui/gen/main.go -csv /tmp/oui.csv,/tmp/mam.csv,/tmp/oui36.csv -source "IEEE Registration Authority"
 
-Atualize a versão na tabela acima. Blocos MA-L que a IEEE subdividiu (organização
-"IEEE Registration Authority") são omitidos: sem um prefixo mais longo, o nome só
-confundiria.
+# ou oui-data
+npm pack oui-data && tar xzf oui-data-*.tgz
+go run ./internal/discovery/oui/gen/main.go -in package/index.json -source "oui-data <versão>"
+```

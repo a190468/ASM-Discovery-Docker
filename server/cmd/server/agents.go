@@ -32,6 +32,10 @@ type agentConfig struct {
 	BootstrapDir string
 	// SANs extras do certificado do servidor (DNS ou IP), além de loopback.
 	SANs []string
+	// CookieSecure: auto | true | false (ASM_COOKIE_SECURE).
+	CookieSecure string
+	// TrustProxy: IP de origem pelo X-Forwarded-For (ASM_TRUST_PROXY=1).
+	TrustProxy bool
 }
 
 func agentConfigFromEnv(getenv func(string) string) agentConfig {
@@ -40,6 +44,8 @@ func agentConfigFromEnv(getenv func(string) string) agentConfig {
 		DataDir:        getenv("ASM_DATA_DIR"),
 		CommandKeyFile: getenv("ASM_COMMAND_KEY_FILE"),
 		BootstrapDir:   getenv("ASM_BOOTSTRAP_DIR"),
+		CookieSecure:   getenv("ASM_COOKIE_SECURE"),
+		TrustProxy:     getenv("ASM_TRUST_PROXY") == "1" || getenv("ASM_TRUST_PROXY") == "true",
 	}
 	if c.Addr == "" {
 		c.Addr = defaultAgentAddr

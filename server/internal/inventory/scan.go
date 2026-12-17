@@ -105,19 +105,38 @@ func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID st
 			FROM devices WHERE router_id = ? AND merged_into IS NULL`, routerID).Scan(&online, &total); err != nil {
 			return err
 		}
+		types, ports, err := routerSummary(ctx, tx, routerID)
+		if err != nil {
+			return err
+		}
 		var avg any
 		if r.rttCount > 0 {
 			avg = r.rttSum / float64(r.rttCount)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO scans (router_id, agent_id, result_id, scan_id, interface, started_at, finished_at,
-			observed_at, swept, applied, device_count, new_count, online_count, total_count, avg_rtt_ms, rtt_count)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			observed_at, swept, applied, device_count, new_count, online_count, total_count, avg_rtt_ms, rtt_count, type_count, open_ports)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			routerID, agentID, resultID, nullStr(sr.ScanID), sc.Interface, msTime(sr.StartedAt), msTime(sr.FinishedAt),
-			observed, b2i(sc.Swept), b2i(!late), len(sc.Devices), r.newCount, online, total, avg, r.rttCount); err != nil {
+			observed, b2i(sc.Swept), b2i(!late), len(sc.Devices), r.newCount, online, total, avg, r.rttCount, types, ports); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// routerSummary conta, no roteador, os tipos distintos entre os aparelhos
+// online (tipo do usuário antes do detectado, sem "Desconhecido") e as portas
+// abertas desses aparelhos (scans v2 do original, usados nos cartões de
+// resumo). UDP em miss1 ainda conta como aberta.
+func routerSummary(ctx context.Context, tx *sql.Tx, routerID string) (types, ports int, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT
+		(SELECT COUNT(DISTINCT t) FROM (SELECT COALESCE(NULLIF(custom_type,''), NULLIF(detected_type,'')) AS t FROM devices
+		  WHERE router_id = ? AND merged_into IS NULL AND presence_state IN ('new','online')) WHERE t IS NOT NULL AND t <> 'Desconhecido'),
+		(SELECT COUNT(*) FROM port_states p JOIN devices d ON d.id = p.device_id
+		  WHERE d.router_id = ? AND d.merged_into IS NULL AND d.presence_state IN ('new','online') AND d.missed_scans = 0
+		    AND p.state IN ('open','miss1'))`,
+		routerID, routerID).Scan(&types, &ports)
+	return types, ports, err
 }
 
 func msTime(ms int64) any {

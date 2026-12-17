@@ -1,8 +1,9 @@
 // Package api monta as rotas HTTP do asm-server.
 //
-// Rotas: /healthz, GET /api/agents, o prefixo reservado /api/ e a SPA. O
-// WebSocket de agentes fica num listener TLS separado (pacote agents). Auth,
-// RBAC e WebSocket de UI entram nos PRs seguintes do Marco 1.
+// Rotas públicas: /healthz, POST /api/auth/login, GET /api/auth/setup e a SPA.
+// Todo o resto de /api/ exige sessão (cookie HttpOnly) e confere o papel do
+// usuário na rede pedida (RBAC por rede, ARCHITECTURE.md §6.3). O WebSocket de
+// agentes fica num listener TLS separado (pacote agents); o de UI é /api/ws.
 package api
 
 import (
@@ -16,6 +17,9 @@ import (
 	"time"
 
 	"github.com/a190468/asm-discovery-docker/server/internal/agents"
+	"github.com/a190468/asm-discovery-docker/server/internal/authz"
+	"github.com/a190468/asm-discovery-docker/server/internal/control"
+	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
 )
 
 // Options configura o roteador.
@@ -27,8 +31,23 @@ type Options struct {
 	Logger *slog.Logger
 	// Now permite fixar o relógio em testes. Padrão: time.Now.
 	Now func() time.Time
-	// Agents lista os agentes (hub WSS). nil = nenhum agente configurado.
+	// Agents lista os agentes conectados (hub WSS). nil = nenhum agente.
 	Agents AgentLister
+	// Auth é o login, as sessões e a auditoria. nil = rotas protegidas
+	// respondem 503 (só /healthz e a SPA funcionam).
+	Auth *authz.Service
+	// Inventory responde as consultas de rede, aparelhos e histórico.
+	Inventory *inventory.Engine
+	// Control executa o "Varrer agora". nil = 503 nessa rota.
+	Control *control.Control
+	// Broker distribui os avisos da UI (/api/ws). nil = sem WebSocket de UI.
+	Broker *control.Broker
+	// CookieSecure: "auto" (padrão: Secure quando a requisição chega por TLS
+	// ou com X-Forwarded-Proto: https), "true" ou "false".
+	CookieSecure string
+	// TrustProxy: usar X-Forwarded-For como IP de origem (só atrás de um
+	// proxy reverso que reescreve o cabeçalho).
+	TrustProxy bool
 }
 
 // AgentLister é a parte do hub de agentes que a API consulta.
@@ -52,6 +71,7 @@ func NewRouter(o Options) http.Handler {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	a := &app{o: o}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -62,22 +82,41 @@ func NewRouter(o Options) http.Handler {
 			Time:    o.Now().UTC().Format(time.RFC3339),
 		})
 	})
-	// Estado dos agentes. TEMPORÁRIO sem autenticação: o login e o RBAC por rede
-	// chegam no PR de interface do Marco 1, que passa a proteger esta rota. Só
-	// expõe metadados (id, versão, horários), nunca dados de rede.
-	mux.HandleFunc("GET /api/agents", func(w http.ResponseWriter, _ *http.Request) {
-		list := []agents.AgentInfo{}
-		if o.Agents != nil {
-			list = o.Agents.List()
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"agents": list})
-	})
+
+	mux.HandleFunc("GET /api/auth/setup", a.setupStatus)
+	mux.HandleFunc("POST /api/auth/login", a.sameOrigin(a.login))
+	mux.HandleFunc("POST /api/auth/logout", a.sameOrigin(a.authed(a.logout)))
+	mux.HandleFunc("GET /api/me", a.authed(a.me))
+	mux.HandleFunc("GET /api/agents", a.authed(a.listAgents))
+	mux.HandleFunc("GET /api/networks/{id}/devices", a.authed(a.onNetwork(authz.ActionViewNetwork, a.devices)))
+	mux.HandleFunc("GET /api/networks/{id}/summary", a.authed(a.onNetwork(authz.ActionViewNetwork, a.summary)))
+	mux.HandleFunc("GET /api/networks/{id}/agents", a.authed(a.onNetwork(authz.ActionViewNetwork, a.networkAgents)))
+	mux.HandleFunc("POST /api/networks/{id}/scan", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.runScan))))
+	mux.HandleFunc("GET /api/devices/{id}/history", a.authed(a.history))
+	mux.HandleFunc("GET /api/ws", a.authed(a.uiWebSocket))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "not_found"})
+		writeError(w, http.StatusNotFound, "not_found")
 	})
-	mux.Handle("/", spaHandler(o.UI))
+	mux.Handle("/", securityHeaders(spaHandler(o.UI)))
 
 	return mux
+}
+
+// app guarda as dependências dos handlers.
+type app struct{ o Options }
+
+// securityHeaders aplica a política de conteúdo da SPA: só recursos do
+// próprio servidor, sem iframe de terceiros.
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "+
+			"connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
 }
 
 // spaHandler serve arquivos estáticos da SPA e devolve index.html para qualquer
@@ -117,6 +156,12 @@ func spaHandler(ui fs.FS) http.Handler {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeError responde {"error": code}. O código é estável (a UI traduz).
+func writeError(w http.ResponseWriter, status int, code string) {
+	writeJSON(w, status, map[string]string{"error": code})
 }

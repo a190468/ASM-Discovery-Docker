@@ -333,3 +333,44 @@ func TestServerPolicyNarrows(t *testing.T) {
 		}
 	}
 }
+
+// RUN_SCAN sem CIDRs ("Varrer agora" antes de o servidor conhecer as
+// sub-redes): o agente escolhe as sub-redes das interfaces que a política
+// permite inteiras, com /16 cortada na /24 do host.
+func TestRunScanWithoutTargetsUsesHostSubnets(t *testing.T) {
+	c := &clock{t: t0}
+	host := func() ([]netip.Prefix, error) {
+		return []netip.Prefix{
+			netip.MustParsePrefix("192.168.0.10/24"), // permitida
+			netip.MustParsePrefix("10.10.5.7/16"),    // /16 > /22: vira 10.10.5.0/24, permitida
+			netip.MustParsePrefix("172.16.0.2/24"),   // fora de allowed_cidrs
+			netip.MustParsePrefix("fd00::1/64"),      // IPv6: ignorada
+		}, nil
+	}
+	g, err := New(Options{Keys: trusted(), AgentID: agentID, Local: localPolicy(t, false), Now: c.now, HostAddrs: host})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.SetProto(1)
+	got, err := g.Check(command(t, proto.TypeRunScan, proto.RunScan{ScanID: "s1"}, cmdKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"192.168.0.0/24", "10.10.5.0/24"}
+	if r := got.(*proto.RunScan); !slices.Equal(r.CIDRs, want) {
+		t.Fatalf("CIDRs = %v, quer %v", r.CIDRs, want)
+	}
+
+	// Nenhuma interface permitida: recusa por política.
+	g2, _ := New(Options{Keys: trusted(), AgentID: agentID, Local: localPolicy(t, false), Now: c.now,
+		HostAddrs: func() ([]netip.Prefix, error) { return []netip.Prefix{netip.MustParsePrefix("172.16.0.2/24")}, nil }})
+	g2.SetProto(1)
+	_, err = g2.Check(command(t, proto.TypeRunScan, proto.RunScan{ScanID: "s2"}, cmdKey))
+	wantCode(t, err, proto.RejectPolicyDenied)
+
+	// A sub-rede negada (10.10.99.0/24) não entra.
+	eff := localPolicy(t, false)
+	if got := eff.DefaultTargets([]netip.Prefix{netip.MustParsePrefix("10.10.99.5/24")}); len(got) != 0 {
+		t.Fatalf("DefaultTargets incluiu sub-rede negada: %v", got)
+	}
+}

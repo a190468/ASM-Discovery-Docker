@@ -10,6 +10,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"fmt"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -48,6 +49,9 @@ type Options struct {
 	ClockSkew time.Duration
 	// Now padrão: time.Now.
 	Now func() time.Time
+	// HostAddrs lista os endereços do host para um RUN_SCAN sem alvos.
+	// Padrão: HostAddrs.
+	HostAddrs func() ([]netip.Prefix, error)
 }
 
 // Guard valida comandos. É seguro para uso concorrente.
@@ -66,6 +70,7 @@ type Guard struct {
 	nonces    map[string]int64 // nonce → exp (ms)
 	local     Effective
 	effective Effective
+	hostAddrs func() ([]netip.Prefix, error)
 }
 
 // New cria um Guard. Até SetProto ser chamado, todo comando é recusado.
@@ -82,7 +87,11 @@ func New(o Options) (*Guard, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.HostAddrs == nil {
+		o.HostAddrs = HostAddrs
+	}
 	return &Guard{
+		hostAddrs: o.HostAddrs,
 		keys:      o.Keys,
 		agentID:   o.AgentID,
 		skew:      o.ClockSkew,
@@ -180,6 +189,15 @@ func (g *Guard) authorize(e *proto.Envelope) (any, error) {
 		var r proto.RunScan
 		if err := e.DecodePayload(&r); err != nil {
 			return nil, reject(proto.RejectBadPayload, "%v", err)
+		}
+		// Sem alvos ("Varrer agora" na primeira vez): o agente escolhe as
+		// sub-redes das próprias interfaces que a política permite.
+		if len(r.CIDRs) == 0 {
+			addrs, err := g.hostAddrs()
+			if err != nil {
+				return nil, reject(proto.RejectPolicyDenied, "listar interfaces: %v", err)
+			}
+			r.CIDRs = g.effective.DefaultTargets(addrs)
 		}
 		if err := g.effective.CheckTargets(r.CIDRs); err != nil {
 			return nil, reject(proto.RejectPolicyDenied, "%v", err)

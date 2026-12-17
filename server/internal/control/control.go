@@ -1,0 +1,218 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/a190468/asm-discovery-docker/proto"
+	"github.com/a190468/asm-discovery-docker/server/internal/agents"
+	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
+)
+
+// ProbeMaxAge: aparelho online sem sondagem de portas há mais que isto entra
+// na sondagem que segue o "Varrer agora" (a sondagem diária do original).
+const ProbeMaxAge = 24 * time.Hour
+
+// pendingTTL é por quanto tempo uma varredura pedida pela UI espera o resultado.
+const pendingTTL = 30 * time.Minute
+
+// Sender é a parte do hub de agentes usada aqui.
+type Sender interface {
+	Send(ctx context.Context, agentID, typ string, payload any) (string, error)
+	List() []agents.AgentInfo
+}
+
+// Control implementa agents.Sink (repassando ao inventory.Engine e avisando a
+// UI depois do commit) e o "Varrer agora".
+type Control struct {
+	engine *inventory.Engine
+	broker *Broker
+	log    *slog.Logger
+	now    func() time.Time
+
+	mu      sync.Mutex
+	hub     Sender
+	pending map[string]time.Time // scan_id pedido pela UI → quando
+}
+
+// New cria o Control. O hub entra depois com SetHub (o hub precisa do Sink
+// para ser criado).
+func New(engine *inventory.Engine, broker *Broker, log *slog.Logger) *Control {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Control{engine: engine, broker: broker, log: log, now: time.Now, pending: map[string]time.Time{}}
+}
+
+// SetHub liga o hub de agentes.
+func (c *Control) SetHub(h Sender) {
+	c.mu.Lock()
+	c.hub = h
+	c.mu.Unlock()
+}
+
+func (c *Control) sender() Sender {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.hub
+}
+
+// ErrNoAgent indica que nenhum agente da rede está conectado.
+var ErrNoAgent = errors.New("nenhum agente conectado nesta rede")
+
+// ScanRequest é uma varredura enviada a um agente.
+type ScanRequest struct {
+	AgentID string   `json:"agent_id"`
+	ScanID  string   `json:"scan_id"`
+	CIDRs   []string `json:"cidrs"`
+}
+
+// RunScan manda RUN_SCAN aos agentes conectados da rede ("Varrer agora"). As
+// sub-redes são as que o agente já varreu; sem nenhuma (primeira varredura), a
+// lista vai vazia e o agente usa as sub-redes das próprias interfaces.
+func (c *Control) RunScan(ctx context.Context, networkID string) ([]ScanRequest, error) {
+	h := c.sender()
+	if h == nil {
+		return nil, ErrNoAgent
+	}
+	connected := map[string]bool{}
+	for _, a := range h.List() {
+		if a.Connected {
+			connected[a.ID] = true
+		}
+	}
+	list, err := c.engine.NetworkAgents(ctx, networkID)
+	if err != nil {
+		return nil, err
+	}
+	var out []ScanRequest
+	for _, a := range list {
+		if !connected[a.ID] {
+			continue
+		}
+		cidrs, err := c.engine.AgentScanCIDRs(ctx, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		req := ScanRequest{AgentID: a.ID, ScanID: proto.NewID("scan"), CIDRs: cidrs}
+		if _, err := h.Send(ctx, a.ID, proto.TypeRunScan, proto.RunScan{ScanID: req.ScanID, CIDRs: cidrs}); err != nil {
+			c.log.Warn("RUN_SCAN não enviado", "agent_id", a.ID, "err", err)
+			continue
+		}
+		c.mu.Lock()
+		c.pending[req.ScanID] = c.now()
+		c.mu.Unlock()
+		out = append(out, req)
+		c.broker.Publish(Event{Type: EventScanStarted, NetworkID: networkID, AgentID: a.ID, ScanID: req.ScanID})
+	}
+	if len(out) == 0 {
+		return nil, ErrNoAgent
+	}
+	return out, nil
+}
+
+// takePending diz se scanID foi pedido pela UI (e esquece o pedido).
+func (c *Control) takePending(scanID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := c.now()
+	for id, at := range c.pending {
+		if now.Sub(at) > pendingTTL {
+			delete(c.pending, id)
+		}
+	}
+	_, ok := c.pending[scanID]
+	delete(c.pending, scanID)
+	return ok
+}
+
+// Ingest implementa agents.Sink: grava pelo Engine e, depois do commit, avisa
+// a UI. Uma varredura pedida pela UI dispara a sondagem de portas dos
+// aparelhos online sem sondagem nas últimas 24 h.
+func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (bool, error) {
+	dup, err := c.engine.Ingest(ctx, agentID, r)
+	if err != nil || dup {
+		return dup, err
+	}
+	if r.Kind != proto.KindScan && r.Kind != proto.KindProbe {
+		return false, nil
+	}
+	netID, err := c.engine.AgentNetwork(ctx, agentID)
+	if err != nil {
+		c.log.Warn("rede do agente desconhecida; UI não avisada", "agent_id", agentID, "err", err)
+		return false, nil
+	}
+	var ids struct {
+		ScanID  string `json:"scan_id"`
+		ProbeID string `json:"probe_id"`
+	}
+	_ = json.Unmarshal(r.Data, &ids)
+	if r.Kind == proto.KindProbe {
+		c.broker.Publish(Event{Type: EventProbeFinished, NetworkID: netID, AgentID: agentID, ProbeID: ids.ProbeID})
+		return false, nil
+	}
+	c.broker.Publish(Event{Type: EventScanFinished, NetworkID: netID, AgentID: agentID, ScanID: ids.ScanID})
+	if ids.ScanID != "" && c.takePending(ids.ScanID) {
+		// Fora da leitura do WebSocket do agente: o ACK deste resultado não
+		// espera a sondagem ser enviada.
+		go c.probeAfterScan(context.WithoutCancel(ctx), netID, agentID)
+	}
+	return false, nil
+}
+
+func (c *Control) probeAfterScan(ctx context.Context, netID, agentID string) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	targets, err := c.engine.ProbeTargets(ctx, agentID, ProbeMaxAge)
+	if err != nil {
+		c.log.Error("alvos da sondagem de portas", "agent_id", agentID, "err", err)
+		return
+	}
+	if len(targets) == 0 {
+		return
+	}
+	h := c.sender()
+	if h == nil {
+		return
+	}
+	probeID := proto.NewID("probe")
+	if _, err := h.Send(ctx, agentID, proto.TypeProbePorts, proto.ProbePorts{ProbeID: probeID, Targets: targets}); err != nil {
+		c.log.Warn("PROBE_PORTS não enviado", "agent_id", agentID, "err", err)
+		return
+	}
+	c.log.Info("sondagem de portas pedida após varredura", "agent_id", agentID, "probe_id", probeID, "targets", len(targets))
+	c.broker.Publish(Event{Type: EventProbeStarted, NetworkID: netID, AgentID: agentID, ProbeID: probeID})
+}
+
+// AgentEnrolled implementa agents.Sink.
+func (c *Control) AgentEnrolled(ctx context.Context, id, hostname, version, sourceIP string) error {
+	return c.engine.AgentEnrolled(ctx, id, hostname, version, sourceIP)
+}
+
+// AgentConnected implementa agents.Sink.
+func (c *Control) AgentConnected(ctx context.Context, id, version string, protoVersion int) error {
+	if err := c.engine.AgentConnected(ctx, id, version, protoVersion); err != nil {
+		return err
+	}
+	c.agentStatus(ctx, id)
+	return nil
+}
+
+// AgentOffline implementa agents.Sink.
+func (c *Control) AgentOffline(ctx context.Context, id string, lastSeen time.Time) error {
+	if err := c.engine.AgentOffline(ctx, id, lastSeen); err != nil {
+		return err
+	}
+	c.agentStatus(ctx, id)
+	return nil
+}
+
+func (c *Control) agentStatus(ctx context.Context, id string) {
+	if netID, err := c.engine.AgentNetwork(ctx, id); err == nil {
+		c.broker.Publish(Event{Type: EventAgentStatus, NetworkID: netID, AgentID: id})
+	}
+}

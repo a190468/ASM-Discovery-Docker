@@ -1,0 +1,379 @@
+package inventory
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/a190468/asm-discovery-docker/server/internal/store"
+)
+
+// Consultas de leitura para a API. Todas recebem a rede: quem chama (a API) já
+// conferiu que o usuário tem papel nela. Nenhuma consulta devolve dados de
+// outra rede (RBAC na camada de dados, ARCHITECTURE.md §3.1).
+
+// ErrNotFound indica registro inexistente (ou de outra rede).
+var ErrNotFound = errors.New("não encontrado")
+
+// Network é uma rede (cliente).
+type Network struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Networks devolve as redes não arquivadas entre ids, em ordem de nome.
+func (e *Engine) Networks(ctx context.Context, ids []string) ([]Network, error) {
+	out := []Network{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := e.db.QueryContext(ctx, `SELECT id, name FROM networks WHERE archived = 0 AND id IN (`+placeholders(len(ids))+`) ORDER BY name, id`, //nolint:gosec // G202: só marcadores "?"
+		anys(ids)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var n Network
+		if err := rows.Scan(&n.ID, &n.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+// Port é uma porta aberta de um aparelho.
+type Port struct {
+	Port  int    `json:"port"`
+	Proto string `json:"proto"` // tcp | udp
+	// Miss1: UDP sem resposta na última sondagem (ainda conta como aberta).
+	Miss1 bool `json:"miss1,omitempty"`
+}
+
+// Device é um aparelho como a lista da interface mostra.
+type Device struct {
+	ID             string   `json:"id"`
+	RouterID       string   `json:"router_id"`
+	IP             string   `json:"ip"`
+	MAC            string   `json:"mac"`
+	PrivateMAC     bool     `json:"private_mac"`
+	Name           string   `json:"name"`          // custom_name, senão detected_name
+	DetectedName   string   `json:"detected_name"` //
+	Hostname       string   `json:"hostname"`
+	Type           string   `json:"type"` // custom_type, senão detected_type
+	DetectedType   string   `json:"detected_type"`
+	Model          string   `json:"model"`
+	Vendor         string   `json:"vendor"`
+	Room           string   `json:"room"`
+	Owner          string   `json:"owner"`
+	Favorite       bool     `json:"favorite"`
+	IsGateway      bool     `json:"is_gateway"`
+	IsAgent        bool     `json:"is_agent"`
+	State          string   `json:"state"` // new | online | absent | unknown
+	RTTms          *float64 `json:"rtt_ms"`
+	FirstSeenAt    string   `json:"first_seen_at"`
+	LastSeenAt     string   `json:"last_seen_at"`
+	PortsCheckedAt string   `json:"ports_checked_at,omitempty"`
+	Ports          []Port   `json:"ports"`
+}
+
+// Devices lista os aparelhos (não mesclados) da rede, com as portas abertas.
+func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error) {
+	rows, err := e.db.QueryContext(ctx, `SELECT d.id, d.router_id, COALESCE(d.current_ip,''), COALESCE(d.current_mac,''),
+		COALESCE((SELECT m.is_private_mac FROM device_macs m WHERE m.device_id = d.id AND m.mac = d.current_mac), 0),
+		COALESCE(d.custom_name,''), COALESCE(d.detected_name,''), COALESCE(d.detected_hostname,''),
+		COALESCE(d.custom_type,''), COALESCE(d.detected_type,''), COALESCE(d.detected_model,''), COALESCE(d.vendor,''),
+		COALESCE(d.room,''), COALESCE(d.owner,''), d.is_favorite, d.is_gateway,
+		EXISTS (SELECT 1 FROM agent_scopes s WHERE s.router_id = d.router_id AND s.agent_ip = d.current_ip),
+		d.presence_state, d.last_latency_ms, d.first_seen_at, d.last_seen_at, COALESCE(d.ports_checked_at,'')
+		FROM devices d JOIN routers r ON r.id = d.router_id
+		WHERE r.network_id = ? AND d.merged_into IS NULL`, networkID)
+	if err != nil {
+		return nil, err
+	}
+	out := []Device{}
+	idx := map[string]int{}
+	for rows.Next() {
+		var d Device
+		var custName, custType string
+		var rtt sql.NullFloat64
+		if err := rows.Scan(&d.ID, &d.RouterID, &d.IP, &d.MAC, &d.PrivateMAC, &custName, &d.DetectedName, &d.Hostname,
+			&custType, &d.DetectedType, &d.Model, &d.Vendor, &d.Room, &d.Owner, &d.Favorite, &d.IsGateway, &d.IsAgent,
+			&d.State, &rtt, &d.FirstSeenAt, &d.LastSeenAt, &d.PortsCheckedAt); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		d.Name = firstNonEmpty(custName, d.DetectedName)
+		d.Type = firstNonEmpty(custType, d.DetectedType)
+		// O RTT é o da última rodada em que o aparelho respondeu: só faz
+		// sentido mostrar com ele online (no original o RTT nem é persistido).
+		if rtt.Valid && (d.State == StateOnline || d.State == StateNew) {
+			v := rtt.Float64
+			d.RTTms = &v
+		}
+		d.Ports = []Port{}
+		idx[d.ID] = len(out)
+		out = append(out, d)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	prow, err := e.db.QueryContext(ctx, `SELECT p.device_id, p.proto, p.port, p.state FROM port_states p
+		JOIN devices d ON d.id = p.device_id JOIN routers r ON r.id = d.router_id
+		WHERE r.network_id = ? AND d.merged_into IS NULL AND p.state IN ('open','miss1')
+		ORDER BY p.proto, p.port`, networkID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = prow.Close() }()
+	for prow.Next() {
+		var id, proto, state string
+		var port int
+		if err := prow.Scan(&id, &proto, &port, &state); err != nil {
+			return nil, err
+		}
+		if i, ok := idx[id]; ok {
+			out[i].Ports = append(out[i].Ports, Port{Port: port, Proto: proto, Miss1: state == PortMiss1})
+		}
+	}
+	if err := prow.Err(); err != nil {
+		return nil, err
+	}
+	sortDevices(out)
+	return out, nil
+}
+
+// sortDevices segue o RefreshList do original: online e novos primeiro, depois
+// os demais, cada faixa por IP numérico crescente (IP vazio no fim).
+func sortDevices(ds []Device) {
+	key := func(d *Device) uint64 {
+		var k uint64
+		if d.State == StateAbsent || d.State == StateUnknown {
+			k = 1 << 33
+		}
+		return k + ipKey(d.IP)
+	}
+	sort.SliceStable(ds, func(i, j int) bool { return key(&ds[i]) < key(&ds[j]) })
+}
+
+func ipKey(ip string) uint64 {
+	parts := strings.Split(ip, ".")
+	if len(parts) != 4 {
+		return 0xFFFFFFFF
+	}
+	var v uint64
+	for _, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 || n > 255 {
+			return 0xFFFFFFFF
+		}
+		v = v<<8 | uint64(n)
+	}
+	return v
+}
+
+// ScanPoint é uma rodada para os cartões de resumo (scans v2 do original).
+type ScanPoint struct {
+	ObservedAt string   `json:"observed_at"`
+	Online     int      `json:"online"`
+	Total      int      `json:"total"`
+	Types      *int     `json:"types"`
+	OpenPorts  *int     `json:"open_ports"`
+	AvgRTTms   *float64 `json:"avg_rtt_ms"`
+	RTTCount   int      `json:"rtt_count"`
+}
+
+// TypeCount é uma categoria do cartão "Tipos de aparelho".
+type TypeCount struct {
+	Type  string `json:"type"`
+	Count int    `json:"count"`
+}
+
+// Summary alimenta os 4 cartões de resumo.
+type Summary struct {
+	// Scans: últimas 12 rodadas aplicadas, da mais antiga para a mais recente.
+	Scans []ScanPoint `json:"scans"`
+	// Types: aparelhos online por tipo (tipo do usuário antes do detectado),
+	// do mais comum para o menos comum.
+	Types []TypeCount `json:"types"`
+}
+
+// SummaryScans é quantas rodadas os cartões mostram.
+const SummaryScans = 12
+
+// Summary devolve os dados dos cartões de resumo da rede.
+func (e *Engine) Summary(ctx context.Context, networkID string) (*Summary, error) {
+	rows, err := e.db.QueryContext(ctx, `SELECT observed_at, online_count, total_count, type_count, open_ports, avg_rtt_ms, rtt_count FROM (
+		SELECT s.id, s.observed_at, s.online_count, s.total_count, s.type_count, s.open_ports, s.avg_rtt_ms, s.rtt_count
+		FROM scans s JOIN routers r ON r.id = s.router_id
+		WHERE r.network_id = ? AND s.applied = 1 ORDER BY s.observed_at DESC, s.id DESC LIMIT ?) ORDER BY observed_at, id`,
+		networkID, SummaryScans)
+	if err != nil {
+		return nil, err
+	}
+	sum := &Summary{Scans: []ScanPoint{}, Types: []TypeCount{}}
+	for rows.Next() {
+		var p ScanPoint
+		var types, ports sql.NullInt64
+		var avg sql.NullFloat64
+		if err := rows.Scan(&p.ObservedAt, &p.Online, &p.Total, &types, &ports, &avg, &p.RTTCount); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		if types.Valid {
+			v := int(types.Int64)
+			p.Types = &v
+		}
+		if ports.Valid {
+			v := int(ports.Int64)
+			p.OpenPorts = &v
+		}
+		if avg.Valid {
+			v := avg.Float64
+			p.AvgRTTms = &v
+		}
+		sum.Scans = append(sum.Scans, p)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	trows, err := e.db.QueryContext(ctx, `SELECT COALESCE(NULLIF(d.custom_type,''), NULLIF(d.detected_type,''), 'Desconhecido') AS t, COUNT(*)
+		FROM devices d JOIN routers r ON r.id = d.router_id
+		WHERE r.network_id = ? AND d.merged_into IS NULL AND d.presence_state IN ('new','online')
+		GROUP BY t ORDER BY COUNT(*) DESC, t`, networkID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = trows.Close() }()
+	for trows.Next() {
+		var tc TypeCount
+		if err := trows.Scan(&tc.Type, &tc.Count); err != nil {
+			return nil, err
+		}
+		sum.Types = append(sum.Types, tc)
+	}
+	return sum, trows.Err()
+}
+
+// DeviceNetwork devolve a rede de um aparelho (para a API conferir o papel).
+func (e *Engine) DeviceNetwork(ctx context.Context, deviceID string) (string, error) {
+	var n string
+	err := e.db.QueryRowContext(ctx, `SELECT r.network_id FROM devices d JOIN routers r ON r.id = d.router_id
+		WHERE d.id = ? AND d.merged_into IS NULL`, deviceID).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return n, err
+}
+
+// AgentStatus é o estado de um agente da rede, como o banco registra.
+type AgentStatus struct {
+	ID           string `json:"id"`
+	Hostname     string `json:"hostname,omitempty"`
+	Version      string `json:"version,omitempty"`
+	Status       string `json:"status"` // online | offline
+	LastSeenAt   string `json:"last_seen_at,omitempty"`
+	OfflineSince string `json:"offline_since,omitempty"`
+}
+
+// NetworkAgents lista os agentes da rede.
+func (e *Engine) NetworkAgents(ctx context.Context, networkID string) ([]AgentStatus, error) {
+	rows, err := e.db.QueryContext(ctx, `SELECT id, COALESCE(hostname,''), COALESCE(version,''), status,
+		COALESCE(last_seen_at,''), COALESCE(offline_since,'') FROM agents WHERE network_id = ? ORDER BY id`, networkID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []AgentStatus{}
+	for rows.Next() {
+		var a AgentStatus
+		if err := rows.Scan(&a.ID, &a.Hostname, &a.Version, &a.Status, &a.LastSeenAt, &a.OfflineSince); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// AgentNetwork devolve a rede de um agente.
+func (e *Engine) AgentNetwork(ctx context.Context, agentID string) (string, error) {
+	var n string
+	err := e.db.QueryRowContext(ctx, `SELECT network_id FROM agents WHERE id = ?`, agentID).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return n, err
+}
+
+// AgentScanCIDRs devolve as sub-redes já vistas pelo agente (escopos), para o
+// "Varrer agora". Vazio = o agente ainda não varreu: ele escolhe as sub-redes
+// das próprias interfaces.
+func (e *Engine) AgentScanCIDRs(ctx context.Context, agentID string) ([]string, error) {
+	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT subnet_cidr FROM agent_scopes WHERE agent_id = ? ORDER BY subnet_cidr`, agentID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []string{}
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ProbeTargets devolve os IPs dos aparelhos online cobertos pelo agente cuja
+// última sondagem de portas é mais velha que maxAge (ou nunca aconteceu),
+// como a sondagem diária do original.
+func (e *Engine) ProbeTargets(ctx context.Context, agentID string, maxAge time.Duration) ([]string, error) {
+	cut := store.FormatTime(e.now().Add(-maxAge))
+	rows, err := e.db.QueryContext(ctx, `SELECT d.current_ip FROM devices d
+		WHERE d.merged_into IS NULL AND d.current_ip IS NOT NULL AND d.presence_state IN ('new','online')
+		  AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)
+		  AND (d.ports_checked_at IS NULL OR d.ports_checked_at < ? OR d.ports_checked_ip IS NOT d.current_ip)
+		ORDER BY d.current_ip`, agentID, cut)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []string{}
+	for rows.Next() {
+		var ip string
+		if err := rows.Scan(&ip); err != nil {
+			return nil, err
+		}
+		out = append(out, ip)
+	}
+	return out, rows.Err()
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func placeholders(n int) string {
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+func anys(ss []string) []any {
+	out := make([]any, len(ss))
+	for i, s := range ss {
+		out[i] = s
+	}
+	return out
+}

@@ -46,7 +46,7 @@ serve para essa validação. O checklist da descoberta está em
 
 ## Ambiente local
 
-Pré-requisitos: Go 1.24+ (o CI usa 1.27), Node 22+ (o CI usa 24), Docker com Buildx e
+Pré-requisitos: Go 1.26+ (o CI usa 1.27), Node 22+ (o CI usa 24), Docker com Buildx e
 Compose, e `golangci-lint` v2.
 
 ```bash

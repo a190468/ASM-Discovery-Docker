@@ -178,11 +178,11 @@ func (c *Client) session(ctx context.Context) (established bool, err error) {
 	// Reenvia o que ficou no buffer, em ordem, e só então libera os envios ao
 	// vivo. Reenvio duplicado é seguro: o servidor deduplica por result_id.
 	c.sendMu.Lock()
-	for _, e := range c.o.Buffer.Pending() {
-		if err := write(ctx, conn, e); err != nil {
-			c.sendMu.Unlock()
-			return true, fmt.Errorf("reenviar buffer: %w", err)
-		}
+	if err := c.o.Buffer.ForEachPending(ctx, func(e *proto.Envelope) error {
+		return write(ctx, conn, e)
+	}); err != nil {
+		c.sendMu.Unlock()
+		return true, fmt.Errorf("reenviar buffer: %w", err)
 	}
 	c.mu.Lock()
 	c.conn, c.proto = conn, ack.Proto
@@ -283,7 +283,9 @@ func (c *Client) readLoop(ctx context.Context, conn *websocket.Conn) error {
 		case e.Type == proto.TypeAck:
 			var a proto.Ack
 			if err := e.DecodePayload(&a); err == nil {
-				c.o.Buffer.Ack(a.ResultIDs)
+				if err := c.o.Buffer.Ack(a.ResultIDs); err != nil {
+					c.o.Logger.Error("falha ao apagar resultados confirmados do buffer", "err", err)
+				}
 			}
 		case proto.IsCommand(e.Type) || e.Sig != "":
 			c.handleCommand(ctx, conn, &e)

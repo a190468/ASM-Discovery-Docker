@@ -1,26 +1,26 @@
 // Package buffer guarda os resultados do agente até o servidor confirmar (ACK).
 //
-// Cada resultado é um arquivo JSON no volume do agente, gravado de forma atômica
-// (arquivo temporário + rename) e apagado só depois do ACK. Assim uma queda do
-// link ou um reinício do agente não perde resultados (ARCHITECTURE.md §3.2).
-// Limites: idade máxima e tamanho total; ao estourar, descarta os mais antigos e
-// conta a perda em Dropped.
+// O buffer é um banco SQLite (modernc.org/sqlite, sem CGO) no volume do agente,
+// em modo WAL com synchronous=FULL: um resultado gravado sobrevive a queda de
+// energia. Cada resultado só é apagado depois do ACK do servidor, então uma
+// queda do link ou um reinício do agente não perde nada (ARCHITECTURE.md §3.2).
 //
-// Formato do nome: <seq 20 dígitos>-<criado em ms>-<result_id>.json
+// Limites: idade máxima e tamanho total. Ao estourar, os mais antigos são
+// descartados na mesma transação da gravação, e a perda é contada em `dropped`,
+// que também fica no banco e sobrevive a reinícios.
 package buffer
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"sort"
-	"strconv"
-	"strings"
-	"sync"
 	"time"
+
+	_ "modernc.org/sqlite" // driver "sqlite", puro Go
 
 	"github.com/a190468/asm-discovery-docker/proto"
 )
@@ -29,9 +29,31 @@ import (
 const (
 	DefaultMaxAge   = 7 * 24 * time.Hour
 	DefaultMaxBytes = 200 << 20
+	// pageSize é quantos resultados ForEachPending lê por vez: o reenvio após
+	// uma queda longa não carrega o buffer inteiro na memória.
+	pageSize = 64
 )
 
-var validID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+// bg é o contexto das operações curtas do buffer (gravação local, sem rede).
+var bg = context.Background()
+
+// FileName é o nome do banco dentro do diretório de dados do agente.
+const FileName = "buffer.db"
+
+const schema = `
+CREATE TABLE IF NOT EXISTS results (
+	seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+	result_id  TEXT    NOT NULL UNIQUE,
+	created_ms INTEGER NOT NULL,
+	size       INTEGER NOT NULL,
+	envelope   BLOB    NOT NULL
+);
+CREATE TABLE IF NOT EXISTS meta (
+	key   TEXT PRIMARY KEY,
+	value INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO meta(key, value) VALUES ('dropped', 0);
+`
 
 // Options configura o Store.
 type Options struct {
@@ -40,28 +62,15 @@ type Options struct {
 	Now      func() time.Time
 }
 
-type item struct {
-	seq     uint64
-	created int64 // ms
-	id      string
-	size    int64
-	name    string
-}
-
 // Store é o buffer persistente. Seguro para uso concorrente.
 type Store struct {
-	dir  string
+	db   *sql.DB
 	opts Options
-
-	mu      sync.Mutex
-	items   []item // em ordem de seq
-	bytes   int64
-	nextSeq uint64
-	dropped int64
 }
 
-// Open abre (ou cria) o buffer em dir e carrega o que sobrou da execução anterior.
-func Open(dir string, o Options) (*Store, error) {
+// Open abre (ou cria) o banco em path e aplica os limites ao que sobrou da
+// execução anterior.
+func Open(path string, o Options) (*Store, error) {
 	if o.MaxAge <= 0 {
 		o.MaxAge = DefaultMaxAge
 	}
@@ -71,179 +80,196 @@ func Open(dir string, o Options) (*Store, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, fmt.Errorf("criar buffer em %s: %w", dir, err)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return nil, fmt.Errorf("criar diretório do buffer: %w", err)
 	}
-	s := &Store{dir: dir, opts: o, nextSeq: 1}
-	entries, err := os.ReadDir(dir)
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)" +
+		"&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
-	for _, de := range entries {
-		name := de.Name()
-		if strings.HasPrefix(name, ".tmp-") {
-			_ = os.Remove(filepath.Join(dir, name)) // gravação interrompida
-			continue
-		}
-		it, ok := parseName(name)
-		if !ok {
-			continue
-		}
-		info, err := de.Info()
-		if err != nil {
-			continue
-		}
-		it.size = info.Size()
-		s.items = append(s.items, it)
-		s.bytes += it.size
-		s.nextSeq = max(s.nextSeq, it.seq+1)
+	// Uma conexão só: o SQLite serializa escritas de qualquer forma, e assim
+	// as transações de Put/Ack nunca disputam lock entre si.
+	db.SetMaxOpenConns(1)
+	if _, err := db.ExecContext(bg, schema); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("abrir buffer %s: %w", path, err)
 	}
-	sort.Slice(s.items, func(i, j int) bool { return s.items[i].seq < s.items[j].seq })
-	s.mu.Lock()
-	s.enforceLimitsLocked()
-	s.mu.Unlock()
+	if err := os.Chmod(path, 0o600); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	s := &Store{db: db, opts: o}
+	if err := s.tx(func(tx *sql.Tx) error { return s.enforceLimits(tx) }); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 	return s, nil
 }
 
-func parseName(name string) (item, bool) {
-	base, ok := strings.CutSuffix(name, ".json")
-	if !ok {
-		return item{}, false
-	}
-	parts := strings.SplitN(base, "-", 3)
-	if len(parts) != 3 || !validID.MatchString(parts[2]) {
-		return item{}, false
-	}
-	seq, err1 := strconv.ParseUint(parts[0], 10, 64)
-	created, err2 := strconv.ParseInt(parts[1], 10, 64)
-	if err1 != nil || err2 != nil {
-		return item{}, false
-	}
-	return item{seq: seq, created: created, id: parts[2], name: name}, true
-}
+// Close fecha o banco.
+func (s *Store) Close() error { return s.db.Close() }
 
-// Put grava um envelope RESULT. O result_id do payload identifica o item no ACK.
+// Put grava um envelope RESULT. O result_id do payload identifica o item no
+// ACK; gravar de novo o mesmo result_id não duplica.
 func (s *Store) Put(e *proto.Envelope) error {
 	var r proto.Result
 	if err := e.DecodePayload(&r); err != nil {
 		return err
 	}
-	if !validID.MatchString(r.ResultID) {
+	if r.ResultID == "" || len(r.ResultID) > 128 {
 		return fmt.Errorf("result_id inválido %q", r.ResultID)
 	}
 	data, err := json.Marshal(e)
 	if err != nil {
 		return err
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	it := item{seq: s.nextSeq, created: s.opts.Now().UnixMilli(), id: r.ResultID, size: int64(len(data))}
-	it.name = fmt.Sprintf("%020d-%d-%s.json", it.seq, it.created, it.id)
-
-	tmp, err := os.CreateTemp(s.dir, ".tmp-*")
-	if err != nil {
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(s.dir, it.name)); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	s.nextSeq++
-	s.items = append(s.items, it)
-	s.bytes += it.size
-	s.enforceLimitsLocked()
-	return nil
+	return s.tx(func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(bg, `INSERT OR IGNORE INTO results(result_id, created_ms, size, envelope) VALUES (?, ?, ?, ?)`,
+			r.ResultID, s.opts.Now().UnixMilli(), len(data), data); err != nil {
+			return err
+		}
+		return s.enforceLimits(tx)
+	})
 }
 
-// Pending devolve os envelopes ainda sem ACK, na ordem em que foram gravados.
-// Arquivos ilegíveis são descartados e contados como perda.
-func (s *Store) Pending() []*proto.Envelope {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]*proto.Envelope, 0, len(s.items))
-	kept := s.items[:0]
-	for _, it := range s.items {
-		data, err := os.ReadFile(filepath.Join(s.dir, it.name))
-		var e proto.Envelope
-		if err == nil {
-			err = json.Unmarshal(data, &e)
+// ForEachPending chama fn para cada resultado sem ACK, na ordem de gravação,
+// lendo em páginas. Se fn devolver erro, a iteração para com esse erro.
+// Registros ilegíveis são apagados e contados como perda.
+func (s *Store) ForEachPending(ctx context.Context, fn func(*proto.Envelope) error) error {
+	var last int64
+	for {
+		type row struct {
+			seq  int64
+			data []byte
 		}
+		var page []row
+		rows, err := s.db.QueryContext(ctx, `SELECT seq, envelope FROM results WHERE seq > ? ORDER BY seq LIMIT ?`, last, pageSize)
 		if err != nil {
-			s.bytes -= it.size
-			s.dropped++
-			_ = os.Remove(filepath.Join(s.dir, it.name))
-			continue
+			return err
 		}
-		kept = append(kept, it)
-		out = append(out, &e)
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.seq, &r.data); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			page = append(page, r)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		if len(page) == 0 {
+			return nil
+		}
+		for _, r := range page {
+			last = r.seq
+			var e proto.Envelope
+			if err := json.Unmarshal(r.data, &e); err != nil {
+				if err := s.dropSeq(r.seq); err != nil {
+					return err
+				}
+				continue
+			}
+			if err := fn(&e); err != nil {
+				return err
+			}
+		}
 	}
-	s.items = kept
-	return out
 }
 
 // Ack remove do buffer os resultados confirmados pelo servidor.
-func (s *Store) Ack(resultIDs []string) {
+func (s *Store) Ack(resultIDs []string) error {
 	if len(resultIDs) == 0 {
-		return
+		return nil
 	}
-	ids := make(map[string]bool, len(resultIDs))
-	for _, id := range resultIDs {
-		ids[id] = true
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	kept := s.items[:0]
-	for _, it := range s.items {
-		if ids[it.id] {
-			if err := os.Remove(filepath.Join(s.dir, it.name)); err == nil || errors.Is(err, os.ErrNotExist) {
-				s.bytes -= it.size
-				continue
+	return s.tx(func(tx *sql.Tx) error {
+		for _, id := range resultIDs {
+			if _, err := tx.ExecContext(bg, `DELETE FROM results WHERE result_id = ?`, id); err != nil {
+				return err
 			}
 		}
-		kept = append(kept, it)
-	}
-	s.items = kept
+		return nil
+	})
 }
 
-// Len é o número de resultados aguardando ACK.
+// Len é o número de resultados aguardando ACK (-1 se o banco falhar).
 func (s *Store) Len() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.items)
-}
-
-// Dropped conta resultados descartados pelos limites desde a abertura.
-func (s *Store) Dropped() int64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.dropped
-}
-
-func (s *Store) enforceLimitsLocked() {
-	cut := s.opts.Now().Add(-s.opts.MaxAge).UnixMilli()
-	for len(s.items) > 0 {
-		oldest := s.items[0]
-		if oldest.created >= cut && s.bytes <= s.opts.MaxBytes {
-			return
-		}
-		_ = os.Remove(filepath.Join(s.dir, oldest.name))
-		s.items = s.items[1:]
-		s.bytes -= oldest.size
-		s.dropped++
+	var n int
+	if err := s.db.QueryRowContext(bg, `SELECT COUNT(*) FROM results`).Scan(&n); err != nil {
+		return -1
 	}
+	return n
+}
+
+// Dropped conta resultados descartados pelos limites ou ilegíveis, desde a
+// criação do buffer (persistido).
+func (s *Store) Dropped() int64 {
+	var n int64
+	if err := s.db.QueryRowContext(bg, `SELECT value FROM meta WHERE key = 'dropped'`).Scan(&n); err != nil {
+		return -1
+	}
+	return n
+}
+
+func (s *Store) dropSeq(seq int64) error {
+	return s.tx(func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(bg, `DELETE FROM results WHERE seq = ?`, seq)
+		if err != nil {
+			return err
+		}
+		n, _ := res.RowsAffected()
+		return addDropped(tx, n)
+	})
+}
+
+// enforceLimits descarta os mais antigos até respeitar idade e tamanho.
+func (s *Store) enforceLimits(tx *sql.Tx) error {
+	cut := s.opts.Now().Add(-s.opts.MaxAge).UnixMilli()
+	res, err := tx.ExecContext(bg, `DELETE FROM results WHERE created_ms < ?`, cut)
+	if err != nil {
+		return err
+	}
+	dropped, _ := res.RowsAffected()
+
+	var total int64
+	if err := tx.QueryRowContext(bg, `SELECT COALESCE(SUM(size), 0) FROM results`).Scan(&total); err != nil {
+		return err
+	}
+	if total > s.opts.MaxBytes {
+		// Apaga do mais antigo para o mais novo até caber: o seq de corte é o
+		// menor seq cujo total acumulado a partir do fim ainda cabe no limite.
+		res, err := tx.ExecContext(bg, `
+			DELETE FROM results WHERE seq IN (
+				SELECT seq FROM (
+					SELECT seq, SUM(size) OVER (ORDER BY seq DESC) AS tail FROM results
+				) WHERE tail > ?
+			)`, s.opts.MaxBytes)
+		if err != nil {
+			return err
+		}
+		n, _ := res.RowsAffected()
+		dropped += n
+	}
+	return addDropped(tx, dropped)
+}
+
+func addDropped(tx *sql.Tx, n int64) error {
+	if n == 0 {
+		return nil
+	}
+	_, err := tx.ExecContext(bg, `UPDATE meta SET value = value + ? WHERE key = 'dropped'`, n)
+	return err
+}
+
+func (s *Store) tx(fn func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(bg, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+	return tx.Commit()
 }

@@ -141,8 +141,9 @@ servidor só restringe sub-redes, limites e portas, e não consegue ligar o kill
 
 ## Buffer e idempotência
 
-Todo `RESULT` é gravado no buffer local (`$ASM_DATA_DIR/buffer`, um arquivo por
-resultado, gravação atômica) antes de sair, e só é apagado depois do `ACK`. Ao reconectar,
-o agente reenvia o buffer em ordem antes de liberar os envios ao vivo. O servidor
-deduplica por `result_id` e confirma inclusive os duplicados. Limites: 7 dias ou 200 MB,
-descartando os mais antigos e contando a perda em `HEARTBEAT.dropped`.
+Todo `RESULT` é gravado no buffer local (`$ASM_DATA_DIR/buffer.db`, SQLite em WAL com
+`synchronous=FULL`) antes de sair, e só é apagado depois do `ACK`. Ao reconectar, o agente
+reenvia o buffer em ordem, em páginas de 64, antes de liberar os envios ao vivo. A entrega
+é *at-least-once*: o servidor deduplica por `result_id` e confirma inclusive os
+duplicados. Limites: 7 dias ou 200 MB, descartando os mais antigos na mesma transação da
+gravação e contando a perda em `HEARTBEAT.dropped` (persistido no banco).

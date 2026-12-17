@@ -89,8 +89,8 @@ Contém a API REST, o servidor da SPA estática (`embed.FS`), o hub WebSocket de
 Container leve (`scratch`/`distroless`, multi-arch `linux/amd64` e `linux/arm64`) com **apenas `CAP_NET_RAW`**:
 - **Local Scheduler & Buffer:**
   - Executa varreduras e sondagens conforme a última política válida recebida, **mesmo sem conexão** com o servidor.
-  - Grava cada resultado num buffer local em volume dedicado (um arquivo JSON por resultado, gravação atômica), com `result_id` único e `observed_at`. Limite configurável (padrão: 7 dias ou 200 MB, descartando os mais antigos primeiro e registrando a perda).
-  - Ao reconectar, envia o buffer em ordem e só apaga após ACK do servidor.
+  - Grava cada resultado num buffer local SQLite em volume dedicado (`modernc.org/sqlite`, WAL com `synchronous=FULL`), com `result_id` único e `observed_at`. Limite configurável (padrão: 7 dias ou 200 MB, descartando os mais antigos primeiro e registrando a perda).
+  - Ao reconectar, envia o buffer em ordem, lendo em páginas (sem carregar tudo na memória), e só apaga após ACK do servidor. O contador de descartes fica no próprio banco e sobrevive a reinícios.
   - Envia heartbeat a cada 30 s quando conectado.
 - **Local Policy Guard (fronteira de confiança):** Ver [§6.2](#62-defesa-do-agente-contra-servidor-comprometido). Toda ordem do servidor passa por aqui antes de executar.
 - **Discovery Collector:**
@@ -542,7 +542,7 @@ ASM-Discovery-Docker/
 │   ├── cmd/agent/main.go
 │   ├── internal/
 │   │   ├── scheduler/              # Agendador local (10m / 24h) a partir da política
-│   │   ├── buffer/                 # Buffer local (arquivo por resultado) com reenvio após ACK
+│   │   ├── buffer/                 # Buffer local SQLite com reenvio após ACK
 │   │   ├── identity/               # Chave e certificado mTLS do agente, pareamento
 │   │   ├── guard/                  # Política local, allowlist, kill-switch, verificação de assinatura
 │   │   ├── discovery/              # ARP, mDNS, SSDP, NetBIOS, OUI, Gateway MAC
@@ -672,4 +672,4 @@ flowchart LR
 | 1 | — | Documento inicial (paridade completa v0.8.5 no primeiro marco). |
 | 2 | 2026-12-17 | **Segurança:** mTLS/pinning, comandos assinados Ed25519 com nonce/exp, política local no agente (allowlist, limites, kill-switch do Scan Ativo), novo diagrama de fronteira de confiança. **Agente autônomo:** scheduler local, buffer offline com reenvio idempotente, heartbeat, estado *Desconhecido* separado de *Ausente* (novo diagrama de estados). **RBAC:** papéis por rede (`ROLE_BINDINGS`), papel global `owner`, `AUDIT_LOG`. **Modelo de dados:** agente N:N roteador (`AGENT_SCOPES`), aparelho lógico + `DEVICE_MACS`, `PORT_STATES` no ER, `GUEST_TOKENS`, `presence_state`, `observed_at`, `retention_days`. **Containers:** removido `NET_ADMIN`; só `NET_RAW` + `no-new-privileges`. **Operação:** token de visitante de uso único com TTL de 15 min, limitação do `ASM_MASTER_KEY` documentada, versionamento do protocolo WSS (N-1), estratégia de atualização do agente, política de retenção e purga. **Escopo:** paridade substituída por 5 marcos, Marco 1 como fatia vertical standalone. **Novas seções:** Premissas a validar (§9) e ADRs (§10), incluindo Go vs Rust. |
 | 2.1 | 2026-12-17 | Esqueleto do repositório (Marco 1, PR 1): §6.1 explica por que o agente roda como UID 0 só com `NET_RAW`; §7 inclui CI, `scripts/`, `CONTRIBUTING.md` e `server/internal/webui/`. |
-| 2.2 | 2026-12-17 | Protocolo WSS v1 (Marco 1, PR 2): §6.2 detalha pareamento (CSR + token de uso único), campos `to`/`kid` assinados e recusa de comandos anteriores ao início do agente; §6.5 lista o envelope completo e aponta para `proto/README.md`; §6.7 descreve o bootstrap do modo standalone (volumes e porta 8443 em loopback); §3.2 troca o buffer SQLite por um arquivo por resultado (sem dependência nova; reavaliar se o volume crescer); §7 inclui `proto/` como módulo Go, `deploy/agent/policy.yaml`, `server/internal/agents/` e `agent/internal/{identity,commands}/`. |
+| 2.2 | 2026-12-17 | Protocolo WSS v1 (Marco 1, PR 2): §6.2 detalha pareamento (CSR + token de uso único), campos `to`/`kid` assinados e recusa de comandos anteriores ao início do agente; §6.5 lista o envelope completo e aponta para `proto/README.md`; §6.7 descreve o bootstrap do modo standalone (volumes e porta 8443 em loopback); §3.2 detalha o buffer SQLite do agente (WAL, reenvio paginado, descartes persistidos); §7 inclui `proto/` como módulo Go, `deploy/agent/policy.yaml`, `server/internal/agents/` e `agent/internal/{identity,commands}/`. |

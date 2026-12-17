@@ -106,10 +106,11 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	if err != nil {
 		return err
 	}
-	buf, err := buffer.Open(filepath.Join(cfg.DataDir, "buffer"), buffer.Options{})
+	buf, err := buffer.Open(filepath.Join(cfg.DataDir, buffer.FileName), buffer.Options{})
 	if err != nil {
 		return err
 	}
+	defer func() { _ = buf.Close() }()
 	tlsCfg, err := transport.TLSConfig(cfg.ServerCAFile, cfg.ServerPin, &id.Cert)
 	if err != nil {
 		return err

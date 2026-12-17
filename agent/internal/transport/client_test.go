@@ -197,10 +197,11 @@ func startClient(t *testing.T, p *pki, url string, active bool) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	buf, err := buffer.Open(t.TempDir(), buffer.Options{})
+	buf, err := buffer.Open(filepath.Join(t.TempDir(), buffer.FileName), buffer.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = buf.Close() })
 	tlsCfg, err := TLSConfig(p.caPath, "", &p.agentCert)
 	if err != nil {
 		t.Fatal(err)

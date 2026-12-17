@@ -13,7 +13,9 @@
 // TCP é connect() simples: aberta (handshake completo, fechada na hora),
 // fechada (RST) ou filtrada (sem resposta no prazo). Nada é enviado.
 //
-// UDP manda o payload específico do serviço a partir de uma porta efêmera
+// UDP manda o(s) pedido(s) específico(s) do serviço, montados na hora (IDs
+// sorteados, IP do aparelho e IP/porta locais quando o protocolo pede; ver
+// payload.go), a partir de uma porta efêmera
 // (reenviando uma vez se não houver resposta) e espera uma resposta do IP do
 // aparelho. Silêncio em UDP é ambíguo (perda de pacote, aparelho dormindo), então
 // vale a regra das 2 falhas do original: um serviço que já respondeu só passa a
@@ -31,6 +33,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/netip"
@@ -75,16 +78,22 @@ type Options struct {
 	ARPTable func() (map[netip.Addr]string, error)
 	// MaxProbe limita a duração total de um PROBE_PORTS.
 	MaxProbe time.Duration
-	Now      func() time.Time
-	Logger   *slog.Logger
+	// Rand alimenta os valores sorteados dos payloads UDP. nil = crypto/rand.
+	Rand   io.Reader
+	Now    func() time.Time
+	Logger *slog.Logger
 
 	// Ganchos de teste. nil = rede de verdade.
 	dialTCP     func(ctx context.Context, addr netip.AddrPort) (net.Conn, error)
-	exchangeUDP func(ctx context.Context, addr netip.AddrPort, payload []byte) (bool, error)
+	exchangeUDP func(ctx context.Context, addr netip.AddrPort, build buildFunc) (bool, error)
 	// resolve troca o endereço de destino (testes apontam IPs fictícios para
 	// servidores falsos em 127.0.0.1).
 	resolve func(ip netip.Addr, port int, udp bool) netip.AddrPort
 }
+
+// buildFunc monta os datagramas de uma sondagem UDP depois que a porta local
+// existe (o SIP leva o IP e a porta locais no pedido).
+type buildFunc func(local netip.AddrPort) ([][]byte, error)
 
 // Request é um PROBE_PORTS já aprovado pelo guard.
 type Request struct {
@@ -276,7 +285,10 @@ dispatch:
 				send()
 				return
 			}
-			replied, err := p.o.exchangeUDP(ctx, p.o.resolve(ip, j.port, true), j.udp.Payload)
+			build := func(local netip.AddrPort) ([][]byte, error) {
+				return j.udp.Render(PayloadVars{Target: ip, Local: local, Rand: p.o.Rand})
+			}
+			replied, err := p.o.exchangeUDP(ctx, p.o.resolve(ip, j.port, true), build)
 			if err != nil && ctx.Err() != nil {
 				return // interrompida: sem resposta não conta como falha
 			}
@@ -454,10 +466,11 @@ func (p *Prober) realDialTCP(ctx context.Context, addr netip.AddrPort) (net.Conn
 	return d.DialContext(ctx, "tcp4", addr.String())
 }
 
-// realExchangeUDP manda o payload de uma porta efêmera e espera qualquer
+// realExchangeUDP manda os payloads de uma porta efêmera e espera qualquer
 // datagrama vindo do IP do aparelho (alguns respondem de outra porta, como
 // SSDP e WS-Discovery). O socket não é "connected" justamente por isso.
-func (p *Prober) realExchangeUDP(ctx context.Context, addr netip.AddrPort, payload []byte) (bool, error) {
+// Os payloads são montados uma vez e repetidos iguais no reenvio.
+func (p *Prober) realExchangeUDP(ctx context.Context, addr netip.AddrPort, build buildFunc) (bool, error) {
 	var lc net.ListenConfig
 	pc, err := lc.ListenPacket(ctx, "udp4", ":0")
 	if err != nil {
@@ -465,6 +478,18 @@ func (p *Prober) realExchangeUDP(ctx context.Context, addr netip.AddrPort, paylo
 	}
 	conn := pc.(*net.UDPConn)
 	defer func() { _ = conn.Close() }()
+	payloads, err := build(localAddrFor(conn, addr))
+	if err != nil {
+		return false, err
+	}
+	send := func() error {
+		for _, b := range payloads {
+			if _, err := conn.WriteToUDPAddrPort(b, addr); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	start := time.Now()
 	deadline := start.Add(p.o.UDPTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
@@ -482,7 +507,7 @@ func (p *Prober) realExchangeUDP(ctx context.Context, addr netip.AddrPort, paylo
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
 	defer stop()
-	if _, err := conn.WriteToUDPAddrPort(payload, addr); err != nil {
+	if err := send(); err != nil {
 		return false, err
 	}
 	buf := make([]byte, 2048)
@@ -501,7 +526,7 @@ func (p *Prober) realExchangeUDP(ctx context.Context, addr netip.AddrPort, paylo
 			if err := conn.SetReadDeadline(deadline); err != nil {
 				return false, err
 			}
-			if _, err := conn.WriteToUDPAddrPort(payload, addr); err != nil {
+			if err := send(); err != nil {
 				return false, err
 			}
 			continue
@@ -510,4 +535,24 @@ func (p *Prober) realExchangeUDP(ctx context.Context, addr netip.AddrPort, paylo
 			return true, nil
 		}
 	}
+}
+
+// localAddrFor devolve o IP local na rota até o aparelho e a porta do socket.
+// O IP vem de um socket UDP "connected" descartável: connect() em UDP só
+// consulta a rota, não manda nada pela rede.
+func localAddrFor(conn *net.UDPConn, to netip.AddrPort) netip.AddrPort {
+	port := uint16(0)
+	if la, ok := conn.LocalAddr().(*net.UDPAddr); ok {
+		port = uint16(la.Port) //nolint:gosec // porta de socket
+	}
+	ip := netip.IPv4Unspecified()
+	if rc, err := net.DialUDP("udp4", nil, net.UDPAddrFromAddrPort(to)); err == nil {
+		if la, ok := rc.LocalAddr().(*net.UDPAddr); ok {
+			if a, ok := netip.AddrFromSlice(la.IP); ok {
+				ip = a.Unmap()
+			}
+		}
+		_ = rc.Close()
+	}
+	return netip.AddrPortFrom(ip, port)
 }

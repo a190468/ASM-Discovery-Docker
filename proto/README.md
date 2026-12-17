@@ -108,7 +108,7 @@ completo em [`testdata/v1/scan_result.json`](testdata/v1/scan_result.json).
 | `scan_id`, `cidrs` | Os do `RUN_SCAN` |
 | `started_at`, `finished_at` | ms Unix, relógio do agente |
 | `scopes[]` | Um por interface do host que cruza os alvos: `interface`, `subnet`, `agent_ip`, `agent_mac`, `gateway_ip`, `gateway_mac`, `swept` (o ARP ativo rodou) e `devices[]` |
-| `devices[]` | `ip`, `mac`, `vendor` (OUI), `private_mac` (bit LAA), `is_gateway`, `sources` (`self`, `arp_table`, `arp_sweep`, `mdns`, `ssdp`, `netbios`, `wsd`) e, quando houver, `mdns`, `ssdp`, `netbios`, `wsd` com os sinais de identidade |
+| `devices[]` | `ip`, `mac`, `vendor` (OUI), `private_mac` (bit LAA), `is_gateway`, `sources` (`self`, `arp_table`, `arp_sweep`, `mdns`, `ssdp`, `netbios`, `wsd`) e, quando houver, `mdns`, `ssdp`, `netbios`, `wsd` com os sinais de identidade. Em `ssdp`, `friendly_name`, `manufacturer`, `model_name`, `model_number` e `device_type` vêm do XML de descrição UPnP (só buscado no próprio IP que respondeu). `rtt_ms` é o tempo de resposta medido na descoberta (primeira resposta a NBSTAT ou mDNS direto, em ms com 1 casa); ausente se o aparelho não respondeu a nenhuma das duas |
 | `warnings[]` | Falhas parciais. Uma varredura com avisos vale para o que foi coletado; se falhou inteira, `scopes` vem vazio e o motivo fica aqui |
 
 Só aparecem aparelhos dentro dos `cidrs` pedidos. O servidor não deve tratar como

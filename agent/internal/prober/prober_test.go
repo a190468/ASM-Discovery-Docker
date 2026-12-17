@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -55,7 +56,7 @@ func closedTCP(t *testing.T) netip.AddrPort {
 	return a
 }
 
-// fakeUDP responde a um datagrama igual a want enquanto on estiver ligado. Com
+// fakeUDP responde a um datagrama aceito por want enquanto on estiver ligado. Com
 // otherPort, responde de outro socket (como alguns aparelhos SSDP/WS-Discovery).
 type fakeUDP struct {
 	addr      netip.AddrPort
@@ -64,7 +65,7 @@ type fakeUDP struct {
 	wrongData atomic.Int32
 }
 
-func newFakeUDP(t *testing.T, want []byte, otherPort bool) *fakeUDP {
+func newFakeUDP(t *testing.T, want func([]byte) bool, otherPort bool) *fakeUDP {
 	t.Helper()
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
@@ -87,7 +88,7 @@ func newFakeUDP(t *testing.T, want []byte, otherPort bool) *fakeUDP {
 				return
 			}
 			f.got.Add(1)
-			if !bytes.Equal(buf[:n], want) {
+			if !want(buf[:n]) {
 				f.wrongData.Add(1)
 				continue
 			}
@@ -97,6 +98,29 @@ func newFakeUDP(t *testing.T, want []byte, otherPort bool) *fakeUDP {
 		}
 	}()
 	return f
+}
+
+// payloadsOf aceita qualquer datagrama que o serviço monta para o aparelho
+// (compara o pedido montado com os bytes sorteados zerados).
+func payloadsOf(t *testing.T, u UDPService) func([]byte) bool {
+	t.Helper()
+	want, err := u.Render(PayloadVars{Rand: zeroReader{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(b []byte) bool {
+		return slices.ContainsFunc(want, func(w []byte) bool { return bytes.Equal(w, b) })
+	}
+}
+
+// zeroReader é a "aleatoriedade" dos testes: só zeros.
+type zeroReader struct{}
+
+func (zeroReader) Read(b []byte) (int, error) { clear(b); return len(b), nil }
+
+// fixedPayload monta sempre o mesmo datagrama (testes de reenvio).
+func fixedPayload(b []byte) buildFunc {
+	return func(netip.AddrPort) ([][]byte, error) { return [][]byte{b}, nil }
 }
 
 // testCatalog: 3 portas TCP e 2 serviços UDP com payloads do catálogo real.
@@ -195,8 +219,18 @@ func TestCatalogShape(t *testing.T) {
 			t.Errorf("udp/%d (regra de risco do §3.2) fora do catálogo", p)
 		}
 	}
+	render := func(port int) [][]byte {
+		t.Helper()
+		u, _ := c.udp(port)
+		out, err := u.Render(PayloadVars{Target: netip.MustParseAddr("192.168.1.20"),
+			Local: netip.MustParseAddrPort("192.168.1.5:50123")})
+		if err != nil {
+			t.Fatalf("udp/%d: %v", port, err)
+		}
+		return out
+	}
 	for _, u := range c.UDP {
-		if len(u.Payload) == 0 || u.Why == "" {
+		if len(render(u.Port)) == 0 || len(render(u.Port)[0]) == 0 || u.Why == "" {
 			t.Errorf("udp/%d sem payload ou justificativa", u.Port)
 		}
 	}
@@ -207,13 +241,33 @@ func TestCatalogShape(t *testing.T) {
 	}
 	// Tamanhos fixos dos protocolos binários, contra erro de digitação no hex.
 	for port, size := range map[int]int{53: 17, 123: 48, 137: 50, 5351: 2, 5353: 46, 5683: 21} {
-		if u, _ := c.udp(port); len(u.Payload) != size {
-			t.Errorf("udp/%d: payload com %d bytes, esperava %d", port, len(u.Payload), size)
+		if b := render(port)[0]; len(b) != size {
+			t.Errorf("udp/%d: payload com %d bytes, esperava %d", port, len(b), size)
 		}
 	}
-	snmp, _ := c.udp(161)
-	if int(snmp.Payload[1]) != len(snmp.Payload)-2 {
-		t.Errorf("snmp: comprimento BER %d não confere com %d bytes", snmp.Payload[1], len(snmp.Payload)-2)
+	// SNMP: descoberta v3 e v2c public, cada um com o comprimento BER certo.
+	snmp := render(161)
+	if len(snmp) != 2 {
+		t.Fatalf("snmp: %d pedidos, esperava 2 (v3 e v2c)", len(snmp))
+	}
+	for i, b := range snmp {
+		if int(b[1]) != len(b)-2 {
+			t.Errorf("snmp %d: comprimento BER %d não confere com %d bytes", i+1, b[1], len(b)-2)
+		}
+	}
+	if snmp[0][4] != 3 || snmp[1][4] != 1 {
+		t.Errorf("snmp: versões %d e %d, esperava 3 (v3) e 1 (v2c)", snmp[0][4], snmp[1][4])
+	}
+	// IP do aparelho e IP/porta locais dentro do pedido, como o original.
+	if ssdp := string(render(1900)[0]); !strings.Contains(ssdp, "HOST: 192.168.1.20:1900\r\n") {
+		t.Errorf("ssdp sem o IP do aparelho no HOST: %q", ssdp)
+	}
+	sip := string(render(5060)[0])
+	for _, want := range []string{"OPTIONS sip:asm@192.168.1.20 SIP/2.0", "Via: SIP/2.0/UDP 192.168.1.5:50123;branch=z9hG4bK",
+		"Contact: <sip:asm@192.168.1.5:50123>"} {
+		if !strings.Contains(sip, want) {
+			t.Errorf("sip sem %q: %q", want, sip)
+		}
 	}
 }
 
@@ -288,7 +342,7 @@ func TestProbeRateLimit(t *testing.T) {
 		for _, p := range c.TCP {
 			r.set(a, p.Port, false, srv)
 		}
-		r.set(a, 161, true, newFakeUDP(t, snmp.Payload, false).addr)
+		r.set(a, 161, true, newFakeUDP(t, payloadsOf(t, snmp), false).addr)
 	}
 
 	var (
@@ -319,11 +373,11 @@ func TestProbeRateLimit(t *testing.T) {
 		}
 	})
 	realUDP := p.o.exchangeUDP
-	p.o.exchangeUDP = func(ctx context.Context, addr netip.AddrPort, payload []byte) (bool, error) {
+	p.o.exchangeUDP = func(ctx context.Context, addr netip.AddrPort, build buildFunc) (bool, error) {
 		dev := r.byTarget[addr]
 		enter(dev)
 		defer leave(dev)
-		return realUDP(ctx, addr, payload)
+		return realUDP(ctx, addr, build)
 	}
 
 	res, err := p.Probe(context.Background(), Request{ProbeID: "rl", Targets: ips, PerDevice: perDevice})
@@ -421,7 +475,7 @@ func TestUDPTwoMissRule(t *testing.T) {
 	snmp, _ := c.udp(161)
 	r := newRoutes(t)
 	a := ip("10.0.0.5")
-	srv := newFakeUDP(t, snmp.Payload, false)
+	srv := newFakeUDP(t, payloadsOf(t, snmp), false)
 	r.set(a, 161, true, srv.addr)
 	state := NewMemoryState()
 	p := newTestProber(t, c, r, func(o *Options) { o.State = state })
@@ -480,10 +534,11 @@ func TestUDPTwoMissRule(t *testing.T) {
 // do mesmo IP conta (SSDP e WS-Discovery fazem isso).
 func TestUDPSilentAndOtherSourcePort(t *testing.T) {
 	c := testCatalog(t)
-	ssdp, _ := c.udp(1900)
 	r := newRoutes(t)
 	a := ip("10.0.0.6")
-	srv := newFakeUDP(t, ssdp.Payload, true)
+	srv := newFakeUDP(t, func(b []byte) bool {
+		return bytes.HasPrefix(b, []byte("M-SEARCH * HTTP/1.1\r\nHOST: 10.0.0.6:1900\r\n"))
+	}, true)
 	r.set(a, 1900, true, srv.addr)
 	p := newTestProber(t, c, r)
 	res, err := p.Probe(context.Background(), Request{ProbeID: "u", Targets: []netip.Addr{a}, UDPPorts: []int{161, 1900}})
@@ -503,7 +558,7 @@ func TestUDPMuteDeviceDoesNotCountMiss(t *testing.T) {
 	snmp, _ := c.udp(161)
 	r := newRoutes(t)
 	a := ip("10.0.0.11")
-	srv := newFakeUDP(t, snmp.Payload, false)
+	srv := newFakeUDP(t, payloadsOf(t, snmp), false)
 	r.set(a, 161, true, srv.addr)
 	var asleep atomic.Bool
 	state := NewMemoryState()
@@ -559,7 +614,7 @@ func TestUDPStateFollowsMAC(t *testing.T) {
 	snmp, _ := c.udp(161)
 	r := newRoutes(t)
 	a, b := ip("10.0.0.12"), ip("10.0.0.13")
-	srvA := newFakeUDP(t, snmp.Payload, false)
+	srvA := newFakeUDP(t, payloadsOf(t, snmp), false)
 	r.set(a, 161, true, srvA.addr)
 	arp := map[netip.Addr]string{a: "AA:BB:CC:00:00:01"}
 	var mu sync.Mutex
@@ -605,7 +660,6 @@ func TestUDPStateFollowsMAC(t *testing.T) {
 // Sem resposta até UDPResend, o payload é reenviado uma vez (como o original).
 func TestUDPResend(t *testing.T) {
 	c := testCatalog(t)
-	snmp, _ := c.udp(161)
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -627,14 +681,14 @@ func TestUDPResend(t *testing.T) {
 	addr := netip.MustParseAddrPort(pc.LocalAddr().String())
 
 	p := newTestProber(t, c, newRoutes(t), func(o *Options) { o.UDPTimeout, o.UDPResend = 400*time.Millisecond, 100*time.Millisecond })
-	replied, err := p.o.exchangeUDP(context.Background(), addr, snmp.Payload)
+	replied, err := p.o.exchangeUDP(context.Background(), addr, fixedPayload([]byte("x")))
 	if err != nil || !replied || got.Load() != 2 {
 		t.Fatalf("com reenvio: replied=%v err=%v datagramas=%d", replied, err, got.Load())
 	}
 
 	got.Store(-10) // não responde mais nesta parte
 	noResend := newTestProber(t, c, newRoutes(t), func(o *Options) { o.UDPTimeout, o.UDPResend = 150*time.Millisecond, time.Second })
-	if replied, err := noResend.o.exchangeUDP(context.Background(), addr, snmp.Payload); err != nil || replied || got.Load() != -9 {
+	if replied, err := noResend.o.exchangeUDP(context.Background(), addr, fixedPayload([]byte("x"))); err != nil || replied || got.Load() != -9 {
 		t.Fatalf("sem reenvio: replied=%v err=%v contador=%d", replied, err, got.Load())
 	}
 }
@@ -645,7 +699,7 @@ func TestUDPStatePersists(t *testing.T) {
 	snmp, _ := c.udp(161)
 	r := newRoutes(t)
 	a := ip("10.0.0.7")
-	srv := newFakeUDP(t, snmp.Payload, false)
+	srv := newFakeUDP(t, payloadsOf(t, snmp), false)
 	r.set(a, 161, true, srv.addr)
 	path := filepath.Join(t.TempDir(), StateFileName)
 
@@ -743,7 +797,7 @@ func TestProbeProgressAndCancel(t *testing.T) {
 	_ = state.SaveUDP(DeviceKey(a, ""), 161, UDPMemo{LastResponseMS: 1})
 	p2 := newTestProber(t, testCatalog(t), r, func(o *Options) {
 		o.State = state
-		o.exchangeUDP = func(ctx context.Context, _ netip.AddrPort, _ []byte) (bool, error) {
+		o.exchangeUDP = func(ctx context.Context, _ netip.AddrPort, _ buildFunc) (bool, error) {
 			cancel()
 			<-ctx.Done()
 			return false, ctx.Err()

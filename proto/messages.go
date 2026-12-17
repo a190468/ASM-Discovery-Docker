@@ -204,6 +204,9 @@ type ScanDevice struct {
 	PrivateMAC bool     `json:"private_mac,omitempty"`
 	IsGateway  bool     `json:"is_gateway,omitempty"`
 	Sources    []string `json:"sources"`
+	// RTTMs é o tempo de resposta em ms (0,1 ms de resolução): a primeira resposta
+	// às consultas unicast (NBSTAT e mDNS direto), como no original. 0 = sem medida.
+	RTTMs float64 `json:"rtt_ms,omitempty"`
 
 	MDNS    *MDNSInfo    `json:"mdns,omitempty"`
 	SSDP    *SSDPInfo    `json:"ssdp,omitempty"`
@@ -226,6 +229,13 @@ type SSDPInfo struct {
 	Server   string   `json:"server,omitempty"`
 	Location string   `json:"location,omitempty"`
 	Types    []string `json:"types,omitempty"` // valores de ST
+	// Campos do XML de descrição (LOCATION), buscado só no próprio aparelho.
+	// Vazios se o XML não foi lido.
+	FriendlyName string `json:"friendly_name,omitempty"`
+	Manufacturer string `json:"manufacturer,omitempty"`
+	ModelName    string `json:"model_name,omitempty"`
+	ModelNumber  string `json:"model_number,omitempty"`
+	DeviceType   string `json:"device_type,omitempty"` // ex. "urn:schemas-upnp-org:device:InternetGatewayDevice:1"
 }
 
 // NetBIOSInfo vem da resposta NBSTAT (node status).

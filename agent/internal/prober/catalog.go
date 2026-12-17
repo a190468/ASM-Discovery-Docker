@@ -3,10 +3,8 @@ package prober
 import (
 	"bytes"
 	_ "embed"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -27,15 +25,18 @@ type TCPPort struct {
 	Why     string `yaml:"why" json:"why"`
 }
 
-// UDPService é um serviço UDP do catálogo, com o payload que provoca resposta.
+// UDPService é um serviço UDP do catálogo, com o(s) payload(s) que provocam resposta.
+// Use payload_hex, payload_text ou payloads (lista, quando o original manda mais
+// de um pedido). Marcadores como {rand:2} e {target_ip} estão em payload.go.
 type UDPService struct {
-	Port        int    `yaml:"port" json:"port"`
-	Service     string `yaml:"service" json:"service"`
-	Why         string `yaml:"why" json:"why"`
-	PayloadHex  string `yaml:"payload_hex" json:"payload_hex,omitempty"`
-	PayloadText string `yaml:"payload_text" json:"payload_text,omitempty"`
-	// Payload é o datagrama já decodificado.
-	Payload []byte `yaml:"-" json:"-"`
+	Port        int           `yaml:"port" json:"port"`
+	Service     string        `yaml:"service" json:"service"`
+	Why         string        `yaml:"why" json:"why"`
+	PayloadHex  string        `yaml:"payload_hex" json:"payload_hex,omitempty"`
+	PayloadText string        `yaml:"payload_text" json:"payload_text,omitempty"`
+	Payloads    []PayloadSpec `yaml:"payloads" json:"payloads,omitempty"`
+
+	tmpls []payloadTmpl
 }
 
 // Catalog é a lista de portas que o agente sabe sondar. O servidor só consegue
@@ -75,19 +76,24 @@ func ParseCatalog(data []byte) (*Catalog, error) {
 		if err := checkEntry("udp", u.Port, u.Service, seen); err != nil {
 			return nil, err
 		}
+		specs := u.Payloads
+		single := u.PayloadHex != "" || u.PayloadText != ""
 		switch {
+		case single && len(specs) > 0:
+			return nil, fmt.Errorf("udp/%d: use payload_hex, payload_text ou payloads, não mais de um", u.Port)
 		case u.PayloadHex != "" && u.PayloadText != "":
 			return nil, fmt.Errorf("udp/%d: use payload_hex ou payload_text, não os dois", u.Port)
-		case u.PayloadHex != "":
-			b, err := hex.DecodeString(strings.Join(strings.Fields(u.PayloadHex), ""))
-			if err != nil {
-				return nil, fmt.Errorf("udp/%d: payload_hex inválido: %w", u.Port, err)
-			}
-			u.Payload = b
-		case u.PayloadText != "":
-			u.Payload = []byte(u.PayloadText)
-		default:
+		case single:
+			specs = []PayloadSpec{{Hex: u.PayloadHex, Text: u.PayloadText}}
+		case len(specs) == 0:
 			return nil, fmt.Errorf("udp/%d: sem payload (o serviço só responde a um pedido específico)", u.Port)
+		}
+		for i, sp := range specs {
+			t, err := parsePayload(sp)
+			if err != nil {
+				return nil, fmt.Errorf("udp/%d: payload %d inválido: %w", u.Port, i+1, err)
+			}
+			u.tmpls = append(u.tmpls, t)
 		}
 	}
 	return &c, nil

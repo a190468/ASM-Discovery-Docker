@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"net/netip"
 	"slices"
@@ -64,6 +65,8 @@ type Options struct {
 	Timing Timing  // zero = DefaultTiming
 	Now    func() time.Time
 	Logger *slog.Logger
+	// HTTPGet busca o XML de descrição UPnP. nil = HTTP direto ao aparelho.
+	HTTPGet HTTPGetFunc
 }
 
 // Collector executa varreduras, uma por vez.
@@ -82,6 +85,9 @@ func New(o Options) *Collector {
 	}
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
+	}
+	if o.HTTPGet == nil {
+		o.HTTPGet = defaultHTTPGet()
 	}
 	return &Collector{o: o}
 }
@@ -149,6 +155,8 @@ type devAcc struct {
 	ssdp    *proto.SSDPInfo
 	netbios *proto.NetBIOSInfo
 	wsd     *proto.WSDInfo
+	rtt     time.Duration
+	rttOK   bool
 }
 
 func (d *devAcc) addSource(s string) {
@@ -233,6 +241,8 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 
 	// Protocolos de nome/serviço em paralelo: cada um tem seu socket.
 	mdnsC, ssdpC, wsdC, nbC := newMDNSCollector(), newSSDPCollector(), newWSDCollector(), newNetBIOSCollector()
+	mdnsDirect := newMDNSCollector()
+	rtt := newRTTTracker()
 	var wg sync.WaitGroup
 	var wmu sync.Mutex
 	run := func(name string, f func() error) {
@@ -271,6 +281,11 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 		for _, p := range pkts {
 			ssdpC.Add(p.Src, p.Payload)
 		}
+		if ctx.Err() == nil {
+			fetchDescriptions(ctx, c.o.HTTPGet, ssdpC.Result(), inScope, func(msg string, args ...any) {
+				c.o.Logger.Debug(msg, args...)
+			})
+		}
 		return err
 	})
 	run("WS-Discovery", func() error {
@@ -287,20 +302,45 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 			for i, ip := range live {
 				out = append(out, Datagram{Dst: netip.AddrPortFrom(ip, nbPort), Payload: netbiosQuery(uint16(i))}) //nolint:gosec // id só varia
 			}
-			pkts, err := c.o.Net.UDPExchange(ctx, ifc, Exchange{Out: out, Gap: t.UDPGap, Wait: t.NetBIOSWait})
+			sent := rtt.exchange(out)
+			pkts, err := c.o.Net.UDPExchange(ctx, ifc, Exchange{Out: out, Gap: t.UDPGap, Wait: t.NetBIOSWait, OnSent: sent.onSent})
 			for _, p := range pkts {
 				nbC.Add(p.Src, p.Payload)
 			}
+			sent.observe(pkts)
+			return err
+		})
+		run("mDNS direto", func() error {
+			out := mdnsDirectQueries(live)
+			sent := rtt.exchange(out)
+			pkts, err := c.o.Net.UDPExchange(ctx, ifc, Exchange{Out: out, Gap: t.UDPGap, Wait: t.MDNSWait, OnSent: sent.onSent})
+			for _, p := range pkts {
+				mdnsDirect.Add(p.Src, p.Payload)
+			}
+			sent.observe(pkts)
 			return err
 		})
 	}
 	wg.Wait()
 
-	for ip, info := range mdnsC.Result() {
+	mdnsRes := mdnsC.Result()
+	for ip, info := range mdnsDirect.Result() {
+		if mdnsRes[ip] == nil {
+			mdnsRes[ip] = info
+		} else if mdnsRes[ip].Hostname == "" {
+			mdnsRes[ip].Hostname = info.Hostname
+		}
+	}
+	for ip, info := range mdnsRes {
 		if inScope(ip) {
 			d := get(ip)
 			d.mdns = info
 			d.addSource(proto.SourceMDNS)
+		}
+	}
+	for ip, d := range rtt.result() {
+		if dev := devs[ip]; dev != nil {
+			dev.rtt, dev.rttOK = d, true
 		}
 	}
 	for ip, info := range ssdpC.Result() {
@@ -361,6 +401,9 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 		sd := proto.ScanDevice{IP: d.ip.String(), MAC: FormatMAC(d.mac), Sources: d.sources,
 			MDNS: d.mdns, SSDP: d.ssdp, NetBIOS: d.netbios, WSD: d.wsd,
 			IsGateway: scope.GatewayIP == d.ip.String()}
+		if d.rttOK {
+			sd.RTTMs = rttMs(d.rtt)
+		}
 		if d.mac != nil {
 			sd.PrivateMAC = IsLocallyAdministered(d.mac)
 			sd.Vendor = c.o.OUI.Lookup(d.mac)
@@ -443,4 +486,69 @@ func lastAddr(p netip.Prefix) netip.Addr {
 	var out [4]byte
 	binary.BigEndian.PutUint32(out[:], binary.BigEndian.Uint32(a[:])|host)
 	return netip.AddrFrom4(out)
+}
+
+// rttTracker mede o tempo de resposta como o original (DeviceScanner): da hora
+// do envio unicast a um IP até a primeira resposta vinda dele. Com duas trocas
+// (NBSTAT e mDNS direto), fica a menor medida.
+type rttTracker struct {
+	mu   sync.Mutex
+	best map[netip.Addr]time.Duration
+}
+
+func newRTTTracker() *rttTracker { return &rttTracker{best: map[netip.Addr]time.Duration{}} }
+
+type rttExchange struct {
+	t    *rttTracker
+	out  []Datagram
+	mu   sync.Mutex
+	sent map[netip.Addr]time.Time
+}
+
+func (r *rttTracker) exchange(out []Datagram) *rttExchange {
+	return &rttExchange{t: r, out: out, sent: map[netip.Addr]time.Time{}}
+}
+
+func (e *rttExchange) onSent(i int, at time.Time) {
+	if i < 0 || i >= len(e.out) {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ip := e.out[i].Dst.Addr()
+	if _, ok := e.sent[ip]; !ok {
+		e.sent[ip] = at
+	}
+}
+
+// observe usa a primeira resposta de cada IP desta troca.
+func (e *rttExchange) observe(pkts []Packet) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	seen := map[netip.Addr]bool{}
+	for _, p := range pkts {
+		sentAt, ok := e.sent[p.Src]
+		if !ok || seen[p.Src] || p.At.IsZero() {
+			continue
+		}
+		seen[p.Src] = true
+		d := max(p.At.Sub(sentAt), 0)
+		e.t.mu.Lock()
+		if cur, ok := e.t.best[p.Src]; !ok || d < cur {
+			e.t.best[p.Src] = d
+		}
+		e.t.mu.Unlock()
+	}
+}
+
+func (r *rttTracker) result() map[netip.Addr]time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.best
+}
+
+// rttMs arredonda para 0,1 ms; medida abaixo disso vira 0,1 para não sumir do
+// JSON (0 = sem medida).
+func rttMs(d time.Duration) float64 {
+	return max(math.Round(float64(d.Microseconds())/100)/10, 0.1)
 }

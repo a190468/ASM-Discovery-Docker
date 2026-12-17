@@ -26,6 +26,8 @@ type Datagram struct {
 type Packet struct {
 	Src     netip.Addr
 	Payload []byte
+	// At é quando a resposta chegou (zero se a implementação não mede).
+	At time.Time
 }
 
 // Exchange descreve uma troca UDP: o que enviar, o espaço entre envios e quanto
@@ -36,6 +38,9 @@ type Exchange struct {
 	Wait time.Duration
 	// TTL multicast. 0 = padrão do kernel (1).
 	TTL int
+	// OnSent, se não for nil, é chamada depois de cada envio com o índice em Out
+	// e a hora do envio (para medir o tempo de resposta).
+	OnSent func(i int, at time.Time)
 }
 
 // Net isola o acesso à rede e ao kernel, para que o Collector seja testado com

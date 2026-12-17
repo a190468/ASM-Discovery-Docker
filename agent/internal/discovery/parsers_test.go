@@ -88,9 +88,16 @@ func TestMDNSDoPcap(t *testing.T) {
 	for _, p := range udpFrom(t, "mdns_responses.pcap") {
 		c.Add(p.Src, p.Payload)
 	}
-	if got := c.NewServiceTypes(); !reflect.DeepEqual(got, []string{"_adisk._tcp.local"}) {
+	// Os dois tipos enumerados no pcap (_companion-link, _adisk) já estão na lista
+	// do original: não pedem 2ª rodada. Um tipo fora dela pede.
+	if got := c.NewServiceTypes(); len(got) != 0 {
 		t.Fatalf("NewServiceTypes = %v", got)
 	}
+	c.svcTypes["_nvstream._tcp.local"] = true
+	if got := c.NewServiceTypes(); !reflect.DeepEqual(got, []string{"_nvstream._tcp.local"}) {
+		t.Fatalf("NewServiceTypes = %v", got)
+	}
+	delete(c.svcTypes, "_nvstream._tcp.local")
 	res := c.Result()
 	cc := res[ip("192.168.1.30")]
 	if cc == nil || cc.Hostname != "8a1b2c3d.local" || !reflect.DeepEqual(cc.Services, []string{"_googlecast._tcp"}) ||

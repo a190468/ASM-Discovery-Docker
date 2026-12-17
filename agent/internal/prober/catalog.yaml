@@ -5,17 +5,20 @@
 # A ordem das portas TCP é a do original e também é a ordem de despacho "porta por porta".
 # Os textos de "why" são os nomes de serviço do original (NetUtil.TCPServiceName).
 #
-# Payloads UDP: os mesmos pedidos de leitura do original (PortProber.UDPPayloads), fixados
-# em bytes porque o catálogo guarda um payload estático por serviço. Diferenças conhecidas
-# em relação ao original estão anotadas em cada serviço.
+# Payloads UDP: os mesmos pedidos de leitura do original (PortProber.UDPPayloads), montados
+# na hora a cada sondagem: IDs sorteados, IP do aparelho no SSDP e IP/porta locais no SIP
+# (marcadores em payload.go). O SNMP manda dois pedidos, como o original.
 #
 # Campos:
 #   version  muda a cada alteração da lista; vai no PROBE_RESULT (campo catalog).
 #   tcp      port, service (nome curto) e why (o que costuma ser).
-#   udp      idem, mais o payload específico do serviço: payload_hex (bytes em hex,
-#            espaços ignorados) ou payload_text (texto; use \r\n nas strings).
+#   udp      idem, mais o pedido específico do serviço: payload_hex (bytes em hex,
+#            espaços ignorados), payload_text (texto; use \r\n nas strings) ou
+#            payloads (lista de {hex} ou {text}, todos enviados a cada tentativa).
+#            Marcadores: {rand:N} no hex; {target_ip}, {local_ip}, {local_port},
+#            {uuid} e {tag} no texto.
 #            O payload nunca leva senha de escrita nem altera estado do aparelho.
-version: "v0.8.5-apendice-a"
+version: "v0.8.5-apendice-a.2"
 
 tcp:
   - {port: 21, service: ftp, why: "FTP: transferência de arquivos sem criptografia (regra de risco FTP)"}
@@ -117,31 +120,33 @@ udp:
   - port: 53
     service: dns
     why: "DNS. Pergunta pelos servidores da raiz (NS de \".\"), sem recursão; qualquer resposta, até \"recusado\", conta"
-    payload_hex: "a5 d1 0000 0001 0000 0000 0000 00 0002 0001"
+    payload_hex: "{rand:2} 0000 0001 0000 0000 0000 00 0002 0001"
   - port: 123
     service: ntp
-    why: "NTP (hora). Pedido de cliente v4 modo 3, 48 bytes. O original sorteia os 8 bytes do transmit timestamp; aqui são fixos"
-    payload_hex: "23 00 00 00 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 41534d2d70726f62"
+    why: "NTP (hora). Pedido de cliente v4 modo 3, 48 bytes, com transmit timestamp sorteado"
+    payload_hex: "23 00 00 00 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 {rand:8}"
   - port: 137
     service: netbios-ns
     why: "NetBIOS. Tabela de nomes (NBSTAT para \"*\"), o mesmo pedido da descoberta"
-    payload_hex: "a5 d2 00 00 00 01 00 00 00 00 00 00 20 43 4b 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 00 00 21 00 01"
+    payload_hex: "{rand:2} 00 00 00 01 00 00 00 00 00 00 20 43 4b 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 00 00 21 00 01"
   - port: 161
     service: snmp
-    why: "SNMP. GetRequest v2c de sysDescr com a comunidade padrão public (só leitura). O original manda também uma descoberta SNMPv3 sem usuário (RFC 3414 §4), que o catálogo de payload único ainda não comporta"
-    payload_hex: "30 29 02 01 01 04 06 70 75 62 6c 69 63 a0 1c 02 04 12 34 56 78 02 01 00 02 01 00 30 0e 30 0c 06 08 2b 06 01 02 01 01 01 00 05 00"
+    why: "SNMP. (1) Descoberta SNMPv3 sem usuário nem senha (RFC 3414 §4), que todo agente v3 responde; (2) GetRequest v2c de sysDescr com a comunidade padrão public. Só leitura"
+    payloads:
+      - hex: "30 3e 02 01 03 30 11 02 04 12 34 56 78 02 03 00 ff e3 04 01 04 02 01 03 04 10 30 0e 04 00 02 01 00 02 01 00 04 00 04 00 04 00 30 14 04 00 04 00 a0 0e 02 04 12 34 56 78 02 01 00 02 01 00 30 00"
+      - hex: "30 29 02 01 01 04 06 70 75 62 6c 69 63 a0 1c 02 04 12 34 56 78 02 01 00 02 01 00 30 0e 30 0c 06 08 2b 06 01 02 01 01 01 00 05 00"
   - port: 1900
     service: ssdp
-    why: "SSDP/UPnP. M-SEARCH direto para o aparelho. O original põe o IP do aparelho no HOST; aqui vai o endereço multicast padrão"
-    payload_text: "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n"
+    why: "SSDP/UPnP. M-SEARCH direto para o aparelho, com o IP dele no HOST"
+    payload_text: "M-SEARCH * HTTP/1.1\r\nHOST: {target_ip}:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n"
   - port: 3702
     service: ws-discovery
-    why: "WS-Discovery (câmeras ONVIF, impressoras). Probe direto. O original sorteia o MessageID a cada envio"
-    payload_text: "<?xml version=\"1.0\" encoding=\"UTF-8\"?><e:Envelope xmlns:e=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:w=\"http://schemas.xmlsoap.org/ws/2004/08/addressing\" xmlns:d=\"http://schemas.xmlsoap.org/ws/2005/04/discovery\"><e:Header><w:MessageID>uuid:7a3c1f2e-5b6d-4e8f-9a0b-1c2d3e4f5a6b</w:MessageID><w:To e:mustUnderstand=\"true\">urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To><w:Action e:mustUnderstand=\"true\">http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action></e:Header><e:Body><d:Probe/></e:Body></e:Envelope>"
+    why: "WS-Discovery (câmeras ONVIF, impressoras). Probe direto, com MessageID sorteado"
+    payload_text: "<?xml version=\"1.0\" encoding=\"UTF-8\"?><e:Envelope xmlns:e=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:w=\"http://schemas.xmlsoap.org/ws/2004/08/addressing\" xmlns:d=\"http://schemas.xmlsoap.org/ws/2005/04/discovery\"><e:Header><w:MessageID>uuid:{uuid}</w:MessageID><w:To e:mustUnderstand=\"true\">urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To><w:Action e:mustUnderstand=\"true\">http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action></e:Header><e:Body><d:Probe/></e:Body></e:Envelope>"
   - port: 5060
     service: sip
-    why: "SIP (telefonia VoIP). OPTIONS: não chama, não toca, não registra. O original põe o IP e a porta locais em Via/From/Contact; aqui vão fixos e o rport faz a resposta voltar à porta de origem"
-    payload_text: "OPTIONS sip:asm@asm SIP/2.0\r\nVia: SIP/2.0/UDP asm;branch=z9hG4bK-asm-probe;rport\r\nMax-Forwards: 70\r\nTo: <sip:asm@asm>\r\nFrom: <sip:asm@asm>;tag=asm\r\nCall-ID: asm-probe\r\nCSeq: 1 OPTIONS\r\nContact: <sip:asm@asm>\r\nAccept: application/sdp\r\nContent-Length: 0\r\n\r\n"
+    why: "SIP (telefonia VoIP). OPTIONS: não chama, não toca, não registra. IP e porta locais em Via/From/Contact, como o original"
+    payload_text: "OPTIONS sip:asm@{target_ip} SIP/2.0\r\nVia: SIP/2.0/UDP {local_ip}:{local_port};branch=z9hG4bK{tag};rport\r\nMax-Forwards: 70\r\nTo: <sip:asm@{target_ip}>\r\nFrom: <sip:asm@{local_ip}>;tag={tag}\r\nCall-ID: {tag}@{local_ip}\r\nCSeq: 1 OPTIONS\r\nContact: <sip:asm@{local_ip}:{local_port}>\r\nAccept: application/sdp\r\nContent-Length: 0\r\n\r\n"
   - port: 5351
     service: nat-pmp
     why: "NAT-PMP (roteadores). Pergunta o IP externo (versão 0, operação 0). Só leitura"
@@ -149,8 +154,8 @@ udp:
   - port: 5353
     service: mdns
     why: "mDNS (Bonjour) em unicast (RFC 6762 §6.7): lista de tipos de serviço anunciados"
-    payload_hex: "a5 d3 00 00 00 01 00 00 00 00 00 00 09 5f 73 65 72 76 69 63 65 73 07 5f 64 6e 73 2d 73 64 04 5f 75 64 70 05 6c 6f 63 61 6c 00 00 0c 00 01"
+    payload_hex: "{rand:2} 00 00 00 01 00 00 00 00 00 00 09 5f 73 65 72 76 69 63 65 73 07 5f 64 6e 73 2d 73 64 04 5f 75 64 70 05 6c 6f 63 61 6c 00 00 0c 00 01"
   - port: 5683
     service: coap
-    why: "CoAP (casa inteligente). GET /.well-known/core, mensagem confirmável"
-    payload_hex: "40 01 a5 d4 bb 2e 77 65 6c 6c 2d 6b 6e 6f 77 6e 04 63 6f 72 65"
+    why: "CoAP (casa inteligente). GET /.well-known/core, mensagem confirmável com ID sorteado"
+    payload_hex: "40 01 {rand:2} bb 2e 77 65 6c 6c 2d 6b 6e 6f 77 6e 04 63 6f 72 65"

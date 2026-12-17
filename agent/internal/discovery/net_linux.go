@@ -204,7 +204,9 @@ func (SystemNet) UDPExchange(ctx context.Context, ifc Iface, ex Exchange) ([]Pac
 				case <-time.After(ex.Gap):
 				}
 			}
-			_, _ = conn.WriteToUDPAddrPort(d.Payload, d.Dst)
+			if _, err := conn.WriteToUDPAddrPort(d.Payload, d.Dst); err == nil && ex.OnSent != nil {
+				ex.OnSent(i, time.Now())
+			}
 		}
 	}()
 	total := time.Duration(len(ex.Out))*ex.Gap + ex.Wait
@@ -225,6 +227,6 @@ func (SystemNet) UDPExchange(ctx context.Context, ifc Iface, ex Exchange) ([]Pac
 			}
 			return out, err
 		}
-		out = append(out, Packet{Src: src.Addr().Unmap(), Payload: append([]byte(nil), buf[:n]...)})
+		out = append(out, Packet{Src: src.Addr().Unmap(), Payload: append([]byte(nil), buf[:n]...), At: time.Now()})
 	}
 }

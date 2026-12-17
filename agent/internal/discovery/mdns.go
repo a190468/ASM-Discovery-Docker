@@ -18,23 +18,29 @@ var mdnsGroup = netip.AddrPortFrom(netip.AddrFrom4([4]byte{224, 0, 0, 251}), 535
 
 const mdnsServicesEnum = "_services._dns-sd._udp.local"
 
-// Tipos de serviço consultados sempre, além da enumeração. Cobrem as famílias de
-// aparelho mais comuns em casa e escritório pequeno (suposição: a lista exata da
-// v0.8.5 não estava disponível; ver PR).
+// Tipos de serviço consultados sempre, além da enumeração: a lista do original
+// (NetUtil.CommonServiceTypes da v0.8.5), na mesma ordem, mais _device-info, que
+// o original lê para o modelo Apple. Vários deles são evidência nas regras de
+// tipo do servidor (apple-mobdev2, rdlink, adisk, meshcop, sleep-proxy, miio).
 var mdnsCommonServices = []string{
-	"_device-info._tcp", "_workstation._tcp", "_smb._tcp", "_afpovertcp._tcp", "_ssh._tcp",
-	"_http._tcp", "_https._tcp", "_ipp._tcp", "_ipps._tcp", "_printer._tcp", "_pdl-datastream._tcp",
-	"_scanner._tcp", "_uscan._tcp", "_airplay._tcp", "_raop._tcp", "_googlecast._tcp",
-	"_spotify-connect._tcp", "_sonos._tcp", "_hap._tcp", "_homekit._tcp", "_matter._tcp",
-	"_companion-link._tcp", "_amzn-wplay._tcp", "_androidtvremote2._tcp", "_hue._tcp",
-	"_esphomelib._tcp", "_home-assistant._tcp", "_mqtt._tcp", "_nvstream._tcp", "_rfb._tcp",
+	"_airplay._tcp", "_raop._tcp", "_googlecast._tcp",
+	"_ipp._tcp", "_ipps._tcp", "_printer._tcp", "_pdl-datastream._tcp",
+	"_uscan._tcp", "_scanner._tcp", "_hap._tcp", "_homekit._tcp",
+	"_companion-link._tcp", "_apple-mobdev2._tcp", "_rdlink._tcp",
+	"_smb._tcp", "_afpovertcp._tcp", "_adisk._tcp", "_ssh._tcp",
+	"_workstation._tcp", "_http._tcp", "_spotify-connect._tcp", "_sonos._tcp",
+	"_amzn-wplay._tcp", "_androidtvremote2._tcp", "_matter._tcp", "_matterc._udp",
+	"_meshcop._udp", "_hue._tcp", "_sleep-proxy._udp", "_esphomelib._tcp",
+	"_miio._udp", "_mqtt._tcp",
+	"_device-info._tcp",
 }
 
 // Chaves TXT mantidas: identificam modelo/nome amigável sem trazer dados demais.
 var mdnsTXTKeys = map[string]bool{"md": true, "model": true, "fn": true, "ty": true, "am": true,
 	"usb_mdl": true, "usb_mfg": true, "manufacturer": true, "rpmd": true, "vendor": true}
 
-const mdnsQuestionsPerPacket = 16
+// mdnsQuestionsPerPacket: o original manda 8 nomes por consulta.
+const mdnsQuestionsPerPacket = 8
 
 func mdnsQuestionsPTR(names []string) [][]byte {
 	var out [][]byte
@@ -66,6 +72,21 @@ func mdnsReverseQueries(ips []netip.Addr) [][]byte {
 		}
 	}
 	return mdnsQuestionsPTR(names)
+}
+
+// mdnsDirectQueries: "mDNS direto" do original (RFC 6762 §5.5), um PTR reverso
+// enviado ao próprio aparelho na porta 5353. Quem tem Bonjour/Avahi responde na
+// hora, em unicast: serve para o nome e para medir o tempo de resposta.
+func mdnsDirectQueries(ips []netip.Addr) []Datagram {
+	out := make([]Datagram, 0, len(ips))
+	for i, ip := range ips {
+		if !ip.Is4() {
+			continue
+		}
+		q := buildDNSQuery(uint16(i+1), []dnsQuestion{{Name: reverseName(ip), Type: dnsTypePTR, Class: dnsClassIN}}) //nolint:gosec // id só varia
+		out = append(out, Datagram{Dst: netip.AddrPortFrom(ip, mdnsGroup.Port()), Payload: q})
+	}
+	return out
 }
 
 func reverseName(ip netip.Addr) string {

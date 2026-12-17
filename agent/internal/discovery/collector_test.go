@@ -27,6 +27,8 @@ type fakeNet struct {
 	mu      sync.Mutex
 	swept   [][]netip.Addr
 	sent    map[uint16][]Datagram // por porta de destino
+	direct  []Datagram            // mDNS direto (unicast para 5353)
+	fetched []string              // URLs de descrição UPnP buscadas
 	exTTL   map[uint16]int
 	arpPkts []ARPEntry
 }
@@ -91,6 +93,13 @@ func (f *fakeNet) UDPExchange(_ context.Context, ifc Iface, ex Exchange) ([]Pack
 		f.t.Fatal("troca UDP sem envio")
 	}
 	port := ex.Out[0].Dst.Port()
+	if port == 5353 && ex.Out[0].Dst != mdnsGroup {
+		// mDNS direto (unicast): o cenário dos pcaps não tem respostas para ele.
+		f.mu.Lock()
+		f.direct = append(f.direct, ex.Out...)
+		f.mu.Unlock()
+		return nil, nil
+	}
 	f.mu.Lock()
 	f.sent[port] = append(f.sent[port], ex.Out...)
 	f.exTTL[port] = ex.TTL
@@ -106,10 +115,17 @@ func (f *fakeNet) UDPExchange(_ context.Context, ifc Iface, ex Exchange) ([]Pack
 	case 3702:
 		return udpFrom(f.t, "wsd_probematches.pcap"), nil
 	case nbPort:
-		// Só responde quem recebeu a consulta unicast.
+		// Só responde quem recebeu a consulta unicast, 2,5 ms depois do envio.
+		base := time.Unix(1797508800, 0)
+		for i := range ex.Out {
+			if ex.OnSent != nil {
+				ex.OnSent(i, base)
+			}
+		}
 		var out []Packet
 		for _, p := range udpFrom(f.t, "netbios_nbstat.pcap") {
 			if slices.ContainsFunc(ex.Out, func(d Datagram) bool { return d.Dst.Addr() == p.Src }) {
+				p.At = base.Add(2500 * time.Microsecond)
 				out = append(out, p)
 			}
 		}
@@ -125,7 +141,30 @@ func newTestCollector(t *testing.T, n Net) *Collector {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(Options{Net: n, OUI: db, Timing: fastTiming, Now: func() time.Time { return time.UnixMilli(1797508800000) }})
+	var fetch HTTPGetFunc = func(context.Context, string) ([]byte, error) { return nil, errors.New("sem HTTP no teste") }
+	if fn, ok := n.(*fakeNet); ok {
+		fetch = fn.httpGet
+	}
+	return New(Options{Net: n, OUI: db, Timing: fastTiming, Now: func() time.Time { return time.UnixMilli(1797508800000) },
+		HTTPGet: fetch})
+}
+
+// httpGet serve o XML de descrição do roteador do cenário (LOCATION do pcap).
+func (f *fakeNet) httpGet(_ context.Context, u string) ([]byte, error) {
+	f.mu.Lock()
+	f.fetched = append(f.fetched, u)
+	f.mu.Unlock()
+	if u != "http://192.168.1.1:5000/rootDesc.xml" {
+		return nil, errors.New("404")
+	}
+	return []byte(`<?xml version="1.0"?>
+<root xmlns="urn:schemas-upnp-org:device-1-0"><specVersion><major>1</major></specVersion>
+<device><deviceType>urn:schemas-upnp-org:device:InternetGatewayDevice:1</deviceType>
+<friendlyName>Roteador
+  Sala</friendlyName><manufacturer>Ubiquiti</manufacturer><modelName>UniFi Dream Machine</modelName>
+<modelNumber>UDM</modelNumber>
+<deviceList><device><deviceType>urn:schemas-upnp-org:device:WANDevice:1</deviceType><friendlyName>WAN</friendlyName></device></deviceList>
+</device></root>`), nil
 }
 
 func TestCollectorScanPontaAPonta(t *testing.T) {
@@ -156,6 +195,12 @@ func TestCollectorScanPontaAPonta(t *testing.T) {
 	}
 
 	gw := byIP["192.168.1.1"]
+	// XML de descrição UPnP lido no próprio aparelho, só do dispositivo raiz.
+	if gw.SSDP == nil || gw.SSDP.FriendlyName != "Roteador Sala" || gw.SSDP.Manufacturer != "Ubiquiti" ||
+		gw.SSDP.ModelName != "UniFi Dream Machine" || gw.SSDP.ModelNumber != "UDM" ||
+		gw.SSDP.DeviceType != "urn:schemas-upnp-org:device:InternetGatewayDevice:1" {
+		t.Errorf("descrição UPnP do gateway: %+v", gw.SSDP)
+	}
 	if !gw.IsGateway || !strings.Contains(gw.Vendor, "Ubiquiti") || gw.SSDP == nil ||
 		!slices.Equal(gw.Sources, []string{proto.SourceARPSweep, proto.SourceARPTable, proto.SourceSSDP}) {
 		t.Errorf("gateway: %+v", gw)
@@ -173,6 +218,11 @@ func TestCollectorScanPontaAPonta(t *testing.T) {
 		t.Errorf("chromecast: %+v", cc)
 	}
 	pc := byIP["192.168.1.40"]
+	// Tempo de resposta: do NBSTAT unicast à 1ª resposta (2,5 ms no fake).
+	if pc.RTTMs != 2.5 || byIP["192.168.1.10"].RTTMs != 0 {
+		t.Errorf("tempo de resposta: pc=%v agente=%v", pc.RTTMs, byIP["192.168.1.10"].RTTMs)
+	}
+	pc = byIP["192.168.1.40"]
 	if pc.NetBIOS == nil || pc.NetBIOS.Name != "RPI-ESCRITORIO" || pc.WSD == nil ||
 		!strings.Contains(pc.Vendor, "Raspberry Pi") {
 		t.Errorf("pc: %+v", pc)
@@ -201,7 +251,22 @@ func TestCollectorScanPontaAPonta(t *testing.T) {
 			t.Errorf("NBSTAT para %s, que não é aparelho vivo", d.Dst)
 		}
 	}
-	// mDNS fez a 2ª rodada para o tipo descoberto (_adisk) e saiu com TTL 255.
+	// mDNS direto: um PTR reverso unicast para cada aparelho vivo, na porta 5353.
+	if len(fn.direct) != len(want)-1 {
+		t.Errorf("mDNS direto para %d aparelhos, esperava %d", len(fn.direct), len(want)-1)
+	}
+	for _, d := range fn.direct {
+		m, err := parseDNS(d.Payload)
+		if err != nil || len(m.Questions) != 1 || m.Questions[0].Name != reverseName(d.Dst.Addr()) || d.Dst.Port() != 5353 {
+			t.Errorf("mDNS direto para %s: %+v %v", d.Dst, m, err)
+		}
+	}
+	// URLs de descrição: só LOCATION no próprio IP (gateway e Chromecast).
+	slices.Sort(fn.fetched)
+	if !slices.Equal(fn.fetched, []string{"http://192.168.1.1:5000/rootDesc.xml", "http://192.168.1.30:8008/ssdp/device-desc.xml"}) {
+		t.Errorf("descrições UPnP buscadas: %v", fn.fetched)
+	}
+	// mDNS consultou os tipos da lista do original (_adisk entre eles) e saiu com TTL 255.
 	var sawAdisk bool
 	for _, d := range fn.sent[5353] {
 		if d.Dst != mdnsGroup {
@@ -216,7 +281,7 @@ func TestCollectorScanPontaAPonta(t *testing.T) {
 		}
 	}
 	if !sawAdisk || fn.exTTL[5353] != 255 {
-		t.Errorf("2ª rodada mDNS=%v TTL=%d", sawAdisk, fn.exTTL[5353])
+		t.Errorf("mDNS com _adisk=%v TTL=%d", sawAdisk, fn.exTTL[5353])
 	}
 
 	raw, err := json.Marshal(res)

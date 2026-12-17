@@ -25,13 +25,19 @@
             "arp_table",
             "ssdp"
           ],
+          "rtt_ms": 0.8,
           "ssdp": {
             "uuid": "3c7e2f10-1dd2-11b2-a5c4-f09fc2112233",
             "server": "Linux/4.9 UPnP/1.0 MiniUPnPd/2.1",
             "location": "http://192.168.1.1:5000/rootDesc.xml",
             "types": [
               "upnp:rootdevice"
-            ]
+            ],
+            "friendly_name": "UniFi Dream Machine",
+            "manufacturer": "Ubiquiti Networks",
+            "model_name": "UDM",
+            "model_number": "UDM",
+            "device_type": "urn:schemas-upnp-org:device:InternetGatewayDevice:1"
           }
         },
         {

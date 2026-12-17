@@ -52,4 +52,14 @@ export const extra: Record<string, string> = {
   DESCONHECIDO: 'UNKNOWN',
   'Agente offline: estado desconhecido': 'Agent offline: unknown state',
   'Você não tem acesso a nenhuma rede.': 'You have no access to any network.',
+  // Aparelhos autorizados (Marco 3)
+  'Aparelhos a decidir': 'Devices to decide',
+  'Seu papel nesta rede não permite aprovar aparelhos.': 'Your role on this network does not allow approving devices.',
+  'Autorizado por ': 'Authorized by ',
+  ' (MAC privado: ': ' (private MAC: ',
+  hostname: 'hostname',
+  modelo: 'model',
+  portas: 'ports',
+  tipo: 'type',
+  IP: 'IP',
 };

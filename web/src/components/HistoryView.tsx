@@ -11,6 +11,10 @@ const dotColor: Record<string, string> = {
   ports_opened: '#FF9F0A',
   port_closed: '#8E8E93',
   ports_closed: '#8E8E93',
+  approval_pending: '#FF9500',
+  approval_unrecognized: '#FF3B30',
+  approval_authorized: '#30D158',
+  approval_removed: '#8E8E93',
 };
 
 /** Histórico de um aparelho (linha do tempo com flapping agrupado na exibição). */

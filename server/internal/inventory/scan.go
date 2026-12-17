@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -63,6 +64,7 @@ type round struct {
 
 func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID string, observedAt time.Time, sr *proto.ScanResult) error {
 	observed := store.FormatTime(observedAt)
+	var nets []string // redes com rodada aplicada, para a lista aprovada
 	for i := range sr.Scopes {
 		sc := &sr.Scopes[i]
 		routerID, lastScan, err := e.ensureRouter(ctx, tx, agentID, sc, observed)
@@ -98,6 +100,13 @@ func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID st
 				observed, nullStr(sc.GatewayIP), sc.Subnet, routerID); err != nil {
 				return err
 			}
+			var net string
+			if err := tx.QueryRowContext(ctx, `SELECT network_id FROM routers WHERE id = ?`, routerID).Scan(&net); err != nil {
+				return err
+			}
+			if !slices.Contains(nets, net) {
+				nets = append(nets, net)
+			}
 		}
 
 		var online, total int
@@ -118,6 +127,13 @@ func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID st
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			routerID, agentID, resultID, nullStr(sr.ScanID), sc.Interface, msTime(sr.StartedAt), msTime(sr.FinishedAt),
 			observed, b2i(sc.Swept), b2i(!late), len(sc.Devices), r.newCount, online, total, avg, r.rttCount, types, ports); err != nil {
+			return err
+		}
+	}
+	// Aparelhos autorizados: com a rede aprovada, quem está fora da lista vira
+	// pendente (SyncApproval do original, depois de cada varredura).
+	for _, net := range nets {
+		if _, err := e.syncApproval(ctx, tx, net, observed); err != nil {
 			return err
 		}
 	}

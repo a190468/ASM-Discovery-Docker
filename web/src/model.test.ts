@@ -80,5 +80,8 @@ describe('i18n com o dicionário do v0.8.5', () => {
     expect(translateLine('en', 'IP mudou: 192.168.0.5 → 192.168.0.9')).toBe('IP changed: 192.168.0.5 → 192.168.0.9');
     expect(translateLine('en', 'Saiu da rede')).toBe('Left the network');
     expect(translateLine('en', 'Saiu e voltou à rede 4 vezes')).toBe('Left and came back to the network 4 times');
+    expect(translateLine('en', 'Autorizado por Ana')).toBe('Authorized by Ana');
+    expect(translateLine('en', 'Fora da lista aprovada')).toBe('Not on the approved list');
+    expect(translateLine('en', 'Registros juntados (MAC privado: nome mDNS, IP)')).toBe('Records merged (private MAC: mDNS name, IP)');
   });
 });

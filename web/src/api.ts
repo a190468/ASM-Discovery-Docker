@@ -1,7 +1,7 @@
 /** Cliente da API do asm-server. A sessão vai no cookie HttpOnly (same-origin). */
 
 export type Role = 'admin' | 'technician' | 'viewer';
-export type Action = 'network.view' | 'scan.run';
+export type Action = 'network.view' | 'scan.run' | 'devices.approve';
 
 export interface User {
   id: string;
@@ -97,6 +97,42 @@ export interface LiveEvent {
   probe_id?: string;
 }
 
+export type ApprovalStatus = 'authorized' | 'pending' | 'unrecognized' | 'removed';
+
+export interface Baseline {
+  approved_at: string;
+  approved_by: string;
+  technician: string;
+  note: string;
+  device_count: number;
+}
+
+export interface DeviceApproval {
+  device_id: string;
+  status: ApprovalStatus;
+  decided_at: string;
+  decided_by: string;
+  note: string;
+  flagged_at?: string;
+}
+
+export type MergeWhy = 'mdns' | 'hostname' | 'name' | 'vendor' | 'model' | 'type' | 'ports' | 'ip';
+
+export interface MergeSuggestion {
+  old_id: string;
+  new_id: string;
+  score: number;
+  why: MergeWhy[];
+  confidence: 'high' | 'medium' | 'low';
+}
+
+export interface Approvals {
+  baseline: Baseline | null;
+  counts: { authorized: number; pending: number; unrecognized: number; absent: number };
+  devices: DeviceApproval[];
+  merges: MergeSuggestion[];
+}
+
 /** Erro da API com o código estável devolvido pelo servidor ({"error": código}). */
 export class ApiError extends Error {
   constructor(
@@ -146,6 +182,17 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
       call<{ lines: HistoryLine[] }>(fetchFn, 'GET', `/api/devices/${encodeURIComponent(device)}/history?period=${period}`).then(
         (r) => r.lines,
       ),
+    approvals: (net: string) => call<Approvals>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/approvals`),
+    approveAll: (net: string, body: { approved_by: string; technician: string; note: string }) =>
+      call<{ device_count: number }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/approvals/baseline`, body),
+    setApproval: (
+      device: string,
+      body: { status: Exclude<ApprovalStatus, 'pending'>; decided_by?: string; note?: string; name?: string; owner?: string },
+    ) => call<void>(fetchFn, 'POST', `/api/devices/${encodeURIComponent(device)}/approval`, body),
+    merge: (net: string, body: { from: string; to: string; why: MergeWhy[] }) =>
+      call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/merges`, body),
+    rejectMerge: (net: string, a: string, b: string) =>
+      call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/merge-rejects`, { a, b }),
   };
 }
 

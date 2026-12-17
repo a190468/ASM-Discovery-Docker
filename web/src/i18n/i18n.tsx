@@ -36,6 +36,7 @@ const linePrefixes = [
   'Porta(s) fechada(s): ',
   'Porta abriu e fechou: ',
   'Portas abriram e fecharam: ',
+  'Autorizado por ',
 ];
 export function translateLine(lang: Lang, text: string): string {
   if (lang === 'pt') return text;
@@ -47,6 +48,11 @@ export function translateLine(lang: Lang, text: string): string {
   if (m) return `${translate(lang, 'IP alternando (')}${m[1]}${translate(lang, ' trocas): ')}${m[2]}`;
   m = /^Porta\(s\) abrindo e fechando \((.*)\): (.*)$/.exec(text);
   if (m) return `${translate(lang, 'Porta(s) abrindo e fechando (')}${m[1]}): ${m[2]}`;
+  m = /^Registros juntados \(MAC privado: (.*)\)$/.exec(text);
+  if (m) {
+    const why = m[1]!.split(', ').map((w) => translate(lang, w)).join(', ');
+    return `${translate(lang, 'Registros juntados')}${translate(lang, ' (MAC privado: ')}${why})`;
+  }
   m = /^Saiu e voltou à rede (\d+) vezes$/.exec(text);
   if (m) return `${translate(lang, 'Saiu e voltou à rede ')}${m[1]}${translate(lang, ' vezes')}`;
   return text;

@@ -321,7 +321,7 @@ func TestContractScanResultExample(t *testing.T) {
 // Exemplo de PROBE_RESULT (Result.Data de kind=probe).
 func TestContractProbeResultExample(t *testing.T) {
 	ex := ProbeResult{
-		ProbeID: "probe_1", StartedAt: 1797508800000, FinishedAt: 1797508842000, Catalog: "provisoria-2026-12-17",
+		ProbeID: "probe_1", StartedAt: 1797508800000, FinishedAt: 1797508842000, Catalog: "v0.8.5-apendice-a",
 		TCPPorts: []int{22, 23, 80, 443}, UDPPorts: []int{161, 1900},
 		Targets: []ProbeTarget{
 			{IP: "192.168.1.1", TCPOpen: []int{80, 443}, TCPClosed: 2, UDP: []ProbeUDP{

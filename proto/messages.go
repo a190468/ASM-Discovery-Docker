@@ -153,3 +153,91 @@ type EnrollResponse struct {
 	AgentID string `json:"agent_id"`
 	CertPEM string `json:"cert_pem"`
 }
+
+// ScanResult é o Result.Data de kind=scan (SCAN_RESULT em ARCHITECTURE.md §4.1).
+// Um RUN_SCAN pode cobrir várias sub-redes; cada interface do host que cruza os
+// alvos vira um ScanScope, com seu próprio gateway.
+type ScanResult struct {
+	ScanID     string      `json:"scan_id"`
+	StartedAt  int64       `json:"started_at"`  // ms Unix
+	FinishedAt int64       `json:"finished_at"` // ms Unix
+	CIDRs      []string    `json:"cidrs"`       // alvos pedidos
+	Scopes     []ScanScope `json:"scopes"`
+	// Warnings lista falhas parciais (ex.: protocolo sem resposta, socket negado).
+	// Uma varredura com avisos ainda é válida para o que foi coletado.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+// ScanScope é o recorte de uma interface do host (física ou VLAN 802.1Q).
+type ScanScope struct {
+	Interface  string `json:"interface"`
+	Subnet     string `json:"subnet"`    // CIDR da interface, ex. 192.168.0.0/24
+	AgentIP    string `json:"agent_ip"`  // IP do host do agente nesta interface
+	AgentMAC   string `json:"agent_mac"` // MAC da interface
+	GatewayIP  string `json:"gateway_ip,omitempty"`
+	GatewayMAC string `json:"gateway_mac,omitempty"`
+	// Swept indica se o ARP sweep ativo rodou (false = só fontes passivas).
+	Swept   bool         `json:"swept"`
+	Devices []ScanDevice `json:"devices"`
+}
+
+// Fontes de descoberta (ScanDevice.Sources).
+const (
+	SourceSelf     = "self"      // o próprio host do agente
+	SourceARPTable = "arp_table" // tabela ARP do kernel (passiva)
+	SourceARPSweep = "arp_sweep" // resposta ao ARP ativo
+	SourceMDNS     = "mdns"
+	SourceSSDP     = "ssdp"
+	SourceNetBIOS  = "netbios"
+	SourceWSD      = "wsd"
+)
+
+// ScanDevice é um par IP/MAC visto na varredura, com os sinais de identidade que
+// o servidor usa para nomear, classificar e agrupar MACs no mesmo aparelho lógico.
+type ScanDevice struct {
+	IP  string `json:"ip"`
+	MAC string `json:"mac,omitempty"` // minúsculo, "aa:bb:cc:dd:ee:ff"; vazio se só visto por IP
+	// Vendor vem da base OUI. Vazio para MAC aleatório ou prefixo desconhecido.
+	Vendor string `json:"vendor,omitempty"`
+	// PrivateMAC: bit LAA ligado (MAC local/aleatório, comum em celulares).
+	PrivateMAC bool     `json:"private_mac,omitempty"`
+	IsGateway  bool     `json:"is_gateway,omitempty"`
+	Sources    []string `json:"sources"`
+
+	MDNS    *MDNSInfo    `json:"mdns,omitempty"`
+	SSDP    *SSDPInfo    `json:"ssdp,omitempty"`
+	NetBIOS *NetBIOSInfo `json:"netbios,omitempty"`
+	WSD     *WSDInfo     `json:"wsd,omitempty"`
+}
+
+// MDNSInfo resume o que o aparelho anunciou por mDNS/DNS-SD.
+type MDNSInfo struct {
+	Hostname  string   `json:"hostname,omitempty"`  // ex. "macbook-ana.local"
+	Instances []string `json:"instances,omitempty"` // nomes amigáveis, ex. "Sala de Estar"
+	Services  []string `json:"services,omitempty"`  // ex. "_googlecast._tcp"
+	// TXT guarda só chaves úteis para identificar o modelo (md, model, fn, ty, am, usb_MDL).
+	TXT map[string]string `json:"txt,omitempty"`
+}
+
+// SSDPInfo resume as respostas SSDP/UPnP ao M-SEARCH.
+type SSDPInfo struct {
+	UUID     string   `json:"uuid,omitempty"` // do USN, sinal de identidade estável
+	Server   string   `json:"server,omitempty"`
+	Location string   `json:"location,omitempty"`
+	Types    []string `json:"types,omitempty"` // valores de ST
+}
+
+// NetBIOSInfo vem da resposta NBSTAT (node status).
+type NetBIOSInfo struct {
+	Name      string `json:"name,omitempty"`
+	Workgroup string `json:"workgroup,omitempty"`
+	// MAC informado pelo próprio aparelho. Pode diferir do MAC da ARP (ex.: VM).
+	MAC string `json:"mac,omitempty"`
+}
+
+// WSDInfo vem do ProbeMatch WS-Discovery.
+type WSDInfo struct {
+	UUID   string   `json:"uuid,omitempty"`
+	Types  []string `json:"types,omitempty"` // ex. "wsdp:Device", "pub:Computer"
+	XAddrs []string `json:"xaddrs,omitempty"`
+}

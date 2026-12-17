@@ -90,8 +90,26 @@ certificado mTLS do agente. Mensagens servidor → agente sem assinatura não ma
 agente fazer nada na rede. Exemplos de cada uma estão em
 [`testdata/v1/messages.jsonl`](testdata/v1/messages.jsonl).
 
-Neste momento `RUN_SCAN` e `EXEC_ACTIVE_CHECK` executam stubs (`"stub": true`, sem tocar a
-rede). A coleta real entra nos PRs de descoberta e de portas do Marco 1.
+`RUN_SCAN` roda o Discovery Collector do agente e devolve um `RESULT` com `kind: scan`
+(o `SCAN_RESULT`). `EXEC_ACTIVE_CHECK` ainda executa um stub (`"stub": true`, sem tocar a
+rede) até o PR de sondagem de portas.
+
+### `SCAN_RESULT` (`RESULT.data` de `kind: scan`)
+
+Tipos em [`messages.go`](messages.go) (`ScanResult`, `ScanScope`, `ScanDevice`). Exemplo
+completo em [`testdata/v1/scan_result.json`](testdata/v1/scan_result.json).
+
+| Campo | Descrição |
+| :--- | :--- |
+| `scan_id`, `cidrs` | Os do `RUN_SCAN` |
+| `started_at`, `finished_at` | ms Unix, relógio do agente |
+| `scopes[]` | Um por interface do host que cruza os alvos: `interface`, `subnet`, `agent_ip`, `agent_mac`, `gateway_ip`, `gateway_mac`, `swept` (o ARP ativo rodou) e `devices[]` |
+| `devices[]` | `ip`, `mac`, `vendor` (OUI), `private_mac` (bit LAA), `is_gateway`, `sources` (`self`, `arp_table`, `arp_sweep`, `mdns`, `ssdp`, `netbios`, `wsd`) e, quando houver, `mdns`, `ssdp`, `netbios`, `wsd` com os sinais de identidade |
+| `warnings[]` | Falhas parciais. Uma varredura com avisos vale para o que foi coletado; se falhou inteira, `scopes` vem vazio e o motivo fica aqui |
+
+Só aparecem aparelhos dentro dos `cidrs` pedidos. O servidor não deve tratar como
+"ausente" um aparelho de um escopo com `swept: false`, porque nesse caso só as fontes
+passivas rodaram.
 
 ## Assinatura de comandos
 

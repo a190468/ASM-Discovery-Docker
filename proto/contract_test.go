@@ -283,3 +283,35 @@ func TestParsePublicKeysPEM(t *testing.T) {
 		t.Fatal("PEM vazio deveria falhar")
 	}
 }
+
+// Exemplo de SCAN_RESULT (Result.Data de kind=scan). Trava os nomes dos campos
+// que o servidor vai ingerir.
+func TestContractScanResultExample(t *testing.T) {
+	ex := ScanResult{
+		ScanID: "scan_1", StartedAt: 1797508800000, FinishedAt: 1797508808000, CIDRs: []string{"192.168.1.0/24"},
+		Scopes: []ScanScope{{
+			Interface: "eth0", Subnet: "192.168.1.0/24", AgentIP: "192.168.1.10", AgentMAC: "dc:a6:32:01:02:03",
+			GatewayIP: "192.168.1.1", GatewayMAC: "f0:9f:c2:11:22:33", Swept: true,
+			Devices: []ScanDevice{
+				{IP: "192.168.1.1", MAC: "f0:9f:c2:11:22:33", Vendor: "Ubiquiti Inc", IsGateway: true,
+					Sources: []string{SourceARPSweep, SourceARPTable, SourceSSDP},
+					SSDP: &SSDPInfo{UUID: "3c7e2f10-1dd2-11b2-a5c4-f09fc2112233", Server: "Linux/4.9 UPnP/1.0 MiniUPnPd/2.1",
+						Location: "http://192.168.1.1:5000/rootDesc.xml", Types: []string{"upnp:rootdevice"}}},
+				{IP: "192.168.1.20", MAC: "3a:1f:9e:44:55:66", PrivateMAC: true, Sources: []string{SourceARPSweep, SourceMDNS},
+					MDNS: &MDNSInfo{Hostname: "macbook-ana.local", Instances: []string{"MacBook da Ana"},
+						Services: []string{"_companion-link._tcp"}, TXT: map[string]string{"model": "MacBookPro18,1"}}},
+				{IP: "192.168.1.40", MAC: "b8:27:eb:12:34:56", Vendor: "Raspberry Pi Foundation",
+					Sources: []string{SourceARPSweep, SourceNetBIOS, SourceWSD},
+					NetBIOS: &NetBIOSInfo{Name: "RPI-ESCRITORIO", Workgroup: "WORKGROUP", MAC: "b8:27:eb:12:34:56"},
+					WSD: &WSDInfo{UUID: "b5c6d7e8-1234-5678-9abc-b827eb123456", Types: []string{"wsdp:Device", "pub:Computer"},
+						XAddrs: []string{"http://192.168.1.40:5357/b5c6d7e8"}}},
+			},
+		}},
+		Warnings: []string{"eth0: WS-Discovery: exemplo de aviso"},
+	}
+	raw, err := json.MarshalIndent(ex, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "scan_result.json", raw)
+}

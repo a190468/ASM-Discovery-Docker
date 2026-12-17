@@ -3,16 +3,20 @@
 // Ao iniciar, o agente lê a política local, carrega (ou obtém por pareamento) o
 // certificado mTLS e abre a sessão WSS outbound com o servidor, reconectando
 // sozinho. Comandos só executam depois de passar pelo guard (assinatura +
-// política local). Neste PR os comandos são stubs, sem coleta real.
+// política local). RUN_SCAN roda o Discovery Collector (ARP, mDNS, SSDP,
+// NetBIOS e WS-Discovery); EXEC_ACTIVE_CHECK ainda é stub.
 //
 // Uso:
 //
-//	asm-agent [run]    inicia o agente (padrão)
-//	asm-agent version  imprime versão e commit
+//	asm-agent [run]               inicia o agente (padrão)
+//	asm-agent scan <cidr> [...]   varredura única, JSON na saída (validação manual em LAN)
+//	asm-agent version             imprime versão e commit
 package main
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +33,8 @@ import (
 	"github.com/a190468/asm-discovery-docker/agent/internal/buildinfo"
 	"github.com/a190468/asm-discovery-docker/agent/internal/commands"
 	"github.com/a190468/asm-discovery-docker/agent/internal/config"
+	"github.com/a190468/asm-discovery-docker/agent/internal/discovery"
+	"github.com/a190468/asm-discovery-docker/agent/internal/discovery/oui"
 	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
 	"github.com/a190468/asm-discovery-docker/agent/internal/identity"
 	"github.com/a190468/asm-discovery-docker/agent/internal/transport"
@@ -67,11 +73,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		}
 		logger.Info("encerrando asm-agent")
 		return 0
+	case "scan":
+		return runScanOnce(ctx, args[1:], getenv, stdout, stderr)
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "asm-agent %s (%s)\n", buildinfo.Version, buildinfo.Commit)
 		return 0
 	default:
-		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use run ou version)\n", cmd)
+		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use run, scan ou version)\n", cmd)
 		return 2
 	}
 }
@@ -111,6 +119,13 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		return err
 	}
 	defer func() { _ = buf.Close() }()
+	ouiDB, err := oui.Default()
+	if err != nil {
+		return err
+	}
+	logger.Info("base OUI carregada", "prefixes", ouiDB.Len())
+	collector := discovery.New(discovery.Options{Net: discovery.SystemNet{}, OUI: ouiDB, Logger: logger})
+
 	tlsCfg, err := transport.TLSConfig(cfg.ServerCAFile, cfg.ServerPin, &id.Cert)
 	if err != nil {
 		return err
@@ -122,10 +137,53 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		AgentVersion: buildinfo.Version,
 		Guard:        g,
 		Buffer:       buf,
-		Exec:         commands.Stub{},
+		Exec:         commands.Runner{Scanner: collector},
 		Logger:       logger,
 	})
 	return client.Run(ctx)
+}
+
+// runScanOnce roda o Discovery Collector uma vez, sem servidor, respeitando a
+// política local (os alvos passam pelo mesmo CheckTargets de um RUN_SCAN). Serve
+// para o checklist manual em LAN real (docs/discovery-lan-checklist.md).
+func runScanOnce(ctx context.Context, cidrs []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	logger := newLogger(stderr, "info")
+	local, err := guard.LoadLocalPolicy(cmp.Or(getenv("ASM_POLICY_FILE"), config.DefaultPolicyFile))
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	eff, err := local.Resolve(guard.ConnectedSubnets)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if len(cidrs) == 0 {
+		for _, p := range eff.Allowed {
+			cidrs = append(cidrs, p.String())
+		}
+	}
+	if err := eff.CheckTargets(cidrs); err != nil {
+		_, _ = fmt.Fprintln(stderr, "alvos recusados pela política local:", err)
+		return 2
+	}
+	db, err := oui.Default()
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	res, err := discovery.New(discovery.Options{Net: discovery.SystemNet{}, OUI: db, Logger: logger}).
+		Scan(ctx, proto.NewID("scan"), cidrs)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "varredura falhou:", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(res); err != nil {
+		return 1
+	}
+	return 0
 }
 
 // ensureIdentity carrega o certificado do agente ou faz o pareamento, tentando

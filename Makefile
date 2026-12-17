@@ -1,7 +1,7 @@
 # Atalhos locais. O CI (.github/workflows/ci.yml) roda os mesmos passos.
-.PHONY: test test-go test-web lint lint-go lint-web web-embed dev-web smoke images up down
+.PHONY: test test-contract test-go test-web lint lint-go lint-web web-embed dev-web smoke images up down
 
-GO_MODULES := server agent
+GO_MODULES := proto server agent
 
 test: test-go test-web
 
@@ -10,6 +10,10 @@ test-go:
 
 test-web:
 	cd web && npm test
+
+# Só os testes de contrato do protocolo (TestContract*), nos três módulos.
+test-contract:
+	@for m in $(GO_MODULES); do (cd $$m && go test -count=1 -run '^TestContract' ./...) || exit 1; done
 
 lint: lint-go lint-web
 

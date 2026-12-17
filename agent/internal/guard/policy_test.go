@@ -1,0 +1,96 @@
+package guard
+
+import (
+	"net/netip"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func writeFile(t *testing.T, content string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "policy.yaml")
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestLoadLocalPolicyMissingUsesSafeDefaults(t *testing.T) {
+	p, err := LoadLocalPolicy(filepath.Join(t.TempDir(), "nao-existe.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ActiveScanEnabled || p.AllowRemoteUpdate {
+		t.Error("padrão deve manter Scan Ativo e auto-update desligados")
+	}
+	if p.MaxTargetsPerCmd != DefaultMaxTargetsPerCmd || p.MaxConcurrentConns != DefaultMaxConcurrentConns {
+		t.Errorf("limites padrão: %+v", p)
+	}
+}
+
+func TestLoadLocalPolicyEmptyFile(t *testing.T) {
+	if _, err := LoadLocalPolicy(writeFile(t, "# só comentários\n")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadLocalPolicyRejectsUnknownFields(t *testing.T) {
+	// Erro de digitação no kill-switch não pode virar "ligado por padrão" em silêncio.
+	if _, err := LoadLocalPolicy(writeFile(t, "active_scan_enable: true\n")); err == nil {
+		t.Fatal("campo desconhecido deveria falhar")
+	}
+}
+
+func TestLoadLocalPolicyFull(t *testing.T) {
+	p, err := LoadLocalPolicy(writeFile(t, `
+allowed_cidrs: [192.168.1.0/24]
+denied_cidrs: [192.168.1.0/28]
+max_targets_per_cmd: 256
+max_concurrent_conns: 4
+allowed_ports: [22, 80]
+active_scan_enabled: true
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eff, err := p.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !eff.ActiveScanEnabled || eff.MaxTargetsPerCmd != 256 || len(eff.AllowedPorts) != 2 {
+		t.Fatalf("eff = %+v", eff)
+	}
+	if err := eff.CheckTargets([]string{"192.168.1.8/29"}); err == nil {
+		t.Error("sub-rede negada aceita")
+	}
+	if err := eff.CheckTargets([]string{"192.168.1.128/25"}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestResolveDefaultsToConnectedSubnets(t *testing.T) {
+	called := false
+	eff, err := LocalPolicy{}.Resolve(func() ([]netip.Prefix, error) {
+		called = true
+		return []netip.Prefix{netip.MustParsePrefix("192.168.50.0/24")}, nil
+	})
+	if err != nil || !called {
+		t.Fatalf("err=%v called=%v", err, called)
+	}
+	if err := eff.CheckTargets([]string{"192.168.50.0/24"}); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestResolveRejectsInvalid(t *testing.T) {
+	for _, p := range []LocalPolicy{
+		{AllowedCIDRs: []string{"x"}},
+		{AllowedCIDRs: []string{"10.0.0.0/8"}, DeniedCIDRs: []string{"y"}},
+		{AllowedCIDRs: []string{"10.0.0.0/8"}, AllowedPorts: []int{0}},
+	} {
+		if _, err := p.Resolve(nil); err == nil {
+			t.Errorf("%+v deveria falhar", p)
+		}
+	}
+}

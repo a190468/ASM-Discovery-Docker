@@ -1,0 +1,117 @@
+package main
+
+import (
+	"fmt"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/a190468/asm-discovery-docker/proto"
+	"github.com/a190468/asm-discovery-docker/server/internal/agents"
+	"github.com/a190468/asm-discovery-docker/server/internal/crypto"
+)
+
+const (
+	defaultAgentAddr = ":8443"
+	defaultDataDir   = "/var/lib/asm-server"
+)
+
+// agentConfig vem das variáveis de ambiente do servidor.
+type agentConfig struct {
+	// Addr do listener TLS de agentes; "off" desliga.
+	Addr string
+	// DataDir guarda a CA interna (pki/) e a chave de comando (keys/).
+	DataDir string
+	// CommandKeyFile permite manter a chave de comando fora do DataDir
+	// (ex.: Docker secret). Padrão: DataDir/keys/command.key.
+	CommandKeyFile string
+	// BootstrapDir (modo standalone): onde o servidor publica ca.crt,
+	// command.pub, server.pin e um pairing.token para o agente local.
+	BootstrapDir string
+	// SANs extras do certificado do servidor (DNS ou IP), além de loopback.
+	SANs []string
+}
+
+func agentConfigFromEnv(getenv func(string) string) agentConfig {
+	c := agentConfig{
+		Addr:           getenv("ASM_AGENT_ADDR"),
+		DataDir:        getenv("ASM_DATA_DIR"),
+		CommandKeyFile: getenv("ASM_COMMAND_KEY_FILE"),
+		BootstrapDir:   getenv("ASM_BOOTSTRAP_DIR"),
+	}
+	if c.Addr == "" {
+		c.Addr = defaultAgentAddr
+	}
+	if c.DataDir == "" {
+		c.DataDir = defaultDataDir
+	}
+	if c.CommandKeyFile == "" {
+		c.CommandKeyFile = filepath.Join(c.DataDir, "keys", "command.key")
+	}
+	for _, s := range strings.Split(getenv("ASM_TLS_SANS"), ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			c.SANs = append(c.SANs, s)
+		}
+	}
+	return c
+}
+
+// setupAgents prepara CA, chave de comando, hub e o listener TLS de agentes.
+func setupAgents(c agentConfig, logger *slog.Logger) (*agents.Hub, *http.Server, error) {
+	pkiDir := filepath.Join(c.DataDir, "pki")
+	ca, err := crypto.LoadOrCreateCA(pkiDir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("CA interna: %w", err)
+	}
+	signer, err := crypto.LoadOrCreateCommandKey(c.CommandKeyFile)
+	if err != nil {
+		return nil, nil, fmt.Errorf("chave de comando: %w", err)
+	}
+	hosts := append([]string{"localhost", "127.0.0.1", "::1"}, c.SANs...)
+	serverCert, err := ca.ServerCert(filepath.Join(pkiDir, "server.key"), hosts)
+	if err != nil {
+		return nil, nil, fmt.Errorf("certificado do servidor: %w", err)
+	}
+	tokens := agents.NewTokens(nil)
+	hub, err := agents.New(agents.Options{
+		CA: ca, Signer: signer, Tokens: tokens, Logger: logger,
+		Policy: proto.Policy{ScanIntervalSeconds: 600, ActiveScanEnabled: false},
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	pin := crypto.SPKIPin(serverCert.Leaf)
+	logger.Info("material de confiança dos agentes",
+		"server_pin", pin, "command_kid", proto.KeyID(signer.PublicKey()), "sans", hosts)
+
+	if c.BootstrapDir != "" {
+		pubPEM, err := proto.MarshalPublicKeyPEM(signer.PublicKey())
+		if err != nil {
+			return nil, nil, err
+		}
+		files := map[string][]byte{
+			"ca.crt":        ca.CertPEM,
+			"command.pub":   pubPEM,
+			"server.pin":    []byte(pin + "\n"),
+			"pairing.token": []byte(tokens.Issue(0) + "\n"),
+		}
+		for name, data := range files {
+			if err := crypto.WritePublicFile(filepath.Join(c.BootstrapDir, name), data); err != nil {
+				return nil, nil, fmt.Errorf("bootstrap %s: %w", name, err)
+			}
+		}
+		logger.Info("bootstrap do agente local publicado", "dir", c.BootstrapDir)
+	}
+
+	srv := &http.Server{
+		Addr:              c.Addr,
+		Handler:           hub.Handler(),
+		TLSConfig:         hub.TLSConfig(serverCert),
+		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelDebug),
+	}
+	return hub, srv, nil
+}

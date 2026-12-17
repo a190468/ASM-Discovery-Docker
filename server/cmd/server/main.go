@@ -1,4 +1,4 @@
-// Comando asm-server: API, SPA e (nos próximos PRs) hub WebSocket de agentes.
+// Comando asm-server: API, SPA e hub WebSocket (WSS + mTLS) de agentes.
 //
 // Uso:
 //
@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/a190468/asm-discovery-docker/server/internal/agents"
 	"github.com/a190468/asm-discovery-docker/server/internal/api"
 	"github.com/a190468/asm-discovery-docker/server/internal/buildinfo"
 	"github.com/a190468/asm-discovery-docker/server/internal/webui"
@@ -45,7 +46,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	switch cmd {
 	case "serve":
 		logger := newLogger(stderr, getenv("ASM_LOG_LEVEL"))
-		if err := serve(addr, logger); err != nil {
+		if err := serve(addr, agentConfigFromEnv(getenv), logger); err != nil {
 			logger.Error("servidor encerrado com erro", "err", err)
 			return 1
 		}
@@ -65,27 +66,46 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	}
 }
 
-func serve(addr string, logger *slog.Logger) error {
+func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	var hub *agents.Hub
+	var agentSrv *http.Server
+	if ac.Addr != "off" {
+		var err error
+		if hub, agentSrv, err = setupAgents(ac, logger); err != nil {
+			return err
+		}
+	}
+
+	opts := api.Options{
+		Version: buildinfo.Version,
+		Commit:  buildinfo.Commit,
+		UI:      webui.FS(),
+		Logger:  logger,
+	}
+	if hub != nil {
+		opts.Agents = hub
+	}
 	srv := &http.Server{
-		Addr: addr,
-		Handler: api.NewRouter(api.Options{
-			Version: buildinfo.Version,
-			Commit:  buildinfo.Commit,
-			UI:      webui.FS(),
-			Logger:  logger,
-		}),
+		Addr:              addr,
+		Handler:           api.NewRouter(opts),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
 
-	errCh := make(chan error, 1)
+	errCh := make(chan error, 2)
 	go func() {
 		logger.Info("asm-server iniciado", "addr", addr, "version", buildinfo.Version, "commit", buildinfo.Commit)
 		errCh <- srv.ListenAndServe()
 	}()
+	if agentSrv != nil {
+		go func() {
+			logger.Info("listener de agentes (WSS + mTLS) iniciado", "addr", agentSrv.Addr)
+			errCh <- agentSrv.ListenAndServeTLS("", "")
+		}()
+	}
 
 	select {
 	case err := <-errCh:
@@ -96,11 +116,18 @@ func serve(addr string, logger *slog.Logger) error {
 	logger.Info("encerrando asm-server")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return err
+	var errs []error
+	if agentSrv != nil {
+		// Shutdown não fecha conexões sequestradas (WebSocket); Close fecha.
+		errs = append(errs, agentSrv.Close())
 	}
-	if err := <-errCh; err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		errs = append(errs, err)
+	}
+	for _, err := range errs {
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
 	}
 	return nil
 }

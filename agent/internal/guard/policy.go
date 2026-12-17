@@ -1,0 +1,268 @@
+package guard
+
+import (
+	"bytes"
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/netip"
+	"os"
+	"slices"
+
+	"github.com/a190468/asm-discovery-docker/proto"
+	"go.yaml.in/yaml/v3"
+)
+
+// Valores padrão da política local quando o arquivo não define o campo.
+const (
+	DefaultMaxTargetsPerCmd   = 1024
+	DefaultMaxConcurrentConns = 6 // ARCHITECTURE.md §3.2: ~6 conexões por aparelho
+	MaxActiveCheckTimeoutMS   = 10_000
+)
+
+// LocalPolicy é a política do cliente, lida de /etc/asm-agent/policy.yaml
+// (montado somente leitura). O servidor nunca consegue ampliá-la.
+type LocalPolicy struct {
+	// AllowedCIDRs: sub-redes que o agente pode tocar. Vazio = sub-redes
+	// diretamente conectadas às interfaces do host.
+	AllowedCIDRs []string `yaml:"allowed_cidrs"`
+	// DeniedCIDRs: exceções dentro das permitidas (ex.: rede de OT).
+	DeniedCIDRs        []string `yaml:"denied_cidrs"`
+	MaxTargetsPerCmd   int      `yaml:"max_targets_per_cmd"`
+	MaxConcurrentConns int      `yaml:"max_concurrent_conns"`
+	// AllowedPorts vazio = qualquer porta.
+	AllowedPorts []int `yaml:"allowed_ports"`
+	// ActiveScanEnabled é o kill-switch do Scan Ativo. Padrão: desligado.
+	ActiveScanEnabled bool `yaml:"active_scan_enabled"`
+	// AllowRemoteUpdate: se o agente aceita UPDATE (ainda não implementado no v1).
+	AllowRemoteUpdate bool `yaml:"allow_remote_update"`
+}
+
+// LoadLocalPolicy lê o arquivo de política. Arquivo ausente = padrões seguros.
+// Campos desconhecidos são erro, para que um erro de digitação no kill-switch não
+// passe despercebido.
+func LoadLocalPolicy(path string) (LocalPolicy, error) {
+	var p LocalPolicy
+	data, err := os.ReadFile(path) //nolint:gosec // caminho vem da configuração do operador
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return p, fmt.Errorf("ler política local %s: %w", path, err)
+	default:
+		dec := yaml.NewDecoder(bytes.NewReader(data))
+		dec.KnownFields(true)
+		if err := dec.Decode(&p); err != nil && !errors.Is(err, io.EOF) {
+			return p, fmt.Errorf("política local %s inválida: %w", path, err)
+		}
+	}
+	p.MaxTargetsPerCmd = cmp.Or(max(p.MaxTargetsPerCmd, 0), DefaultMaxTargetsPerCmd)
+	p.MaxConcurrentConns = cmp.Or(max(p.MaxConcurrentConns, 0), DefaultMaxConcurrentConns)
+	return p, nil
+}
+
+// Effective é a política em vigor: interseção da local com a do servidor.
+type Effective struct {
+	Allowed            []netip.Prefix
+	Denied             []netip.Prefix
+	MaxTargetsPerCmd   int
+	MaxConcurrentConns int
+	// AllowedPorts nil = qualquer porta.
+	AllowedPorts        map[int]bool
+	ActiveScanEnabled   bool
+	ScanIntervalSeconds int
+}
+
+// ConnectedSubnets lista as sub-redes das interfaces ativas do host, sem
+// loopback nem link-local. É o padrão de allowed_cidrs.
+func ConnectedSubnets() ([]netip.Prefix, error) {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil, err
+	}
+	var out []netip.Prefix
+	for _, a := range addrs {
+		ipn, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		p, err := netip.ParsePrefix(ipn.String())
+		if err != nil {
+			continue
+		}
+		ip := p.Addr()
+		if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsMulticast() {
+			continue
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
+}
+
+// Resolve converte a política local na Effective inicial (sem política do servidor).
+// connected é usado quando allowed_cidrs está vazio.
+func (l LocalPolicy) Resolve(connected func() ([]netip.Prefix, error)) (Effective, error) {
+	var e Effective
+	var err error
+	if len(l.AllowedCIDRs) == 0 {
+		if e.Allowed, err = connected(); err != nil {
+			return e, fmt.Errorf("listar sub-redes conectadas: %w", err)
+		}
+	} else if e.Allowed, err = parsePrefixes(l.AllowedCIDRs); err != nil {
+		return e, fmt.Errorf("allowed_cidrs: %w", err)
+	}
+	if e.Denied, err = parsePrefixes(l.DeniedCIDRs); err != nil {
+		return e, fmt.Errorf("denied_cidrs: %w", err)
+	}
+	if len(l.AllowedPorts) > 0 {
+		e.AllowedPorts = map[int]bool{}
+		for _, port := range l.AllowedPorts {
+			if port < 1 || port > 65535 {
+				return e, fmt.Errorf("allowed_ports: porta inválida %d", port)
+			}
+			e.AllowedPorts[port] = true
+		}
+	}
+	e.MaxTargetsPerCmd = cmp.Or(max(l.MaxTargetsPerCmd, 0), DefaultMaxTargetsPerCmd)
+	e.MaxConcurrentConns = cmp.Or(max(l.MaxConcurrentConns, 0), DefaultMaxConcurrentConns)
+	e.ActiveScanEnabled = l.ActiveScanEnabled
+	return e, nil
+}
+
+// Intersect aplica a política do servidor sobre a local. O resultado nunca é
+// mais permissivo que local em nenhum campo.
+func (e Effective) Intersect(s proto.Policy) (Effective, error) {
+	local := e
+	out := local
+	out.ScanIntervalSeconds = s.ScanIntervalSeconds
+
+	if len(s.AllowedCIDRs) > 0 {
+		srv, err := parsePrefixes(s.AllowedCIDRs)
+		if err != nil {
+			return local, fmt.Errorf("allowed_cidrs do servidor: %w", err)
+		}
+		out.Allowed = nil
+		for _, a := range local.Allowed {
+			for _, b := range srv {
+				if p, ok := intersectPrefix(a, b); ok && !slices.Contains(out.Allowed, p) {
+					out.Allowed = append(out.Allowed, p)
+				}
+			}
+		}
+	}
+	if s.MaxTargetsPerCmd > 0 {
+		out.MaxTargetsPerCmd = min(local.MaxTargetsPerCmd, s.MaxTargetsPerCmd)
+	}
+	if s.MaxConcurrentConns > 0 {
+		out.MaxConcurrentConns = min(local.MaxConcurrentConns, s.MaxConcurrentConns)
+	}
+	if len(s.AllowedPorts) > 0 {
+		out.AllowedPorts = map[int]bool{}
+		for _, port := range s.AllowedPorts {
+			if local.AllowedPorts == nil || local.AllowedPorts[port] {
+				out.AllowedPorts[port] = true
+			}
+		}
+	}
+	out.ActiveScanEnabled = local.ActiveScanEnabled && s.ActiveScanEnabled
+	return out, nil
+}
+
+// CheckTargets valida as sub-redes de um RUN_SCAN.
+func (e Effective) CheckTargets(cidrs []string) error {
+	if len(cidrs) == 0 {
+		return errors.New("nenhum alvo")
+	}
+	ps, err := parsePrefixes(cidrs)
+	if err != nil {
+		return err
+	}
+	var total uint64
+	for _, p := range ps {
+		if err := e.checkPrefix(p); err != nil {
+			return err
+		}
+		hostBits := p.Addr().BitLen() - p.Bits()
+		if hostBits >= 32 {
+			return fmt.Errorf("%s tem endereços demais", p)
+		}
+		total += 1 << hostBits
+	}
+	if total > uint64(e.MaxTargetsPerCmd) { //nolint:gosec // MaxTargetsPerCmd > 0 garantido
+		return fmt.Errorf("%d alvos excedem max_targets_per_cmd=%d", total, e.MaxTargetsPerCmd)
+	}
+	return nil
+}
+
+// CheckActive valida um EXEC_ACTIVE_CHECK. Retorna errKillSwitch se o Scan
+// Ativo estiver desligado.
+func (e Effective) CheckActive(c proto.ActiveCheck) error {
+	if !e.ActiveScanEnabled {
+		return errKillSwitch
+	}
+	switch c.Check {
+	case proto.CheckTCPConnect, proto.CheckBannerGrab, proto.CheckHTTPGet:
+	default:
+		return fmt.Errorf("check %q fora da lista fixa", c.Check)
+	}
+	ip, err := netip.ParseAddr(c.Target)
+	if err != nil {
+		return fmt.Errorf("alvo inválido %q", c.Target)
+	}
+	if err := e.checkPrefix(netip.PrefixFrom(ip.Unmap(), ip.Unmap().BitLen())); err != nil {
+		return err
+	}
+	if c.Port < 1 || c.Port > 65535 {
+		return fmt.Errorf("porta inválida %d", c.Port)
+	}
+	if e.AllowedPorts != nil && !e.AllowedPorts[c.Port] {
+		return fmt.Errorf("porta %d fora de allowed_ports", c.Port)
+	}
+	if c.TimeoutMS < 0 || c.TimeoutMS > MaxActiveCheckTimeoutMS {
+		return fmt.Errorf("timeout_ms %d acima do limite local de %d", c.TimeoutMS, MaxActiveCheckTimeoutMS)
+	}
+	return nil
+}
+
+func (e Effective) checkPrefix(p netip.Prefix) error {
+	inside := false
+	for _, a := range e.Allowed {
+		if a.Bits() <= p.Bits() && a.Contains(p.Addr()) {
+			inside = true
+			break
+		}
+	}
+	if !inside {
+		return fmt.Errorf("%s fora de allowed_cidrs", p)
+	}
+	for _, d := range e.Denied {
+		if d.Overlaps(p) {
+			return fmt.Errorf("%s cruza denied_cidrs (%s)", p, d)
+		}
+	}
+	return nil
+}
+
+func parsePrefixes(in []string) ([]netip.Prefix, error) {
+	out := make([]netip.Prefix, 0, len(in))
+	for _, s := range in {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return nil, fmt.Errorf("CIDR inválido %q", s)
+		}
+		out = append(out, netip.PrefixFrom(p.Addr().Unmap(), p.Bits()).Masked())
+	}
+	return out, nil
+}
+
+// intersectPrefix: dois prefixos CIDR ou são disjuntos ou um contém o outro.
+func intersectPrefix(a, b netip.Prefix) (netip.Prefix, bool) {
+	if !a.Overlaps(b) {
+		return netip.Prefix{}, false
+	}
+	if a.Bits() >= b.Bits() {
+		return a, true
+	}
+	return b, true
+}

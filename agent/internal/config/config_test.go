@@ -1,24 +1,40 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func env(m map[string]string) func(string) string {
 	return func(k string) string { return m[k] }
 }
 
+func base(extra map[string]string) map[string]string {
+	m := map[string]string{
+		"ASM_SERVER_CA_FILE":      "/run/asm-bootstrap/ca.crt",
+		"ASM_COMMAND_PUBKEY_FILE": "/run/asm-bootstrap/command.pub",
+	}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return m
+}
+
 func TestFromEnvDefaults(t *testing.T) {
-	c, err := FromEnv(env(nil))
+	c, err := FromEnv(env(base(nil)))
 	if err != nil {
 		t.Fatalf("erro inesperado: %v", err)
 	}
 	if c.ServerURL.String() != DefaultServerURL {
 		t.Errorf("ServerURL = %q", c.ServerURL)
 	}
-	if c.DataDir != DefaultDataDir {
-		t.Errorf("DataDir = %q", c.DataDir)
+	if c.DataDir != DefaultDataDir || c.PolicyFile != DefaultPolicyFile || c.LogLevel != "info" {
+		t.Errorf("padrões: %+v", c)
 	}
-	if c.LogLevel != "info" {
-		t.Errorf("LogLevel = %q", c.LogLevel)
+	if got := c.EnrollURL(); got != "https://127.0.0.1:8443/v1/enroll" {
+		t.Errorf("EnrollURL = %q", got)
 	}
 }
 
@@ -28,28 +44,62 @@ func TestServerURL(t *testing.T) {
 		wantOK bool
 	}{
 		{"wss://asm.exemplo.com.br/ws/agent", true},
-		{"ws://127.0.0.1:8080/ws/agent", true},
-		{"ws://localhost:8080/ws/agent", true},
-		{"ws://[::1]:8080/ws/agent", true},
-		{"ws://192.168.0.10:8080/ws/agent", false}, // sem TLS fora do loopback
+		{"wss://asm.exemplo.com.br", true}, // caminho padrão
+		{"wss://127.0.0.1:8443/ws/agent", true},
+		{"ws://127.0.0.1:8080/ws/agent", false}, // sem TLS, nem em loopback
 		{"https://asm.exemplo.com.br", false},
 		{"wss://", false},
 		{"::nao-e-url", false},
 	}
 	for _, tc := range tests {
-		_, err := FromEnv(env(map[string]string{"ASM_SERVER_URL": tc.url}))
+		_, err := FromEnv(env(base(map[string]string{"ASM_SERVER_URL": tc.url})))
 		if (err == nil) != tc.wantOK {
 			t.Errorf("ASM_SERVER_URL=%q: err = %v, quer ok=%v", tc.url, err, tc.wantOK)
 		}
 	}
 }
 
+func TestTrustIsRequired(t *testing.T) {
+	_, err := FromEnv(env(map[string]string{"ASM_COMMAND_PUBKEY_FILE": "/x"}))
+	if err == nil || !strings.Contains(err.Error(), "ASM_SERVER_CA_FILE") {
+		t.Errorf("sem CA nem pin deveria falhar: %v", err)
+	}
+	if _, err := FromEnv(env(map[string]string{"ASM_COMMAND_PUBKEY_FILE": "/x", "ASM_SERVER_PIN": "sha256/abc="})); err != nil {
+		t.Errorf("só pin deveria bastar: %v", err)
+	}
+	if _, err := FromEnv(env(map[string]string{"ASM_COMMAND_PUBKEY_FILE": "/x", "ASM_SERVER_PIN": "abc"})); err == nil {
+		t.Error("pin sem prefixo sha256/ deveria falhar")
+	}
+	if _, err := FromEnv(env(map[string]string{"ASM_SERVER_CA_FILE": "/x"})); err == nil {
+		t.Error("sem chave de comando deveria falhar")
+	}
+}
+
 func TestLogLevel(t *testing.T) {
-	if _, err := FromEnv(env(map[string]string{"ASM_LOG_LEVEL": "trace"})); err == nil {
+	if _, err := FromEnv(env(base(map[string]string{"ASM_LOG_LEVEL": "trace"}))); err == nil {
 		t.Error("nível inválido deveria falhar")
 	}
-	c, err := FromEnv(env(map[string]string{"ASM_LOG_LEVEL": "debug"}))
+	c, err := FromEnv(env(base(map[string]string{"ASM_LOG_LEVEL": "debug"})))
 	if err != nil || c.LogLevel != "debug" {
 		t.Errorf("debug: c=%+v err=%v", c, err)
+	}
+}
+
+func TestReadPairingToken(t *testing.T) {
+	c, _ := FromEnv(env(base(nil)))
+	if _, err := c.ReadPairingToken(); err == nil {
+		t.Error("sem token deveria falhar")
+	}
+	c.PairingToken = "abc"
+	if tok, _ := c.ReadPairingToken(); tok != "abc" {
+		t.Errorf("token = %q", tok)
+	}
+	p := filepath.Join(t.TempDir(), "pairing.token")
+	if err := os.WriteFile(p, []byte("do-arquivo\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.PairingTokenFile = p
+	if tok, _ := c.ReadPairingToken(); tok != "do-arquivo" {
+		t.Errorf("arquivo tem precedência e é aparado: %q", tok)
 	}
 }

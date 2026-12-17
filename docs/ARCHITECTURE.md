@@ -89,7 +89,7 @@ Contém a API REST, o servidor da SPA estática (`embed.FS`), o hub WebSocket de
 Container leve (`scratch`/`distroless`, multi-arch `linux/amd64` e `linux/arm64`) com **apenas `CAP_NET_RAW`**:
 - **Local Scheduler & Buffer:**
   - Executa varreduras e sondagens conforme a última política válida recebida, **mesmo sem conexão** com o servidor.
-  - Grava cada resultado num buffer local (SQLite em volume dedicado), com `scan_id` único e `observed_at`. Limite configurável (padrão: 7 dias ou 200 MB, descartando os mais antigos primeiro e registrando a perda).
+  - Grava cada resultado num buffer local em volume dedicado (um arquivo JSON por resultado, gravação atômica), com `result_id` único e `observed_at`. Limite configurável (padrão: 7 dias ou 200 MB, descartando os mais antigos primeiro e registrando a perda).
   - Ao reconectar, envia o buffer em ordem e só apaga após ACK do servidor.
   - Envia heartbeat a cada 30 s quando conectado.
 - **Local Policy Guard (fronteira de confiança):** Ver [§6.2](#62-defesa-do-agente-contra-servidor-comprometido). Toda ordem do servidor passa por aqui antes de executar.
@@ -442,8 +442,8 @@ flowchart LR
     P -->|Permitido| E["Executa com timeout<br/>e rate-limit locais"]
 ```
 
-1. **Canal autenticado nos dois sentidos.** Agente e servidor usam mTLS com CA própria do `asm-server`. Em implantações atrás de proxy que termina TLS, o agente fixa (pinning) a chave pública do servidor e o servidor valida o certificado do agente repassado pelo proxy. O token de pareamento é de uso único e só serve para emitir o certificado do agente.
-2. **Comandos assinados.** Toda ordem (`POLICY`, `RUN_SCAN`, `EXEC_ACTIVE_CHECK`, `UPDATE`) é assinada com uma chave Ed25519 de comando, separada da chave TLS. Cada comando carrega `nonce` e `exp` (validade curta) contra replay. A chave de comando pode ficar fora do host do servidor (ex.: KMS ou HSM) em implantações MSP, de modo que roubar o banco ou o TLS não basta para comandar agentes.
+1. **Canal autenticado nos dois sentidos.** Agente e servidor usam mTLS (TLS 1.3) com CA própria do `asm-server`. O agente autentica o servidor pela CA interna (`ASM_SERVER_CA_FILE`, que substitui as CAs do sistema) e/ou pelo pin da chave pública (`ASM_SERVER_PIN`); sem um dos dois ele não sobe. Em implantações atrás de proxy que termina TLS, o agente fixa (pinning) a chave pública do servidor e o servidor valida o certificado do agente repassado pelo proxy. O token de pareamento é de uso único e só serve para emitir o certificado do agente: o agente gera a própria chave e envia só o CSR, e o `agent_id` vai no CN do certificado.
+2. **Comandos assinados.** Toda ordem (`POLICY`, `PING`, `RUN_SCAN`, `EXEC_ACTIVE_CHECK`, `UPDATE`) é assinada com uma chave Ed25519 de comando, separada da chave TLS. Cada comando carrega `nonce`, `exp` (no máximo 5 min após `ts`) e `to` (o `agent_id` de destino), todos cobertos pela assinatura, contra replay e contra reaproveitar um comando em outro agente. O campo `kid` permite rotacionar a chave com o agente confiando em mais de uma. Comandos emitidos antes de o processo do agente subir são recusados, para que um reinício (que zera o cache de nonces) não reabra a janela de replay. A chave de comando pode ficar fora do host do servidor (ex.: KMS ou HSM) em implantações MSP, de modo que roubar o banco ou o TLS não basta para comandar agentes. A especificação byte a byte está em [`proto/README.md`](../proto/README.md).
 3. **Política local no agente (`/etc/asm-agent/policy.yaml`, somente leitura no container):**
    - `allowed_cidrs`: sub-redes que o agente pode tocar. Padrão: apenas as sub-redes diretamente conectadas às interfaces do escopo.
    - `denied_cidrs`: exceções (ex.: rede de OT, servidores críticos).
@@ -467,7 +467,7 @@ flowchart LR
 ### 6.5 Versionamento do Protocolo e Atualização do Agente
 **Protocolo WSS versionado.** Agentes e servidor vão conviver em versões diferentes.
 - No `HELLO`, o agente informa `proto_min`/`proto_max` e o servidor escolhe a maior versão comum. Sem versão comum, o servidor responde `UPGRADE_REQUIRED` e o agente segue operando offline (buffer) até ser atualizado.
-- Mensagens em JSON (ou Protobuf numa versão futura) com envelope `{type, proto, id, ts, sig, payload}`. Campos novos são opcionais; remoção só em versão maior.
+- Mensagens em JSON (ou Protobuf numa versão futura) com envelope `{type, proto, id, ts, exp, nonce, to, kid, sig, payload}` (os cinco do meio só em comandos). Campos novos são opcionais; remoção só em versão maior. Especificação e vetores de teste em [`proto/`](../proto/README.md).
 - O servidor suporta **pelo menos N-1** versões maiores do protocolo.
 
 **Auto-update do agente.**
@@ -493,6 +493,8 @@ A purga roda em job diário, em lotes, seguida de `VACUUM` incremental no SQLite
 ### 6.7 Modos de `docker-compose` Previstos
 1. **Standalone (LAN única / Homelab) — Marco 1:**
    - Sobe `asm-server` + `asm-agent` (`network_mode: host`) no mesmo `docker-compose.yml`, comunicando localmente pelo mesmo protocolo WSS (em `localhost`, com mTLS gerado automaticamente na primeira execução).
+   - Na primeira execução o servidor cria a CA interna e a chave de comando (volume `asm-server-data`) e publica no volume `asm-bootstrap` o que o agente local precisa: `ca.crt`, `command.pub`, `server.pin` e um `pairing.token` de uso único. O agente monta esse volume somente leitura, pareia e guarda o próprio certificado no volume `asm-agent-data`.
+   - O listener de agentes (`8443`) escuta só em loopback por padrão. A política local vem de `deploy/agent/policy.yaml`, montado somente leitura em `/etc/asm-agent/policy.yaml`.
 2. **Central + Agentes Remotos (Multi-cliente) — Marco 2:**
    - Servidor central com `docker-compose.server.yml` (atrás de Caddy/Traefik com HTTPS/WSS automático).
    - Pontas remotas com `docker-compose.agent.yml` contendo `ASM_SERVER_URL=wss://...`, `ASM_PAIRING_TOKEN=...` (uso único), o fingerprint do servidor para pinning e o volume da política local.
@@ -517,11 +519,14 @@ ASM-Discovery-Docker/
 │   └── compose-smoke.sh            # compose up + /healthz 200 em até 60 s
 ├── docs/
 │   └── ARCHITECTURE.md             # Documentação viva da arquitetura
-├── proto/                          # Contrato do protocolo agente↔servidor (versionado)
+├── proto/                          # Módulo Go do contrato agente↔servidor (envelope, assinatura, vetores em testdata/)
+├── deploy/
+│   └── agent/policy.yaml           # Política local do agente (montada somente leitura)
 ├── server/                         # Módulo Go: asm-server
 │   ├── cmd/server/main.go
 │   ├── internal/
-│   │   ├── api/                    # Rotas REST, Auth, WebSockets (UI + Agentes)
+│   │   ├── api/                    # Rotas REST, Auth, WebSocket de UI
+│   │   ├── agents/                 # Hub WSS de agentes: pareamento, sessão, comandos assinados
 │   │   ├── authz/                  # RBAC por rede e Audit Log
 │   │   ├── domain/                 # Entidades, Regras de Risco, Guia, Indicadores
 │   │   ├── ingest/                 # Ingestão idempotente, reconciliação de buffer
@@ -537,11 +542,13 @@ ASM-Discovery-Docker/
 │   ├── cmd/agent/main.go
 │   ├── internal/
 │   │   ├── scheduler/              # Agendador local (10m / 24h) a partir da política
-│   │   ├── buffer/                 # Buffer local SQLite com reenvio após ACK
+│   │   ├── buffer/                 # Buffer local (arquivo por resultado) com reenvio após ACK
+│   │   ├── identity/               # Chave e certificado mTLS do agente, pareamento
 │   │   ├── guard/                  # Política local, allowlist, kill-switch, verificação de assinatura
 │   │   ├── discovery/              # ARP, mDNS, SSDP, NetBIOS, OUI, Gateway MAC
 │   │   ├── prober/                 # Scanner TCP (94) e UDP (10) com rate-limit
 │   │   ├── checks/                 # Risk checks, Router UPnP/DNS, Shodan/ipify
+│   │   ├── commands/               # Execução dos comandos aprovados (stubs até os PRs de coleta)
 │   │   ├── active/                 # Executor de lista fixa do Scan Ativo
 │   │   ├── guest/                  # Teste de isolamento (2ª interface / efêmero)
 │   │   └── transport/              # Cliente WSS outbound, mTLS, negociação de protocolo
@@ -665,3 +672,4 @@ flowchart LR
 | 1 | — | Documento inicial (paridade completa v0.8.5 no primeiro marco). |
 | 2 | 2026-12-17 | **Segurança:** mTLS/pinning, comandos assinados Ed25519 com nonce/exp, política local no agente (allowlist, limites, kill-switch do Scan Ativo), novo diagrama de fronteira de confiança. **Agente autônomo:** scheduler local, buffer offline com reenvio idempotente, heartbeat, estado *Desconhecido* separado de *Ausente* (novo diagrama de estados). **RBAC:** papéis por rede (`ROLE_BINDINGS`), papel global `owner`, `AUDIT_LOG`. **Modelo de dados:** agente N:N roteador (`AGENT_SCOPES`), aparelho lógico + `DEVICE_MACS`, `PORT_STATES` no ER, `GUEST_TOKENS`, `presence_state`, `observed_at`, `retention_days`. **Containers:** removido `NET_ADMIN`; só `NET_RAW` + `no-new-privileges`. **Operação:** token de visitante de uso único com TTL de 15 min, limitação do `ASM_MASTER_KEY` documentada, versionamento do protocolo WSS (N-1), estratégia de atualização do agente, política de retenção e purga. **Escopo:** paridade substituída por 5 marcos, Marco 1 como fatia vertical standalone. **Novas seções:** Premissas a validar (§9) e ADRs (§10), incluindo Go vs Rust. |
 | 2.1 | 2026-12-17 | Esqueleto do repositório (Marco 1, PR 1): §6.1 explica por que o agente roda como UID 0 só com `NET_RAW`; §7 inclui CI, `scripts/`, `CONTRIBUTING.md` e `server/internal/webui/`. |
+| 2.2 | 2026-12-17 | Protocolo WSS v1 (Marco 1, PR 2): §6.2 detalha pareamento (CSR + token de uso único), campos `to`/`kid` assinados e recusa de comandos anteriores ao início do agente; §6.5 lista o envelope completo e aponta para `proto/README.md`; §6.7 descreve o bootstrap do modo standalone (volumes e porta 8443 em loopback); §3.2 troca o buffer SQLite por um arquivo por resultado (sem dependência nova; reavaliar se o volume crescer); §7 inclui `proto/` como módulo Go, `deploy/agent/policy.yaml`, `server/internal/agents/` e `agent/internal/{identity,commands}/`. |

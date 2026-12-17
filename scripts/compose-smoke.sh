@@ -4,14 +4,18 @@
 # 1. Faz o build das imagens (fora da contagem de tempo).
 # 2. Sobe a stack e exige GET /healthz = 200 em até $TIMEOUT segundos.
 # 3. Confere que o asm-agent está rodando (não saiu nem está reiniciando).
-# 4. Derruba tudo, inclusive volumes, a menos que KEEP_UP=1.
+# 4. Exige que o agente pareie, conecte por WSS + mTLS e responda a um PING
+#    assinado (GET /api/agents com connected=true e last_ping_ok), em até
+#    $AGENT_TIMEOUT segundos.
+# 5. Derruba tudo, inclusive volumes, a menos que KEEP_UP=1.
 #
-# Uso: scripts/compose-smoke.sh   (variáveis: TIMEOUT=60, ASM_HTTP_PORT=8080, KEEP_UP=0)
+# Uso: scripts/compose-smoke.sh   (variáveis: TIMEOUT=60, AGENT_TIMEOUT=60, ASM_HTTP_PORT=8080, KEEP_UP=0)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 TIMEOUT="${TIMEOUT:-60}"
+AGENT_TIMEOUT="${AGENT_TIMEOUT:-60}"
 PORT="${ASM_HTTP_PORT:-8080}"
 URL="http://127.0.0.1:${PORT}/healthz"
 COMPOSE=(docker compose -f docker-compose.yml)
@@ -64,4 +68,22 @@ if [[ "$state" != "running" || "$restarts" != "0" ]]; then
 fi
 echo "OK: asm-agent rodando (restarts=0)"
 
-# TODO(Marco 1, PR do protocolo WSS): exigir que o agente apareça conectado no servidor.
+AGENTS_URL="http://127.0.0.1:${PORT}/api/agents"
+echo "==> agente conectado e PING assinado respondido (limite de ${AGENT_TIMEOUT}s)"
+start=$(date +%s)
+until curl -s "$AGENTS_URL" | jq -e '[.agents[] | select(.connected and .last_ping_ok != null)] | length >= 1' >/dev/null; do
+  if (( $(date +%s) - start >= AGENT_TIMEOUT )); then
+    echo "ERRO: nenhum agente conectado com PING assinado ok em ${AGENT_TIMEOUT}s" >&2
+    curl -s "$AGENTS_URL" >&2 || true
+    exit 1
+  fi
+  sleep 1
+done
+curl -s "$AGENTS_URL" | jq -c '.agents[]'
+
+# Nenhum comando do servidor pode ter sido recusado pelo agente no caminho feliz.
+if curl -s "$AGENTS_URL" | jq -e '[.agents[] | select(.last_rejection != null)] | length > 0' >/dev/null; then
+  echo "ERRO: o agente recusou um comando do servidor" >&2
+  exit 1
+fi
+echo "OK: agente pareado, conectado por WSS + mTLS e aceitando comandos assinados"

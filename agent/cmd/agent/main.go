@@ -1,7 +1,9 @@
 // Comando asm-agent: coletor de rede L2/L3 que roda no host Linux do cliente.
 //
-// Neste esqueleto o agente só valida a configuração e fica em execução até receber
-// SIGTERM. Transporte WSS, scheduler, buffer e descoberta entram nos PRs seguintes.
+// Ao iniciar, o agente lê a política local, carrega (ou obtém por pareamento) o
+// certificado mTLS e abre a sessão WSS outbound com o servidor, reconectando
+// sozinho. Comandos só executam depois de passar pelo guard (assinatura +
+// política local). Neste PR os comandos são stubs, sem coleta real.
 //
 // Uso:
 //
@@ -11,15 +13,26 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
+	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
+	"time"
 
+	"github.com/a190468/asm-discovery-docker/agent/internal/buffer"
 	"github.com/a190468/asm-discovery-docker/agent/internal/buildinfo"
+	"github.com/a190468/asm-discovery-docker/agent/internal/commands"
 	"github.com/a190468/asm-discovery-docker/agent/internal/config"
+	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
+	"github.com/a190468/asm-discovery-docker/agent/internal/identity"
+	"github.com/a190468/asm-discovery-docker/agent/internal/transport"
+	"github.com/a190468/asm-discovery-docker/proto"
 )
 
 func main() {
@@ -48,8 +61,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			"server_url", cfg.ServerURL.Redacted(),
 			"data_dir", cfg.DataDir,
 		)
-		logger.Warn("transporte WSS ainda não implementado; o agente fica ocioso até o próximo PR do Marco 1")
-		<-ctx.Done()
+		if err := runAgent(ctx, cfg, logger); err != nil {
+			logger.Error("asm-agent encerrado com erro", "err", err)
+			return 1
+		}
 		logger.Info("encerrando asm-agent")
 		return 0
 	case "version":
@@ -58,6 +73,104 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 	default:
 		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use run ou version)\n", cmd)
 		return 2
+	}
+}
+
+func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
+	local, err := guard.LoadLocalPolicy(cfg.PolicyFile)
+	if err != nil {
+		return err
+	}
+	eff, err := local.Resolve(guard.ConnectedSubnets)
+	if err != nil {
+		return err
+	}
+	logger.Info("política local carregada", "file", cfg.PolicyFile, "allowed", eff.Allowed, "denied", eff.Denied,
+		"active_scan_enabled", eff.ActiveScanEnabled, "max_targets_per_cmd", eff.MaxTargetsPerCmd)
+
+	pubPEM, err := os.ReadFile(cfg.CommandPubKeyFile)
+	if err != nil {
+		return fmt.Errorf("ler chave de comando: %w", err)
+	}
+	keys, err := proto.ParsePublicKeysPEM(pubPEM)
+	if err != nil {
+		return fmt.Errorf("chave de comando: %w", err)
+	}
+
+	id, err := ensureIdentity(ctx, cfg, logger)
+	if err != nil || id == nil {
+		return err // nil, nil = contexto cancelado durante o pareamento
+	}
+
+	g, err := guard.New(guard.Options{Keys: keys, AgentID: id.AgentID, Local: eff})
+	if err != nil {
+		return err
+	}
+	buf, err := buffer.Open(filepath.Join(cfg.DataDir, "buffer"), buffer.Options{})
+	if err != nil {
+		return err
+	}
+	tlsCfg, err := transport.TLSConfig(cfg.ServerCAFile, cfg.ServerPin, &id.Cert)
+	if err != nil {
+		return err
+	}
+	client := transport.New(transport.Options{
+		URL:          cfg.ServerURL.String(),
+		TLS:          tlsCfg,
+		AgentID:      id.AgentID,
+		AgentVersion: buildinfo.Version,
+		Guard:        g,
+		Buffer:       buf,
+		Exec:         commands.Stub{},
+		Logger:       logger,
+	})
+	return client.Run(ctx)
+}
+
+// ensureIdentity carrega o certificado do agente ou faz o pareamento, tentando
+// de novo enquanto o servidor não responder.
+func ensureIdentity(ctx context.Context, cfg config.Config, logger *slog.Logger) (*identity.Identity, error) {
+	dir := filepath.Join(cfg.DataDir, "identity")
+	id, err := identity.Load(dir)
+	if err == nil {
+		logger.Info("identidade carregada", "agent_id", id.AgentID, "cert_not_after", id.NotAfter)
+		if time.Until(id.NotAfter) < 30*24*time.Hour {
+			logger.Warn("certificado do agente vence em menos de 30 dias; renovação automática ainda não implementada")
+		}
+		return id, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+
+	token, err := cfg.ReadPairingToken()
+	if err != nil {
+		return nil, err
+	}
+	tlsCfg, err := transport.TLSConfig(cfg.ServerCAFile, cfg.ServerPin, nil)
+	if err != nil {
+		return nil, err
+	}
+	client := &http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{TLSClientConfig: tlsCfg}}
+	backoff := time.Second
+	for {
+		id, err := identity.Enroll(ctx, client, cfg.EnrollURL(), token, buildinfo.Version, dir)
+		if err == nil {
+			logger.Info("agente pareado com o servidor", "agent_id", id.AgentID)
+			return id, nil
+		}
+		var ee *identity.EnrollError
+		if errors.As(err, &ee) && ee.Status < 500 {
+			// Token recusado não melhora com retry: precisa de token novo.
+			return nil, err
+		}
+		logger.Warn("pareamento falhou; tentando de novo", "err", err, "retry_in", backoff.String())
+		select {
+		case <-ctx.Done():
+			return nil, nil
+		case <-time.After(backoff + time.Duration(rand.Int64N(int64(backoff/5)+1))): //nolint:gosec // jitter
+		}
+		backoff = min(backoff*2, time.Minute)
 	}
 }
 

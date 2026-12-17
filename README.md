@@ -4,18 +4,20 @@ Versão Docker + interface web do **ASM-Discovery**: inventário e monitoramento
 aparelhos em redes locais, com sondagem de portas, eventos e checagens de risco. A
 referência funcional é a v0.8.5.
 
-> **Estado:** esqueleto do Marco 1. Já existem a estrutura do repositório, o CI com a
-> Definition of Done, as imagens multi-arch e o `docker compose` standalone com `/healthz`.
-> Descoberta, sondagem, protocolo WSS e telas chegam nos próximos PRs.
+> **Estado:** Marco 1 em andamento. Já existem o CI com a Definition of Done, as imagens
+> multi-arch, o `docker compose` standalone e o protocolo WSS v1 entre agente e servidor
+> (mTLS, comandos assinados, política local com kill-switch, buffer com reenvio). Os
+> comandos ainda são stubs: descoberta, sondagem de portas e telas chegam nos próximos PRs.
 
 ## Componentes
 
 | Diretório | O que é |
 | :--- | :--- |
-| [`server/`](server) | `asm-server` (Go): API, SPA embutida e, em breve, hub WebSocket dos agentes |
+| [`server/`](server) | `asm-server` (Go): API, SPA embutida, CA interna e hub WSS dos agentes |
 | [`agent/`](agent) | `asm-agent` (Go): coletor L2/L3 em `network_mode: host`, só com `NET_RAW` |
 | [`web/`](web) | `asm-web`: SPA React + TypeScript + Tailwind (Vite) |
-| [`proto/`](proto) | Contrato versionado agente ↔ servidor |
+| [`proto/`](proto) | Contrato versionado agente ↔ servidor (módulo Go compartilhado + especificação) |
+| [`deploy/agent/policy.yaml`](deploy/agent/policy.yaml) | Política local do agente (allowlist, limites, kill-switch) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Arquitetura, ADRs e roadmap por marcos |
 
 ## Subir em modo standalone
@@ -28,10 +30,26 @@ enxerga a LAN.
 docker compose up -d --build
 curl http://localhost:8080/healthz
 # {"status":"ok","version":"dev","commit":"unknown","time":"..."}
+curl http://localhost:8080/api/agents
+# {"agents":[{"id":"agt_…","connected":true,"proto":1,"last_ping_ok":"…",…}]}
 ```
 
-A interface fica em `http://<host>:8080`. Variáveis úteis: `ASM_HTTP_PORT` (padrão 8080) e
-`ASM_LOG_LEVEL` (`debug`, `info`, `warn`, `error`).
+Na primeira subida o servidor cria a CA interna e a chave de comando (volume
+`asm-server-data`) e entrega ao agente local, pelo volume `asm-bootstrap`, a CA, a chave
+pública de comando e um token de pareamento de uso único. O agente pareia, guarda o
+próprio certificado (volume `asm-agent-data`) e conecta por WSS + mTLS na porta 8443, que
+só escuta em loopback por padrão.
+
+A interface fica em `http://<host>:8080`. Variáveis úteis: `ASM_HTTP_PORT` (padrão 8080),
+`ASM_AGENT_PORT` (padrão 8443), `ASM_LOG_LEVEL` (`debug`, `info`, `warn`, `error`).
+
+O que o agente pode tocar na rede é decidido no host, em
+[`deploy/agent/policy.yaml`](deploy/agent/policy.yaml): sub-redes permitidas e negadas,
+limites e o kill-switch do Scan Ativo (desligado por padrão). O servidor só consegue
+restringir essa política, nunca ampliar.
+
+> `GET /api/agents` ainda não exige login. A autenticação chega no PR de interface do
+> Marco 1; até lá, não exponha a porta 8080 fora da rede de gestão.
 
 ## Desenvolvimento
 

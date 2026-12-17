@@ -1,0 +1,27 @@
+# Política local do asm-agent (ARCHITECTURE.md §6.2).
+#
+# Este arquivo fica no host do cliente e é montado SOMENTE LEITURA no container
+# (/etc/asm-agent/policy.yaml). O servidor pode restringir o que está aqui, nunca
+# ampliar: a política efetiva é a interseção das duas. Campos desconhecidos fazem
+# o agente recusar a partida, para que um erro de digitação não passe despercebido.
+
+# Sub-redes que o agente pode tocar. Vazio = sub-redes conectadas às interfaces
+# do host (sem loopback e link-local).
+allowed_cidrs: []
+
+# Exceções dentro das permitidas (ex.: rede de OT, servidores críticos).
+denied_cidrs: []
+
+# Tetos por comando. O servidor não consegue ultrapassá-los.
+max_targets_per_cmd: 1024
+max_concurrent_conns: 6
+
+# Portas que o Scan Ativo pode tocar. Vazio = qualquer porta.
+allowed_ports: []
+
+# Kill-switch do Scan Ativo. Com false, o agente recusa todo EXEC_ACTIVE_CHECK,
+# mesmo assinado. O servidor só enxerga este estado.
+active_scan_enabled: false
+
+# Auto-update remoto (ainda não implementado no protocolo v1).
+allow_remote_update: false

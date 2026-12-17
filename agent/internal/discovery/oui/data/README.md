@@ -10,8 +10,8 @@
 
 ## Fontes
 
-1. **IEEE Registration Authority** (preferida): `oui.csv`, `mam.csv` e `oui36.csv` em
-   `standards-oui.ieee.org`. É a origem dos dados e o mesmo formato que a atualização
+1. **IEEE Registration Authority** (preferida): `oui/oui.csv`, `oui28/mam.csv` e
+   `oui36/oui36.csv` em `standards-oui.ieee.org`. É a origem dos dados e o mesmo formato que a atualização
    via UI vai aceitar (`oui.Parse`). A IEEE publica a lista para consulta pública e não
    traz uma licença explícita de redistribuição. O conteúdo são fatos (prefixo e nome
    da organização), e embuti-lo é prática comum em projetos de licença permissiva,
@@ -45,7 +45,7 @@ A partir de `agent/`:
 
 ```bash
 # IEEE
-for f in oui mam oui36; do curl -fsSL -o /tmp/$f.csv https://standards-oui.ieee.org/$f/$f.csv; done
+for p in oui/oui.csv oui28/mam.csv oui36/oui36.csv; do curl -fsSL -o /tmp/$(basename $p) https://standards-oui.ieee.org/$p; done
 go run ./internal/discovery/oui/gen/main.go -csv /tmp/oui.csv,/tmp/mam.csv,/tmp/oui36.csv -source "IEEE Registration Authority"
 
 # ou oui-data

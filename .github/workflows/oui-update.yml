@@ -53,10 +53,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/oui"
-          for f in oui mam oui36; do
+          # Caminhos publicados pela IEEE: MA-L em oui/, MA-M em oui28/, MA-S em oui36/.
+          for path in oui/oui.csv oui28/mam.csv oui36/oui36.csv; do
+            url="https://standards-oui.ieee.org/$path"
+            echo "Baixando $url"
             curl --fail --silent --show-error --location --retry 3 --retry-delay 10 --max-time 120 \
               --user-agent "asm-discovery-oui-update (+https://github.com/${{ github.repository }})" \
-              --output "$RUNNER_TEMP/oui/$f.csv" "https://standards-oui.ieee.org/$f/$f.csv"
+              --output "$RUNNER_TEMP/oui/$(basename "$path")" "$url" \
+              || { echo "::warning::Falha ao baixar $url da IEEE"; exit 1; }
           done
           ls -l "$RUNNER_TEMP/oui"
 
@@ -77,6 +81,7 @@ jobs:
         working-directory: agent
         run: |
           set -euo pipefail
+          echo "::warning::A IEEE falhou nesta execução (download ou validação); usando o oui-data como alternativa."
           git checkout -- "../$DATA_DIR"
           cd "$RUNNER_TEMP"
           npm pack oui-data --silent

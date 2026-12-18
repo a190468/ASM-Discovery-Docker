@@ -4,7 +4,7 @@ import { useLang } from '../i18n/i18n';
 export function LangToggle() {
   const { lang, setLang } = useLang();
   return (
-    <div className="flex overflow-hidden rounded-md border border-[#D2D2D7] text-[11px] font-semibold" role="group" aria-label="Idioma / Language">
+    <div className="flex shrink-0 overflow-hidden rounded-md border border-[#D2D2D7] text-[11px] font-semibold" role="group" aria-label="Idioma / Language">
       {(['pt', 'en'] as const).map((l) => (
         <button
           key={l}

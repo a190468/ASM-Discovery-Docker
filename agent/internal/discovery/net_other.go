@@ -13,7 +13,10 @@ var errUnsupported = errors.New("descoberta L2 só é suportada em Linux")
 
 // SystemNet só funciona em Linux. Nos outros sistemas compila para permitir
 // desenvolvimento e testes, mas toda operação falha.
-type SystemNet struct{ ProcNet string }
+type SystemNet struct {
+	ProcNet string
+	Skip    []string
+}
 
 func (SystemNet) Interfaces() ([]Iface, error)    { return nil, errUnsupported }
 func (SystemNet) ARPTable() ([]ARPEntry, error)   { return nil, errUnsupported }

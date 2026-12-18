@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
+	"github.com/a190468/asm-discovery-docker/agent/internal/isolation"
 	"github.com/a190468/asm-discovery-docker/agent/internal/prober"
 	"github.com/a190468/asm-discovery-docker/agent/internal/router"
 	"github.com/a190468/asm-discovery-docker/proto"
@@ -41,6 +42,11 @@ type RiskRunner interface {
 	Run(ctx context.Context, tasks []proto.RiskTask) []proto.RiskTaskResult
 }
 
+// IsolationRunner executa o teste de isolamento (isolation.Tester).
+type IsolationRunner interface {
+	Run(ctx context.Context, req isolation.Request) *proto.IsolationResult
+}
+
 // PublicIPFunc consulta o IP público (router.Checker.PublicIP).
 type PublicIPFunc func(ctx context.Context) proto.PublicIPInfo
 
@@ -62,6 +68,8 @@ type Runner struct {
 	// público quando o RISK_CHECK pede e a política local permite.
 	Risk     RiskRunner
 	PublicIP PublicIPFunc
+	// Isolation nil = ISOLATION_TEST devolve erro de interface ausente.
+	Isolation IsolationRunner
 }
 
 // Execute devolve o RESULT do comando, ou nil para POLICY.
@@ -102,6 +110,8 @@ func (s *Runner) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Res
 		kind, data = proto.KindRouter, s.router(ctx, c, now)
 	case *proto.RiskCheck:
 		kind, data = proto.KindRisk, s.risk(ctx, c, now)
+	case *proto.IsolationTest:
+		kind, data = proto.KindIsolation, s.isolation(ctx, c, now)
 	case *proto.ActiveCheck:
 		kind, data = proto.KindActiveCheck, map[string]any{"check": c.Check, "target": c.Target, "port": c.Port,
 			"stub": true, "status": "not_implemented"}
@@ -211,4 +221,22 @@ func (s *Runner) risk(ctx context.Context, c *proto.RiskCheck, now func() time.T
 	res.PublicIP = &p
 	res.FinishedAt = now().UnixMilli()
 	return res
+}
+
+// isolationTimeout limita o ISOLATION_TEST (o teste real leva segundos).
+const isolationTimeout = 2 * time.Minute
+
+func (s *Runner) isolation(ctx context.Context, c *proto.IsolationTest, now func() time.Time) *proto.IsolationResult {
+	var eff guard.Effective
+	if s.Policy != nil {
+		eff = s.Policy()
+	}
+	if s.Isolation == nil {
+		t := now().UnixMilli()
+		return &proto.IsolationResult{TestID: c.TestID, DetectOnly: c.DetectOnly, StartedAt: t, FinishedAt: t,
+			Error: proto.IsolationNoInterface, Detail: "stub"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, isolationTimeout)
+	defer cancel()
+	return s.Isolation.Run(ctx, isolation.Request{Test: *c, Interfaces: eff.GuestInterfaces, PortAllowed: eff.PortAllowed})
 }

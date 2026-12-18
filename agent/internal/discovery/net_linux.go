@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"syscall"
 	"time"
 
@@ -24,6 +25,9 @@ type SystemNet struct {
 	// ProcNet padrão: /proc/net (no container com network_mode: host, é o
 	// namespace de rede do host).
 	ProcNet string
+	// Skip: interfaces que a varredura ignora (guest_interfaces da política
+	// local: a rede de visitantes não entra no inventário da principal).
+	Skip []string
 }
 
 func (s SystemNet) procNet(name string) string {
@@ -34,7 +38,7 @@ func (s SystemNet) procNet(name string) string {
 	return dir + "/" + name
 }
 
-func (SystemNet) Interfaces() ([]Iface, error) {
+func (s SystemNet) Interfaces() ([]Iface, error) {
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return nil, err
@@ -43,7 +47,7 @@ func (SystemNet) Interfaces() ([]Iface, error) {
 	for _, ifi := range ifs {
 		if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagLoopback != 0 ||
 			ifi.Flags&net.FlagBroadcast == 0 || len(ifi.HardwareAddr) != 6 ||
-			proto.IsVirtualInterface(ifi.Name) {
+			proto.IsVirtualInterface(ifi.Name) || slices.Contains(s.Skip, ifi.Name) {
 			continue
 		}
 		addrs, err := ifi.Addrs()

@@ -111,6 +111,9 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("PUT /api/networks/{id}/router/manual", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.setRouterManual))))
 	// Centro de Riscos (Marco 3).
 	mux.HandleFunc("GET /api/networks/{id}/indicators", a.authed(a.onNetwork(authz.ActionViewNetwork, a.indicators)))
+	mux.HandleFunc("GET /api/networks/{id}/isolation", a.authed(a.onNetwork(authz.ActionViewNetwork, a.isolation)))
+	mux.HandleFunc("POST /api/networks/{id}/isolation/test", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.runIsolation))))
+	mux.HandleFunc("PUT /api/networks/{id}/isolation/not-applicable", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.setGuestNA))))
 	mux.HandleFunc("GET /api/networks/{id}/risks", a.authed(a.onNetwork(authz.ActionViewNetwork, a.risks)))
 	mux.HandleFunc("POST /api/networks/{id}/risks/check", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.checkRisks))))
 	mux.HandleFunc("PUT /api/networks/{id}/risks/internet-consent",

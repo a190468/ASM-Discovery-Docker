@@ -133,6 +133,8 @@ export interface LiveEvent {
     | 'probe_started'
     | 'probe_finished'
     | 'probe_progress'
+    | 'isolation_started'
+    | 'isolation_finished'
     | 'agent_status'
     | 'router_check_started'
     | 'router_check_finished'
@@ -327,6 +329,57 @@ export interface InternetState {
   at: string;
 }
 
+/** Interface de visitantes do agente (2ª interface). */
+export interface GuestDetect {
+  at: string;
+  agent_id: string;
+  error?: 'no_guest_interface' | 'no_address' | 'no_gateway' | 'socket' | string;
+  detail?: string;
+  interface?: string;
+  guest_ip?: string;
+  guest_subnet?: string;
+  guest_gateway_ip?: string;
+  guest_gateway_mac?: string;
+  /** none, main (está na rede principal), same (mesma faixa), other (pronto). */
+  state: 'none' | 'main' | 'same' | 'other';
+}
+
+export interface IsolationRow {
+  ip: string;
+  device_id?: string;
+  router?: boolean;
+  ping: boolean;
+  open?: number[];
+  tested?: number[];
+  verdict: 'yes' | 'no' | 'other' | 'offline';
+}
+
+export interface IsolationTest {
+  id: number;
+  test_id: string;
+  guest_name: string;
+  interface: string;
+  guest_subnet: string;
+  guest_gateway_mac?: string;
+  started_at: string;
+  finished_at: string;
+  result: 'isolated' | 'leaks' | 'inconclusive';
+  tested: number;
+  reachable: number;
+  same_subnet: boolean;
+  rows: IsolationRow[];
+}
+
+export interface Isolation {
+  main_subnet?: string;
+  targets: number;
+  detect?: GuestDetect;
+  last?: IsolationTest;
+  running: boolean;
+  guest_name?: string;
+  na?: { at: string; reason: string; by?: string };
+}
+
 /** Uma visita (dia com foto) no painel Indicadores. -1 = sem dado. */
 export interface KPIVisit {
   day: string;
@@ -452,6 +505,14 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
         item,
         checked,
       }),
+    isolation: (net: string) => call<Isolation>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/isolation`),
+    runIsolation: (net: string, guestName: string, detectOnly: boolean) =>
+      call<{ test_id: string }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/isolation/test`, {
+        guest_name: guestName,
+        detect_only: detectOnly,
+      }),
+    setGuestNA: (net: string, reason: string) =>
+      call<void>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/isolation/not-applicable`, { reason }),
     indicators: (net: string) => call<Indicators>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/indicators`),
     risks: (net: string) => call<Risks>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/risks`),
     checkRisks: (net: string) => call<{ checks: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/risks/check`, {}),

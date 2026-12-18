@@ -39,13 +39,14 @@ const (
 	TypeProbePorts      = "PROBE_PORTS"
 	TypeRouterCheck     = "ROUTER_CHECK"
 	TypeRiskCheck       = "RISK_CHECK"
+	TypeIsolationTest   = "ISOLATION_TEST"
 )
 
 // IsCommand informa se o tipo é um comando do servidor, que exige assinatura,
 // nonce, exp e destinatário.
 func IsCommand(t string) bool {
 	switch t {
-	case TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck, TypeProbePorts, TypeRouterCheck, TypeRiskCheck:
+	case TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck, TypeProbePorts, TypeRouterCheck, TypeRiskCheck, TypeIsolationTest:
 		return true
 	}
 	return false

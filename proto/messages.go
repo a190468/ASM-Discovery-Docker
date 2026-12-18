@@ -62,6 +62,7 @@ const (
 	KindProbe       = "probe"
 	KindRouter      = "router"
 	KindRisk        = "risk"
+	KindIsolation   = "isolation"
 )
 
 // Result carrega um resultado produzido pelo agente. É idempotente por ResultID:
@@ -574,4 +575,71 @@ type RiskUPnP struct {
 	IGD    bool   `json:"igd,omitempty"`    // a resposta cita InternetGatewayDevice
 	OK200  bool   `json:"ok_200,omitempty"` // começa com HTTP/1.1 200
 	Server string `json:"server,omitempty"`
+}
+
+// Teste de isolamento da rede de visitantes (ISOLATION_TEST, modo "2ª
+// interface"): o host do agente tem uma interface na rede de visitantes,
+// declarada na política local (guest_interfaces). Saindo por ela, o agente
+// tenta alcançar os aparelhos da rede principal (1 ping e até 3 portas TCP já
+// vistas abertas em cada um) e a página do roteador principal. Só conexão:
+// nada é enviado além do SYN e do eco ICMP. O veredito fica no servidor.
+
+// Limites do ISOLATION_TEST (IsolationTester do v0.8.5).
+const (
+	MaxIsolationTargets = 61 // 60 aparelhos + o roteador principal
+	MaxIsolationPorts   = 3
+)
+
+// IsolationTest pede o teste. Com DetectOnly, o agente só informa onde a
+// interface de visitantes está (passo "Conectar"), sem tocar em ninguém.
+type IsolationTest struct {
+	TestID     string            `json:"test_id"`
+	DetectOnly bool              `json:"detect_only,omitempty"`
+	Targets    []IsolationTarget `json:"targets,omitempty"`
+}
+
+// IsolationTarget é um alvo na rede principal.
+type IsolationTarget struct {
+	IP    string `json:"ip"`
+	Ports []int  `json:"ports,omitempty"` // TCP, no máximo MaxIsolationPorts
+}
+
+// Erros de IsolationResult.Error.
+const (
+	IsolationNoInterface = "no_guest_interface" // guest_interfaces vazio ou nenhuma está ligada
+	IsolationNoAddress   = "no_address"         // interface ligada, sem IPv4 (sem DHCP?)
+	IsolationNoGateway   = "no_gateway"         // sem rota padrão nem MAC do gateway na interface
+	IsolationSocket      = "socket"             // falha ao abrir o socket bruto
+)
+
+// IsolationResult é o Result.Data de kind=isolation.
+type IsolationResult struct {
+	TestID     string `json:"test_id"`
+	DetectOnly bool   `json:"detect_only,omitempty"`
+	StartedAt  int64  `json:"started_at"`  // ms Unix
+	FinishedAt int64  `json:"finished_at"` // ms Unix
+	// Error: o teste não rodou (IsolationNo*); os campos abaixo trazem o que
+	// deu para ver.
+	Error  string `json:"error,omitempty"`
+	Detail string `json:"detail,omitempty"`
+
+	Interface       string `json:"interface,omitempty"`
+	GuestIP         string `json:"guest_ip,omitempty"`
+	GuestSubnet     string `json:"guest_subnet,omitempty"`
+	GuestGatewayIP  string `json:"guest_gateway_ip,omitempty"`
+	GuestGatewayMAC string `json:"guest_gateway_mac,omitempty"`
+
+	Targets []IsolationTargetResult `json:"targets,omitempty"`
+}
+
+// IsolationTargetResult é o que respondeu de um alvo. SeenMAC só vem para
+// alvos na mesma sub-rede da interface de visitantes (quem respondeu ao ARP),
+// para o servidor separar o aparelho da casa de outro com o mesmo IP.
+type IsolationTargetResult struct {
+	IP      string `json:"ip"`
+	Ping    bool   `json:"ping"`
+	Open    []int  `json:"open,omitempty"`
+	SeenMAC string `json:"seen_mac,omitempty"`
+	// Skipped: portas fora de allowed_ports, não testadas.
+	Skipped []int `json:"skipped,omitempty"`
 }

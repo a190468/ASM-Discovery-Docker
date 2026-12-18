@@ -203,6 +203,23 @@ Indicadores da v0.8.5 na mesma rede, no mesmo dia.
       verifique os riscos e abra Indicadores: veredito "melhorou", *Resolvidos × novos* conta 1.
 - [ ] Perto da meia-noite, o dia da visita segue o fuso do `TZ` do compose, não o UTC.
 
+### Rede de visitantes (Marco 3)
+
+Precisa de uma 2ª interface no host do agente (Wi-Fi USB, cabo numa porta da rede de visitantes ou
+VLAN) conectada no Wi-Fi de visitantes, e dela em `guest_interfaces` no `deploy/agent/policy.yaml`.
+Compare com o teste de rede de visitantes da v0.8.5 na mesma rede.
+
+- [ ] `asm-agent isolation` (sem argumentos) mostra a interface, o IP, a faixa e o MAC do roteador de
+      visitantes. Sem `guest_interfaces`, responde `no_guest_interface`.
+- [ ] `asm-agent scan` não varre a faixa da interface de visitantes.
+- [ ] Na tela, *Verificar interface* fica verde ("pronto para testar"). Ligando a interface no Wi-Fi
+      principal, aparece "está na rede principal" e *Testar* fica desligado.
+- [ ] Com o isolamento do roteador ligado: resultado "Isolada" e nenhum achado `guest_leak`.
+- [ ] Desligando o isolamento (ou com um roteador sem isolamento): "Vaza", a matriz mostra os
+      aparelhos que responderam e *Riscos da rede* ganha "Rede de visitantes não está isolada".
+      Religando e testando de novo, o achado é resolvido.
+- [ ] Mesmo veredito e mesmos aparelhos alcançáveis que a v0.8.5.
+
 ### Ponta a ponta
 
 - [ ] Com o compose completo de pé (`docker compose up -d`), o log do `asm-agent` mostra

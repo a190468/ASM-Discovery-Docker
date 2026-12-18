@@ -167,6 +167,16 @@ func (e *Engine) Ingest(ctx context.Context, agentID string, r *proto.Result) (d
 			}
 			// Foto do dia para os indicadores (SaveKpiSnapshot do original).
 			return e.saveKPIForAgent(ctx, tx, agentID)
+		case proto.KindIsolation:
+			var ir proto.IsolationResult
+			if err := json.Unmarshal(r.Data, &ir); err != nil {
+				e.log.Warn("ISOLATION_RESULT ilegível; registrado sem aplicar", "result_id", r.ResultID, "err", err)
+				return nil
+			}
+			if err := e.applyIsolation(ctx, tx, agentID, observed, &ir); err != nil {
+				return err
+			}
+			return e.saveKPIForAgent(ctx, tx, agentID)
 		case proto.KindRisk:
 			var rr proto.RiskResult
 			if err := json.Unmarshal(r.Data, &rr); err != nil {

@@ -42,6 +42,10 @@ type LocalPolicy struct {
 	InternetLookupEnabled bool `yaml:"internet_lookup_enabled"`
 	// AllowRemoteUpdate: se o agente aceita UPDATE (ainda não implementado no v1).
 	AllowRemoteUpdate bool `yaml:"allow_remote_update"`
+	// GuestInterfaces: interfaces do host ligadas na rede de visitantes (ex.:
+	// wlan1, eth0.20). Só elas servem ao teste de isolamento, e ficam fora da
+	// varredura da rede principal. Vazio = sem teste de isolamento.
+	GuestInterfaces []string `yaml:"guest_interfaces"`
 }
 
 // LoadLocalPolicy lê o arquivo de política. Arquivo ausente = padrões seguros.
@@ -63,7 +67,42 @@ func LoadLocalPolicy(path string) (LocalPolicy, error) {
 	}
 	p.MaxTargetsPerCmd = cmp.Or(max(p.MaxTargetsPerCmd, 0), DefaultMaxTargetsPerCmd)
 	p.MaxConcurrentConns = cmp.Or(max(p.MaxConcurrentConns, 0), DefaultMaxConcurrentConns)
+	for _, name := range p.GuestInterfaces {
+		if !validIfaceName(name) {
+			return p, fmt.Errorf("política local %s: guest_interfaces: nome de interface inválido %q", path, name)
+		}
+	}
 	return p, nil
+}
+
+// validIfaceName aceita nomes de interface do Linux (até 15 caracteres,
+// letras, dígitos, ".", "-", "_" e "@" de VLAN não).
+func validIfaceName(s string) bool {
+	if s == "" || len(s) > 15 {
+		return false
+	}
+	for _, c := range s {
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '-' || c == '_'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// HostAddrs é o HostAddrs do pacote sem as interfaces de visitantes.
+func (l LocalPolicy) HostAddrs() ([]netip.Prefix, error) { return hostAddrs(l.GuestInterfaces) }
+
+// ConnectedSubnets é o ConnectedSubnets do pacote sem as interfaces de visitantes.
+func (l LocalPolicy) ConnectedSubnets() ([]netip.Prefix, error) {
+	ps, err := l.HostAddrs()
+	if err != nil {
+		return nil, err
+	}
+	for i, p := range ps {
+		ps[i] = p.Masked()
+	}
+	return ps, nil
 }
 
 // Effective é a política em vigor: interseção da local com a do servidor.
@@ -80,6 +119,8 @@ type Effective struct {
 	AutoScanPaused bool
 	// InternetLookupEnabled só vem da política local.
 	InternetLookupEnabled bool
+	// GuestInterfaces só vem da política local.
+	GuestInterfaces []string
 }
 
 // ConnectedSubnets lista as sub-redes das interfaces ativas do host, sem
@@ -99,14 +140,16 @@ func ConnectedSubnets() ([]netip.Prefix, error) {
 // sub-rede (ex.: 192.168.1.10/24), sem loopback, link-local, multicast nem
 // interfaces de container e virtualização local (proto.IsVirtualInterface):
 // as pontes do Docker não são a LAN do cliente.
-func HostAddrs() ([]netip.Prefix, error) {
+func HostAddrs() ([]netip.Prefix, error) { return hostAddrs(nil) }
+
+func hostAddrs(skip []string) ([]netip.Prefix, error) {
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
 	var out []netip.Prefix
 	for _, ifi := range ifs {
-		if ifi.Flags&net.FlagUp == 0 || proto.IsVirtualInterface(ifi.Name) {
+		if ifi.Flags&net.FlagUp == 0 || proto.IsVirtualInterface(ifi.Name) || slices.Contains(skip, ifi.Name) {
 			continue
 		}
 		addrs, err := ifi.Addrs()
@@ -195,6 +238,7 @@ func (l LocalPolicy) Resolve(connected func() ([]netip.Prefix, error)) (Effectiv
 	e.MaxConcurrentConns = cmp.Or(max(l.MaxConcurrentConns, 0), DefaultMaxConcurrentConns)
 	e.ActiveScanEnabled = l.ActiveScanEnabled
 	e.InternetLookupEnabled = l.InternetLookupEnabled
+	e.GuestInterfaces = slices.Clone(l.GuestInterfaces)
 	return e, nil
 }
 
@@ -379,6 +423,48 @@ func (e Effective) CheckRisk(r proto.RiskCheck) error {
 		}
 		if t.Port < 1 || t.Port > 65535 {
 			return fmt.Errorf("porta inválida %d", t.Port)
+		}
+	}
+	return nil
+}
+
+// CheckIsolation valida um ISOLATION_TEST: no máximo MaxIsolationTargets alvos IPv4 dentro de
+// allowed_cidrs e fora de denied_cidrs (são aparelhos da rede principal) e
+// até MaxIsolationPorts portas válidas por alvo. Portas fora de allowed_ports
+// são puladas, não recusam. Sem guest_interfaces o comando passa, mas o
+// agente não manda nada: responde no_guest_interface, para a tela explicar ao
+// técnico como configurar.
+func (e Effective) CheckIsolation(t proto.IsolationTest) error {
+	if t.TestID == "" {
+		return errors.New("test_id vazio")
+	}
+	if t.DetectOnly {
+		if len(t.Targets) > 0 {
+			return errors.New("detect_only não leva alvos")
+		}
+		return nil
+	}
+	if len(t.Targets) == 0 {
+		return errors.New("nenhum alvo")
+	}
+	if len(t.Targets) > proto.MaxIsolationTargets {
+		return fmt.Errorf("%d alvos excedem o limite de %d", len(t.Targets), proto.MaxIsolationTargets)
+	}
+	for _, tg := range t.Targets {
+		ip, err := netip.ParseAddr(tg.IP)
+		if err != nil || !ip.Unmap().Is4() {
+			return fmt.Errorf("alvo inválido %q (só IPv4)", tg.IP)
+		}
+		if err := e.checkPrefix(netip.PrefixFrom(ip.Unmap(), 32)); err != nil {
+			return err
+		}
+		if len(tg.Ports) > proto.MaxIsolationPorts {
+			return fmt.Errorf("%s: %d portas excedem o limite de %d", tg.IP, len(tg.Ports), proto.MaxIsolationPorts)
+		}
+		for _, p := range tg.Ports {
+			if p < 1 || p > 65535 {
+				return fmt.Errorf("porta inválida %d", p)
+			}
 		}
 	}
 	return nil

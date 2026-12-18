@@ -75,7 +75,7 @@ um campo ou mudar seu significado exige nova versão maior.
 | :--- | :--- | :--- | :--- |
 | `HELLO` | agente → servidor | não | `agent_version`, `proto_min`, `proto_max`, `active_scan_enabled`, `buffered` |
 | `HEARTBEAT` | agente → servidor | não | `uptime_seconds`, `buffered`, `dropped` e, opcionais, `activity` (`idle`, `scanning`, `probing`), `next_scan_at` (ms Unix), `scan_interval_seconds` e `auto_scan_paused` do scheduler local. O agente manda um extra quando a atividade muda |
-| `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `probe`, `router`, `risk`, `active_check`), `observed_at`, `data` |
+| `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `probe`, `router`, `risk`, `isolation`, `active_check`), `observed_at`, `data` |
 | `PROBE_PROGRESS` | agente → servidor | não | `probe_id`, `cmd_id`, `done`, `total`, `open` (efêmero: sem buffer e sem `ACK`; o servidor repassa à UI como `probe_progress`) |
 | `CMD_ACK` | agente → servidor | não | `cmd_id`, `status` (`accepted`/`rejected`), `code`, `reason` |
 | `HELLO_ACK` | servidor → agente | não | `proto`, `agent_id`, `heartbeat_seconds` |
@@ -88,6 +88,7 @@ um campo ou mudar seu significado exige nova versão maior.
 | `PROBE_PORTS` | servidor → agente | **sim** | `probe_id`, `targets` (IPs), `tcp_ports?`, `udp_ports?` (subconjunto do catálogo; vazio = catálogo inteiro) |
 | `ROUTER_CHECK` | servidor → agente | **sim** | `check_id`, `gateway_ip`, `public_ip?` (pede o IP público; só vale com `internet_lookup_enabled: true` na política local) |
 | `RISK_CHECK` | servidor → agente | **sim** | `check_id`, `tasks[]` (`ip`, `check`, `port`; no máximo 4096), `public_ip?` (como no `ROUTER_CHECK`) |
+| `ISOLATION_TEST` | servidor → agente | **sim** | `test_id`, `detect_only?` (só descobre a interface de visitantes, sem alvos), `targets[]` (`ip`, `ports[]`; no máximo 61 alvos e 3 portas TCP cada) |
 
 Mensagens agente → servidor dispensam assinatura porque o canal já é autenticado pelo
 certificado mTLS do agente. Mensagens servidor → agente sem assinatura não mandam o
@@ -103,7 +104,8 @@ sub-redes escolhidas. Agentes anteriores recusam `cidrs` vazio. `PROBE_PORTS` ro
 durante a sondagem e devolve um `RESULT` com `kind: probe` (o `PROBE_RESULT`).
 `ROUTER_CHECK` verifica o roteador (só leitura) e devolve um `RESULT` com `kind: router` (o
 `ROUTER_RESULT`, abaixo). `RISK_CHECK` roda as checagens do Centro de Riscos e devolve um `RESULT` com
-`kind: risk` (o `RISK_RESULT`, abaixo). `EXEC_ACTIVE_CHECK` ainda executa um stub (`"stub": true`, sem tocar a rede) até o marco do
+`kind: risk` (o `RISK_RESULT`, abaixo). `ISOLATION_TEST` testa, pela interface de visitantes, se a rede de
+visitantes alcança a principal e devolve um `RESULT` com `kind: isolation` (o `ISOLATION_RESULT`, abaixo). `EXEC_ACTIVE_CHECK` ainda executa um stub (`"stub": true`, sem tocar a rede) até o marco do
 Scan Ativo.
 
 ### `SCAN_RESULT` (`RESULT.data` de `kind: scan`)
@@ -252,3 +254,20 @@ desconhecida, IP fora de `allowed_cidrs` (ou em `denied_cidrs`) e porta inválid
 
 O servidor decide gravidade e confiança, resolve achados abertos cuja checagem chegou ao fim
 e não os achou de novo, e consulta o Shodan InternetDB com o `public_ip` se a rede consentiu.
+
+### `ISOLATION_RESULT` (`RESULT.data` de `kind: isolation`)
+
+Tipos em [`messages.go`](messages.go) (`IsolationTest`, `IsolationTarget`, `IsolationResult`,
+`IsolationTargetResult`); exemplo no [`messages.jsonl`](testdata/v1/messages.jsonl). Regras do teste de
+isolamento da v0.8.5 (ping + até 3 portas TCP por aparelho da rede principal). O agente usa a interface
+listada em `guest_interfaces` na política local e monta os quadros à mão (AF_PACKET, só `NET_RAW`):
+ICMP echo e SYN vão para o MAC do roteador de visitantes (ou direto, por ARP, se o alvo estiver na faixa
+da interface), sem depender da tabela de rotas do host. Nada é enviado com `detect_only`. O guard
+recusa alvo fora de `allowed_cidrs` (ou em `denied_cidrs`) e porta inválida.
+
+| Campo | Descrição |
+| :--- | :--- |
+| `test_id`, `detect_only`, `started_at`, `finished_at` | Do `ISOLATION_TEST` e do relógio do agente (ms Unix) |
+| `error`, `detail` | `no_guest_interface` (nada em `guest_interfaces`, ou interface fora do ar), `no_address` (sem IPv4), `no_gateway` (sem rota padrão ou o roteador não respondeu ao ARP), `socket` |
+| `interface`, `guest_ip`, `guest_subnet`, `guest_gateway_ip`, `guest_gateway_mac` | Onde a interface de visitantes está. O servidor compara faixa e MAC com o roteador principal para dizer se ela está mesmo em outra rede |
+| `targets[]` | Por alvo: `ip`, `ping` (respondeu ao echo), `open[]` (portas que devolveram SYN-ACK), `seen_mac` (alvo na mesma faixa: o MAC que respondeu ao ARP), `skipped[]` (portas barradas por `allowed_ports`) |

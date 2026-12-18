@@ -22,6 +22,10 @@ const (
 	EventRiskStarted      = "risk_check_started"
 	EventRiskFinished     = "risk_check_finished"
 	EventInternetFinished = "internet_check_finished"
+
+	// Rede de visitantes: detecção da interface e teste de isolamento.
+	EventIsolationStarted  = "isolation_started"
+	EventIsolationFinished = "isolation_finished"
 	// EventProbeProgress leva o andamento da sondagem (PROBE_PROGRESS do
 	// agente), para o log da sessão mostrar "Sondando portas: X de Y…".
 	EventProbeProgress = "probe_progress"

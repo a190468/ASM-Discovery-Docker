@@ -60,6 +60,7 @@ const (
 	KindScan        = "scan"
 	KindActiveCheck = "active_check"
 	KindProbe       = "probe"
+	KindRouter      = "router"
 )
 
 // Result carrega um resultado produzido pelo agente. É idempotente por ResultID:
@@ -376,4 +377,106 @@ type ProbeUDP struct {
 	Misses int `json:"misses"`
 	// LastResponseAt é a última resposta vista (ms Unix), inclusive de rodadas anteriores.
 	LastResponseAt int64 `json:"last_response_at"`
+}
+
+// RouterCheck pede a verificação do roteador (ROUTER_CHECK, ARCHITECTURE.md
+// §3.2): DNS do host, UPnP IGD do gateway (descrição e consultas SOAP só de
+// leitura) e, se PublicIP e a política local permitirem, o IP público pela
+// internet (api.ipify.org). Nada é alterado no roteador.
+type RouterCheck struct {
+	CheckID   string `json:"check_id"`
+	GatewayIP string `json:"gateway_ip"`
+	// PublicIP pede a consulta do IP público. O agente só faz se a política
+	// local tiver internet_lookup_enabled: true; senão responde "disabled".
+	PublicIP bool `json:"public_ip,omitempty"`
+}
+
+// Estados de RouterResult.UPnP.
+const (
+	UPnPYes     = "yes"     // o gateway respondeu ao M-SEARCH IGD
+	UPnPNo      = "no"      // sem resposta no prazo
+	UPnPSkipped = "skipped" // não testado (porta 1900 fora de allowed_ports)
+)
+
+// Estados de PublicIPInfo.Status.
+const (
+	PublicIPOK           = "ok"
+	PublicIPError        = "error"
+	PublicIPDisabled     = "disabled"      // internet_lookup_enabled: false na política local
+	PublicIPNotRequested = "not_requested" // o servidor não pediu
+)
+
+// RouterResult é o Result.Data de kind=router (ROUTER_RESULT).
+type RouterResult struct {
+	CheckID    string `json:"check_id"`
+	StartedAt  int64  `json:"started_at"`  // ms Unix
+	FinishedAt int64  `json:"finished_at"` // ms Unix
+	GatewayIP  string `json:"gateway_ip"`
+	// GatewayIsDefault: gateway_ip é a rota padrão de alguma interface do
+	// host. Com false, o agente não fala com ele (UPnP vem "skipped").
+	GatewayIsDefault bool `json:"gateway_is_default"`
+
+	UPnP string `json:"upnp"` // UPnPYes, UPnPNo ou UPnPSkipped
+	// Server e Location vêm da resposta SSDP do gateway.
+	Server   string `json:"server,omitempty"`
+	Location string `json:"location,omitempty"`
+	// Campos do XML de descrição (vazios se não foi lido).
+	FriendlyName string `json:"friendly_name,omitempty"`
+	Manufacturer string `json:"manufacturer,omitempty"`
+	ModelName    string `json:"model_name,omitempty"`
+	ModelNumber  string `json:"model_number,omitempty"`
+	// ServiceType é o serviço WAN com controlURL (WANIPConnection ou WANPPPConnection).
+	ServiceType string `json:"service_type,omitempty"`
+	// WANIP é o NewExternalIPAddress do roteador (pode ser IP de CGNAT).
+	WANIP string `json:"wan_ip,omitempty"`
+	// MapsDone: a lista de regras de porta foi lida até o fim (erro 713 ou
+	// teto). Com false, Maps pode estar incompleta e o servidor não deve
+	// resolver achados de regras que não vieram.
+	MapsDone bool          `json:"maps_done"`
+	Maps     []UPnPMapping `json:"maps"`
+
+	DNS      *RouterDNS    `json:"dns,omitempty"`
+	PublicIP *PublicIPInfo `json:"public_ip,omitempty"`
+	// Notes são observações para o técnico ("descrição UPnP não abriu (HTTP 404)").
+	Notes []string `json:"notes,omitempty"`
+}
+
+// UPnPMapping é uma regra lida com GetGenericPortMappingEntry.
+type UPnPMapping struct {
+	RemoteHost     string `json:"remote_host,omitempty"`
+	ExternalPort   int    `json:"external_port"`
+	Protocol       string `json:"protocol"` // TCP ou UDP
+	InternalPort   int    `json:"internal_port"`
+	InternalClient string `json:"internal_client"`
+	Enabled        bool   `json:"enabled"`
+	Description    string `json:"description,omitempty"`
+	LeaseSeconds   int    `json:"lease_seconds,omitempty"`
+}
+
+// Fontes de RouterDNS.Source.
+const (
+	DNSSourceResolvConf = "resolv_conf" // resolv.conf do host (Docker em network_mode host)
+)
+
+// RouterDNS são os servidores DNS que o host do agente usa.
+type RouterDNS struct {
+	Source  string      `json:"source"`
+	File    string      `json:"file,omitempty"` // arquivo lido
+	Servers []DNSServer `json:"servers"`
+	// LoopbackOnly: o arquivo só tinha resolvedores locais (ex.: 127.0.0.53 do
+	// systemd-resolved), que não dizem qual DNS o roteador entrega.
+	LoopbackOnly bool `json:"loopback_only,omitempty"`
+}
+
+// DNSServer é um servidor DNS e seu nome reverso (PTR), se houver.
+type DNSServer struct {
+	IP  string `json:"ip"`
+	PTR string `json:"ptr,omitempty"`
+}
+
+// PublicIPInfo é o resultado da consulta do IP público.
+type PublicIPInfo struct {
+	Status string `json:"status"`
+	IP     string `json:"ip,omitempty"`
+	Error  string `json:"error,omitempty"`
 }

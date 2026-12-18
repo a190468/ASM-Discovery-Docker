@@ -9,6 +9,7 @@ import (
 
 	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
 	"github.com/a190468/asm-discovery-docker/agent/internal/prober"
+	"github.com/a190468/asm-discovery-docker/agent/internal/router"
 	"github.com/a190468/asm-discovery-docker/proto"
 )
 
@@ -138,6 +139,41 @@ func TestRunnerProbePorts(t *testing.T) {
 	// Sem prober: stub.
 	res, err = (&Runner{}).Execute(context.Background(), "cmd_9", &proto.ProbePorts{ProbeID: "p3", Targets: []string{"192.168.0.10"}})
 	if err != nil || res.Kind != proto.KindProbe {
+		t.Fatalf("stub: %+v %v", res, err)
+	}
+}
+
+type fakeRouter struct{ req router.Request }
+
+func (f *fakeRouter) Check(_ context.Context, req router.Request) *proto.RouterResult {
+	f.req = req
+	return &proto.RouterResult{CheckID: req.CheckID, GatewayIP: req.Gateway.String(), UPnP: proto.UPnPNo, Maps: []proto.UPnPMapping{}}
+}
+
+// ROUTER_CHECK leva internet_lookup_enabled e allowed_ports ao checker.
+func TestRunnerRouterCheck(t *testing.T) {
+	fr := &fakeRouter{}
+	r := &Runner{Router: fr, Policy: func() guard.Effective {
+		return guard.Effective{InternetLookupEnabled: true, AllowedPorts: map[int]bool{1900: true}}
+	}}
+	res, err := r.Execute(context.Background(), "cmd_r", &proto.RouterCheck{CheckID: "r1", GatewayIP: "192.168.0.1", PublicIP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Kind != proto.KindRouter || res.CmdID != "cmd_r" {
+		t.Fatalf("RESULT: %+v", res)
+	}
+	if !fr.req.PublicIP || !fr.req.InternetAllowed || fr.req.Gateway.String() != "192.168.0.1" ||
+		!fr.req.PortAllowed(1900) || fr.req.PortAllowed(80) {
+		t.Fatalf("request: %+v", fr.req)
+	}
+	var rr proto.RouterResult
+	if err := json.Unmarshal(res.Data, &rr); err != nil || rr.CheckID != "r1" || rr.UPnP != proto.UPnPNo {
+		t.Fatalf("data: %s (%v)", res.Data, err)
+	}
+	// Sem checker: stub.
+	res, err = (&Runner{}).Execute(context.Background(), "cmd_s", &proto.RouterCheck{CheckID: "r2", GatewayIP: "192.168.0.1"})
+	if err != nil || res.Kind != proto.KindRouter {
 		t.Fatalf("stub: %+v %v", res, err)
 	}
 }

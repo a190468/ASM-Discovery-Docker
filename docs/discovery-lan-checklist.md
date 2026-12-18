@@ -145,6 +145,30 @@ agente), então rodar o comando várias vezes reproduz rodadas seguidas. Fora do
       funciona igual (ela não usa raw sockets).
 - [ ] Um /24 com ~30 aparelhos vivos termina em poucos minutos (anote o tempo no registro).
 
+### Roteador (verificação do roteador, Marco 3)
+
+Rode `docker compose run --rm asm-agent router` (gateway da rota padrão) ou
+`asm-agent router 192.168.0.1`. Compare com a janela Roteador da v0.8.5 na mesma rede.
+
+- [ ] `gateway_is_default: true` e `upnp` igual ao da v0.8.5 (`yes` com UPnP ligado no
+      roteador, `no` com ele desligado). Com `yes`: `server`, `manufacturer` e `model_name`
+      iguais aos da v0.8.5, e `wan_ip` igual ao "IP externo" do painel do roteador.
+- [ ] `maps[]` traz as mesmas regras da lista do UPnP da v0.8.5 (porta externa, protocolo,
+      aparelho, descrição) e `maps_done: true`. Abra um jogo/console que peça porta, rode de
+      novo e confira a regra nova.
+- [ ] Nada de escrita no roteador: `tcpdump -A -i <if> host <gw> and tcp` só mostra
+      `GetExternalIPAddress` e `GetGenericPortMappingEntry`.
+- [ ] `dns.servers` traz o mesmo DNS que o DHCP entrega (compare com a v0.8.5 ou com
+      `nmcli dev show <if> | grep DNS`). Se vier `loopback_only: true` (host com
+      systemd-resolved), monte `/run/systemd/resolve:/run/systemd/resolve:ro` no agente e
+      rode de novo.
+- [ ] `-public-ip` com `internet_lookup_enabled: false` responde `public_ip.status:
+      disabled` e não sai nada para a internet; com `true`, o IP bate com o do painel do
+      roteador (ou difere por CGNAT, que também aparece como `wan_ip` 100.64.x.x).
+- [ ] Pela API: `POST /api/networks/net_default/router/check` com `{}` e, depois de alguns
+      segundos, `GET /api/networks/net_default/router` mostra a verificação; regras UPnP
+      habilitadas viram achados `upnp_map`.
+
 ### Ponta a ponta
 
 - [ ] Com o compose completo de pé (`docker compose up -d`), o log do `asm-agent` mostra

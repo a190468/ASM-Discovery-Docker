@@ -14,6 +14,9 @@ const (
 	EventProbeStarted  = "probe_started"
 	EventProbeFinished = "probe_finished"
 	EventAgentStatus   = "agent_status"
+	// Verificação do roteador (ROUTER_CHECK) pedida e resultado gravado.
+	EventRouterStarted  = "router_check_started"
+	EventRouterFinished = "router_check_finished"
 	// EventProbeProgress leva o andamento da sondagem (PROBE_PROGRESS do
 	// agente), para o log da sessão mostrar "Sondando portas: X de Y…".
 	EventProbeProgress = "probe_progress"
@@ -27,6 +30,8 @@ type Event struct {
 	AgentID   string `json:"agent_id,omitempty"`
 	ScanID    string `json:"scan_id,omitempty"`
 	ProbeID   string `json:"probe_id,omitempty"`
+	CheckID   string `json:"check_id,omitempty"`
+	RouterID  string `json:"router_id,omitempty"`
 	// Só em probe_progress: sondagens feitas, previstas e portas abertas.
 	Done  int `json:"done,omitempty"`
 	Total int `json:"total,omitempty"`

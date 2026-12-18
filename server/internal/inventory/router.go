@@ -173,7 +173,7 @@ func (e *Engine) applyRouter(ctx context.Context, tx *sql.Tx, agentID, resultID 
 		}
 	}
 	// dns_unknown: o DNS vem do resolv.conf do host do agente. Num host em
-	// DHCP é o que o roteador entrega; por isso a confiança fica "probable".
+	// DHCP é o que o roteador entrega; por isso a confiança fica "medium".
 	if rr.DNS != nil && len(rr.DNS.Servers) > 0 {
 		open := map[string]*findingSpec{}
 		for _, s := range rr.DNS.Servers {
@@ -181,7 +181,7 @@ func (e *Engine) applyRouter(ctx context.Context, tx *sql.Tx, agentID, resultID 
 			if c.Status != DNSUnknown {
 				continue
 			}
-			open[s.IP] = &findingSpec{Severity: "medium", Confidence: "probable", Source: "router",
+			open[s.IP] = &findingSpec{Severity: "medium", Confidence: "medium", Source: "router",
 				Detail: map[string]any{"ip": s.IP, "ptr": s.PTR, "dns_source": rr.DNS.Source, "file": rr.DNS.File}}
 		}
 		if err := syncTargets(ctx, tx, netID, gwDevice, RuleDNSUnknown, open, true, now); err != nil {

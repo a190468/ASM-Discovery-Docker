@@ -75,7 +75,7 @@ um campo ou mudar seu significado exige nova versão maior.
 | :--- | :--- | :--- | :--- |
 | `HELLO` | agente → servidor | não | `agent_version`, `proto_min`, `proto_max`, `active_scan_enabled`, `buffered` |
 | `HEARTBEAT` | agente → servidor | não | `uptime_seconds`, `buffered`, `dropped` e, opcionais, `activity` (`idle`, `scanning`, `probing`), `next_scan_at` (ms Unix), `scan_interval_seconds` e `auto_scan_paused` do scheduler local. O agente manda um extra quando a atividade muda |
-| `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `probe`, `router`, `active_check`), `observed_at`, `data` |
+| `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `probe`, `router`, `risk`, `active_check`), `observed_at`, `data` |
 | `PROBE_PROGRESS` | agente → servidor | não | `probe_id`, `cmd_id`, `done`, `total`, `open` (efêmero: sem buffer e sem `ACK`; o servidor repassa à UI como `probe_progress`) |
 | `CMD_ACK` | agente → servidor | não | `cmd_id`, `status` (`accepted`/`rejected`), `code`, `reason` |
 | `HELLO_ACK` | servidor → agente | não | `proto`, `agent_id`, `heartbeat_seconds` |
@@ -87,6 +87,7 @@ um campo ou mudar seu significado exige nova versão maior.
 | `EXEC_ACTIVE_CHECK` | servidor → agente | **sim** | `check` (`tcp_connect`, `banner_grab`, `http_get`), `target`, `port`, `timeout_ms` |
 | `PROBE_PORTS` | servidor → agente | **sim** | `probe_id`, `targets` (IPs), `tcp_ports?`, `udp_ports?` (subconjunto do catálogo; vazio = catálogo inteiro) |
 | `ROUTER_CHECK` | servidor → agente | **sim** | `check_id`, `gateway_ip`, `public_ip?` (pede o IP público; só vale com `internet_lookup_enabled: true` na política local) |
+| `RISK_CHECK` | servidor → agente | **sim** | `check_id`, `tasks[]` (`ip`, `check`, `port`; no máximo 4096), `public_ip?` (como no `ROUTER_CHECK`) |
 
 Mensagens agente → servidor dispensam assinatura porque o canal já é autenticado pelo
 certificado mTLS do agente. Mensagens servidor → agente sem assinatura não mandam o
@@ -101,7 +102,8 @@ inteiras; sem nenhuma, recusa com `policy_denied`. O `SCAN_RESULT` traz em `cidr
 sub-redes escolhidas. Agentes anteriores recusam `cidrs` vazio. `PROBE_PORTS` roda o Controlled Port Prober, manda `PROBE_PROGRESS`
 durante a sondagem e devolve um `RESULT` com `kind: probe` (o `PROBE_RESULT`).
 `ROUTER_CHECK` verifica o roteador (só leitura) e devolve um `RESULT` com `kind: router` (o
-`ROUTER_RESULT`, abaixo). `EXEC_ACTIVE_CHECK` ainda executa um stub (`"stub": true`, sem tocar a rede) até o marco do
+`ROUTER_RESULT`, abaixo). `RISK_CHECK` roda as checagens do Centro de Riscos e devolve um `RESULT` com
+`kind: risk` (o `RISK_RESULT`, abaixo). `EXEC_ACTIVE_CHECK` ainda executa um stub (`"stub": true`, sem tocar a rede) até o marco do
 Scan Ativo.
 
 ### `SCAN_RESULT` (`RESULT.data` de `kind: scan`)
@@ -222,3 +224,31 @@ v0.8.5. O agente só lê: nunca manda `AddPortMapping` nem `DeletePortMapping`.
 | `dns` | `source` (`resolv_conf`), `file` lido, `servers[]` (`ip` IPv4 e `ptr`) e `loopback_only` quando o arquivo só tinha resolvedor local (ex.: `127.0.0.53`). O agente tenta `/run/systemd/resolve/resolv.conf` (se montado) e depois `/etc/resolv.conf`. A classificação (roteador, rede local, conhecido, provedor, desconhecido) é do servidor |
 | `public_ip` | `status` `ok` (com `ip`), `error` (com `error`), `disabled` (política local) ou `not_requested` |
 | `notes[]` | Observações para o técnico (ex.: "descrição UPnP não abriu (HTTP 404)") |
+
+### `RISK_RESULT` (`RESULT.data` de `kind: risk`)
+
+Tipos em [`messages.go`](messages.go) (`RiskCheck`, `RiskTask`, `RiskResult`, `RiskTaskResult`). Exemplo
+completo em [`testdata/v1/risk_result.json`](testdata/v1/risk_result.json). Regras do RiskChecker da
+v0.8.5: sem senha, sem exploit, só nas portas que o servidor mandou. O guard recusa checagem
+desconhecida, IP fora de `allowed_cidrs` (ou em `denied_cidrs`) e porta inválida; porta fora de
+`allowed_ports` não roda e volta em `skipped`. O kill-switch do Scan Ativo não se aplica.
+
+| `check` | O que o agente faz | Prazo |
+| :--- | :--- | :--- |
+| `telnet`, `ftp` | Conecta e lê até 512 B do anúncio (só ASCII imprimível, 160 caracteres) | 4 s |
+| `adb` | Só conecta | 3 s |
+| `smb1` | Manda um Negotiate SMB1 só com o dialeto "NT LM 0.12" e diz se foi aceito | 5 s |
+| `http_admin` | `GET / HTTP/1.0` sem seguir redirecionamento; status, `Location`, `WWW-Authenticate`, `<title>` e se há campo de senha | 6 s |
+| `tls` | Validade e emissor do certificado (sem validar a cadeia) e se o serviço aceita um aperto de mão só com TLS 1.0 | 20 s |
+| `snmp_public` | GetRequest de `sysDescr` com a comunidade `public` (v2c e v1), 1 reenvio após 1 s | 3 s |
+| `upnp_igd` | M-SEARCH unicast pelo `InternetGatewayDevice` | 3 s |
+
+| Campo | Descrição |
+| :--- | :--- |
+| `check_id`, `started_at`, `finished_at` | Do `RISK_CHECK` e do relógio do agente (ms Unix) |
+| `tasks[]` | Por checagem: `ip`, `check`, `port`, `reached` (TCP: conectou ou recusou; timeout = `false`. UDP: sempre `true` quando a consulta saiu), `connected`, `banner`, `smb1`, `http`, `tls`, `snmp_reply`, `snmp_descr`, `upnp`, `error` |
+| `public_ip` | Como no `ROUTER_RESULT`: `ok` (com `ip`), `error`, `disabled` (política local) ou `not_requested` |
+| `skipped[]` | Checagens que a política local barrou (porta fora de `allowed_ports`) |
+
+O servidor decide gravidade e confiança, resolve achados abertos cuja checagem chegou ao fim
+e não os achou de novo, e consulta o Shodan InternetDB com o `public_ip` se a rede consentiu.

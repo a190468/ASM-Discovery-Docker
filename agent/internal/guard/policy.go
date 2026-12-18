@@ -343,6 +343,47 @@ func (e Effective) CheckRouter(r proto.RouterCheck) error {
 	return e.checkPrefix(netip.PrefixFrom(ip.Unmap(), 32))
 }
 
+// MaxRiskTasks limita as checagens de um RISK_CHECK.
+const MaxRiskTasks = 4096
+
+var riskChecks = map[string]bool{
+	proto.RiskCheckTelnet: true, proto.RiskCheckFTP: true, proto.RiskCheckADB: true, proto.RiskCheckSMB1: true,
+	proto.RiskCheckHTTPAdmin: true, proto.RiskCheckTLS: true, proto.RiskCheckSNMPPublic: true, proto.RiskCheckUPnPIGD: true,
+}
+
+// CheckRisk valida um RISK_CHECK: checagens da lista fixa, alvos IPv4 dentro
+// de allowed_cidrs e fora de denied_cidrs, portas válidas. Portas fora de
+// allowed_ports não recusam o comando: a checagem é pulada e listada em
+// skipped. O kill-switch do Scan Ativo não se aplica: são as checagens sem
+// senha e sem exploit da v0.8.5, não o Scan Ativo guiado pela IA.
+func (e Effective) CheckRisk(r proto.RiskCheck) error {
+	if r.CheckID == "" {
+		return errors.New("check_id vazio")
+	}
+	if len(r.Tasks) == 0 && !r.PublicIP {
+		return errors.New("nenhuma checagem")
+	}
+	if len(r.Tasks) > MaxRiskTasks {
+		return fmt.Errorf("%d checagens excedem o limite de %d", len(r.Tasks), MaxRiskTasks)
+	}
+	for _, t := range r.Tasks {
+		if !riskChecks[t.Check] {
+			return fmt.Errorf("checagem %q fora da lista fixa", t.Check)
+		}
+		ip, err := netip.ParseAddr(t.IP)
+		if err != nil || !ip.Unmap().Is4() {
+			return fmt.Errorf("alvo inválido %q (só IPv4)", t.IP)
+		}
+		if err := e.checkPrefix(netip.PrefixFrom(ip.Unmap(), 32)); err != nil {
+			return err
+		}
+		if t.Port < 1 || t.Port > 65535 {
+			return fmt.Errorf("porta inválida %d", t.Port)
+		}
+	}
+	return nil
+}
+
 // PortAllowed diz se a política deixa tocar a porta (allowed_ports vazio = todas).
 func (e Effective) PortAllowed(port int) bool {
 	return e.AllowedPorts == nil || e.AllowedPorts[port]

@@ -55,6 +55,9 @@ const (
 	// retirar e mesclar aparelhos (Aparelhos autorizados). Só admin da rede
 	// (ARCHITECTURE.md §5, ROLE_BINDINGS).
 	ActionApproveDevices Action = "devices.approve"
+	// ActionInternetConsent: autorizar ou negar o envio do IP público da rede
+	// ao Shodan InternetDB (Centro de Riscos). Só admin da rede.
+	ActionInternetConsent Action = "internet.consent"
 )
 
 // Allows diz se o papel permite a ação.
@@ -64,7 +67,7 @@ func (r Role) Allows(a Action) bool {
 		return r.Valid()
 	case ActionRunScan:
 		return r == RoleAdmin || r == RoleTechnician
-	case ActionApproveDevices:
+	case ActionApproveDevices, ActionInternetConsent:
 		return r == RoleAdmin
 	}
 	return false

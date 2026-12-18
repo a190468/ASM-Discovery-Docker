@@ -5,7 +5,8 @@
 // sozinho. Comandos só executam depois de passar pelo guard (assinatura +
 // política local). RUN_SCAN roda o Discovery Collector (ARP, mDNS, SSDP,
 // NetBIOS e WS-Discovery); PROBE_PORTS roda o Controlled Port Prober (94 TCP +
-// 10 UDP); ROUTER_CHECK lê o UPnP IGD e o DNS do roteador; EXEC_ACTIVE_CHECK
+// 10 UDP); ROUTER_CHECK lê o UPnP IGD e o DNS do roteador; RISK_CHECK faz as
+// checagens sem senha do Centro de Riscos; EXEC_ACTIVE_CHECK
 // ainda é stub.
 //
 // Uso:
@@ -47,6 +48,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
 	"github.com/a190468/asm-discovery-docker/agent/internal/identity"
 	"github.com/a190468/asm-discovery-docker/agent/internal/prober"
+	"github.com/a190468/asm-discovery-docker/agent/internal/risk"
 	"github.com/a190468/asm-discovery-docker/agent/internal/router"
 	"github.com/a190468/asm-discovery-docker/agent/internal/scheduler"
 	"github.com/a190468/asm-discovery-docker/agent/internal/transport"
@@ -156,8 +158,9 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		return err
 	}
 	logger.Info("catálogo de portas carregado", "version", catalog.Version, "tcp", len(catalog.TCP), "udp", len(catalog.UDP))
+	routerChecker := router.New(router.Options{Logger: logger})
 	runner := &commands.Runner{Scanner: collector, Prober: portProber, Policy: g.Effective,
-		Router: router.New(router.Options{Logger: logger})}
+		Router: routerChecker, Risk: risk.New(risk.Options{}), PublicIP: routerChecker.PublicIP}
 	// O Tracker envolve o Runner: comandos do servidor e varreduras automáticas
 	// contam como atividade do agente.
 	tracker := &scheduler.Tracker{Exec: runner}

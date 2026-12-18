@@ -335,7 +335,7 @@ export function AuthorizedView({ api, networkId, networkName, devices, canApprov
   );
 }
 
-function Counter({ label, value, small, color = '#1D1D1F' }: { label: string; value: number; small?: string; color?: string }) {
+export function Counter({ label, value, small, color = '#1D1D1F' }: { label: string; value: number; small?: string; color?: string }) {
   return (
     <article aria-label={label} className="rounded-[20px] border border-[#E5E5EA] bg-white px-3 py-2.5">
       <div className="text-[10.5px] font-semibold tracking-wide text-[#6E6E73]">{label}</div>
@@ -357,7 +357,7 @@ function MergeBox({ title, line1, line2 }: { title: string; line1: string; line2
   );
 }
 
-function Pill({
+export function Pill({
   children,
   onClick,
   primary,

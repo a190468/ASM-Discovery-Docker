@@ -3,7 +3,8 @@
 // PING responde pong. RUN_SCAN chama o Scanner (Discovery Collector) e devolve
 // um SCAN_RESULT. PROBE_PORTS chama o Prober (Controlled Port Prober), manda
 // PROBE_PROGRESS pelo caminho efêmero e devolve um PROBE_RESULT. ROUTER_CHECK chama o
-// router.Checker e devolve um ROUTER_RESULT. EXEC_ACTIVE_CHECK
+// router.Checker e devolve um ROUTER_RESULT. RISK_CHECK chama o risk.Checker e
+// devolve um RISK_RESULT. EXEC_ACTIVE_CHECK
 // ainda é stub ("stub": true, sem tocar a rede) até o marco do Scan Ativo.
 package commands
 
@@ -35,6 +36,14 @@ type RouterChecker interface {
 	Check(ctx context.Context, req router.Request) *proto.RouterResult
 }
 
+// RiskRunner executa as checagens do Centro de Riscos (risk.Checker).
+type RiskRunner interface {
+	Run(ctx context.Context, tasks []proto.RiskTask) []proto.RiskTaskResult
+}
+
+// PublicIPFunc consulta o IP público (router.Checker.PublicIP).
+type PublicIPFunc func(ctx context.Context) proto.PublicIPInfo
+
 // Runner implementa transport.Executor.
 type Runner struct {
 	Now func() time.Time
@@ -49,6 +58,10 @@ type Runner struct {
 	Progress func(proto.ProbeProgress)
 	// Router nil = ROUTER_CHECK devolve um resultado stub.
 	Router RouterChecker
+	// Risk nil = RISK_CHECK devolve um resultado stub. PublicIP consulta o IP
+	// público quando o RISK_CHECK pede e a política local permite.
+	Risk     RiskRunner
+	PublicIP PublicIPFunc
 }
 
 // Execute devolve o RESULT do comando, ou nil para POLICY.
@@ -87,6 +100,8 @@ func (s *Runner) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Res
 		kind, data = proto.KindProbe, res
 	case *proto.RouterCheck:
 		kind, data = proto.KindRouter, s.router(ctx, c, now)
+	case *proto.RiskCheck:
+		kind, data = proto.KindRisk, s.risk(ctx, c, now)
 	case *proto.ActiveCheck:
 		kind, data = proto.KindActiveCheck, map[string]any{"check": c.Check, "target": c.Target, "port": c.Port,
 			"stub": true, "status": "not_implemented"}
@@ -157,4 +172,43 @@ func (s *Runner) router(ctx context.Context, c *proto.RouterCheck, now func() ti
 	ctx, cancel := context.WithTimeout(ctx, routerTimeout)
 	defer cancel()
 	return s.Router.Check(ctx, req)
+}
+
+// riskTimeout limita o RISK_CHECK inteiro.
+const riskTimeout = 15 * time.Minute
+
+func (s *Runner) risk(ctx context.Context, c *proto.RiskCheck, now func() time.Time) *proto.RiskResult {
+	res := &proto.RiskResult{CheckID: c.CheckID, StartedAt: now().UnixMilli(), Tasks: []proto.RiskTaskResult{}}
+	var eff guard.Effective
+	if s.Policy != nil {
+		eff = s.Policy()
+	}
+	var tasks []proto.RiskTask
+	for _, t := range c.Tasks {
+		if s.Policy != nil && !eff.PortAllowed(t.Port) {
+			res.Skipped = append(res.Skipped, fmt.Sprintf("%s %s/%d: fora de allowed_ports", t.IP, t.Check, t.Port))
+			continue
+		}
+		tasks = append(tasks, t)
+	}
+	ctx, cancel := context.WithTimeout(ctx, riskTimeout)
+	defer cancel()
+	pub := make(chan proto.PublicIPInfo, 1)
+	switch {
+	case !c.PublicIP:
+		pub <- proto.PublicIPInfo{Status: proto.PublicIPNotRequested}
+	case !eff.InternetLookupEnabled || s.PublicIP == nil:
+		pub <- proto.PublicIPInfo{Status: proto.PublicIPDisabled}
+	default:
+		go func() { pub <- s.PublicIP(ctx) }()
+	}
+	if s.Risk == nil {
+		res.Skipped = append(res.Skipped, "stub")
+	} else if len(tasks) > 0 {
+		res.Tasks = s.Risk.Run(ctx, tasks)
+	}
+	p := <-pub
+	res.PublicIP = &p
+	res.FinishedAt = now().UnixMilli()
+	return res
 }

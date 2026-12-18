@@ -1,0 +1,82 @@
+{
+  "check_id": "risk_1",
+  "started_at": 1797508800000,
+  "finished_at": 1797508830000,
+  "tasks": [
+    {
+      "ip": "192.168.1.30",
+      "check": "telnet",
+      "port": 23,
+      "reached": true,
+      "connected": true,
+      "banner": "BusyBox v1.19 login:"
+    },
+    {
+      "ip": "192.168.1.40",
+      "check": "smb1",
+      "port": 445,
+      "reached": true,
+      "connected": true,
+      "smb1": true
+    },
+    {
+      "ip": "192.168.1.1",
+      "check": "http_admin",
+      "port": 80,
+      "reached": true,
+      "connected": true,
+      "http": {
+        "status_line": "HTTP/1.1 200 OK",
+        "status": 200,
+        "title": "Router Login",
+        "password_field": true
+      }
+    },
+    {
+      "ip": "192.168.1.40",
+      "check": "tls",
+      "port": 5001,
+      "reached": true,
+      "connected": true,
+      "tls": {
+        "not_after": 1767225600000,
+        "issuer": "CN=Synology Inc. CA",
+        "version": "TLS 1.2",
+        "tls10_tested": true
+      }
+    },
+    {
+      "ip": "192.168.1.50",
+      "check": "snmp_public",
+      "port": 161,
+      "reached": true,
+      "snmp_reply": true,
+      "snmp_descr": "HP ETHERNET MULTI-ENVIRONMENT"
+    },
+    {
+      "ip": "192.168.1.1",
+      "check": "upnp_igd",
+      "port": 1900,
+      "reached": true,
+      "upnp": {
+        "reply": true,
+        "igd": true,
+        "ok_200": true,
+        "server": "Linux/4.9 UPnP/1.0 MiniUPnPd/2.1"
+      }
+    },
+    {
+      "ip": "192.168.1.31",
+      "check": "ftp",
+      "port": 21,
+      "reached": false
+    }
+  ],
+  "public_ip": {
+    "status": "ok",
+    "ip": "189.45.120.12"
+  },
+  "skipped": [
+    "192.168.1.60 adb/5555: fora de allowed_ports"
+  ]
+}

@@ -61,6 +61,7 @@ const (
 	KindActiveCheck = "active_check"
 	KindProbe       = "probe"
 	KindRouter      = "router"
+	KindRisk        = "risk"
 )
 
 // Result carrega um resultado produzido pelo agente. É idempotente por ResultID:
@@ -479,4 +480,98 @@ type PublicIPInfo struct {
 	Status string `json:"status"`
 	IP     string `json:"ip,omitempty"`
 	Error  string `json:"error,omitempty"`
+}
+
+// Checagens do Centro de Riscos (RiskTask.Check), lista fixa da v0.8.5. Todas
+// sem senha e sem exploit: conexão, leitura de anúncio, GET /, aperto de mão
+// TLS, negociação SMB, leitura SNMP com "public" e M-SEARCH do UPnP.
+const (
+	RiskCheckTelnet     = "telnet"      // TCP: conecta e lê o anúncio
+	RiskCheckFTP        = "ftp"         // TCP: conecta e lê o anúncio
+	RiskCheckADB        = "adb"         // TCP: só conecta
+	RiskCheckSMB1       = "smb1"        // TCP: Negotiate SMB1 só com "NT LM 0.12"
+	RiskCheckHTTPAdmin  = "http_admin"  // TCP: GET / HTTP/1.0, sem seguir redirecionamento
+	RiskCheckTLS        = "tls"         // TCP: certificado e se aceita TLS 1.0
+	RiskCheckSNMPPublic = "snmp_public" // UDP 161: GetRequest sysDescr com "public"
+	RiskCheckUPnPIGD    = "upnp_igd"    // UDP 1900: M-SEARCH InternetGatewayDevice
+)
+
+// RiskCheck pede as checagens do Centro de Riscos (RISK_CHECK). O servidor
+// monta Tasks a partir das portas que a sondagem já achou abertas. PublicIP
+// pede o IP público (api.ipify.org), como no ROUTER_CHECK.
+type RiskCheck struct {
+	CheckID  string     `json:"check_id"`
+	Tasks    []RiskTask `json:"tasks"`
+	PublicIP bool       `json:"public_ip,omitempty"`
+}
+
+// RiskTask é uma checagem num aparelho.
+type RiskTask struct {
+	IP    string `json:"ip"`
+	Check string `json:"check"`
+	Port  int    `json:"port"`
+}
+
+// RiskResult é o Result.Data de kind=risk (RISK_RESULT). O agente manda os
+// fatos; as regras (gravidade, confiança, achados) ficam no servidor.
+type RiskResult struct {
+	CheckID    string           `json:"check_id"`
+	StartedAt  int64            `json:"started_at"`
+	FinishedAt int64            `json:"finished_at"`
+	Tasks      []RiskTaskResult `json:"tasks"`
+	PublicIP   *PublicIPInfo    `json:"public_ip,omitempty"`
+	// Skipped lista checagens pedidas e não feitas, com o motivo.
+	Skipped []string `json:"skipped,omitempty"`
+}
+
+// RiskTaskResult é o resultado de uma checagem.
+type RiskTaskResult struct {
+	IP    string `json:"ip"`
+	Check string `json:"check"`
+	Port  int    `json:"port"`
+	// Reached: a checagem foi até o fim (TCP conectou ou foi recusado; UDP
+	// enviado ao aparelho). Só tempo esgotado = false: aparelho dormindo ou
+	// porta filtrada, e o servidor não resolve achados antigos por ela.
+	Reached   bool      `json:"reached"`
+	Connected bool      `json:"connected,omitempty"`
+	Banner    string    `json:"banner,omitempty"` // telnet/ftp: anúncio em texto simples
+	SMB1      bool      `json:"smb1,omitempty"`   // aceitou o dialeto NT LM 0.12
+	HTTP      *RiskHTTP `json:"http,omitempty"`
+	TLS       *RiskTLS  `json:"tls,omitempty"`
+	// SNMPReply: respondeu à leitura com "public"; SNMPDescr é o sysDescr.
+	SNMPReply bool      `json:"snmp_reply,omitempty"`
+	SNMPDescr string    `json:"snmp_descr,omitempty"`
+	UPnP      *RiskUPnP `json:"upnp,omitempty"`
+	Error     string    `json:"error,omitempty"`
+}
+
+// RiskHTTP são os fatos da resposta ao GET /.
+type RiskHTTP struct {
+	StatusLine string `json:"status_line"`
+	Status     int    `json:"status"`
+	Location   string `json:"location,omitempty"`
+	WWWAuth    string `json:"www_authenticate,omitempty"`
+	Title      string `json:"title,omitempty"`
+	// PasswordField: o HTML tem <input type="password">.
+	PasswordField bool `json:"password_field,omitempty"`
+}
+
+// RiskTLS são os fatos do aperto de mão TLS.
+type RiskTLS struct {
+	NotAfter int64  `json:"not_after,omitempty"` // ms Unix; 0 = certificado não lido
+	Issuer   string `json:"issuer,omitempty"`
+	Version  string `json:"version,omitempty"` // versão negociada no aperto de mão normal
+	// TLS10Tested: o teste de TLS 1.0 teve resposta conclusiva (aceitou ou
+	// recusou). TLS10 = aceitou, com a cifra em TLS10Cipher.
+	TLS10Tested bool   `json:"tls10_tested,omitempty"`
+	TLS10       bool   `json:"tls10,omitempty"`
+	TLS10Cipher string `json:"tls10_cipher,omitempty"`
+}
+
+// RiskUPnP são os fatos da resposta ao M-SEARCH IGD.
+type RiskUPnP struct {
+	Reply  bool   `json:"reply"`
+	IGD    bool   `json:"igd,omitempty"`    // a resposta cita InternetGatewayDevice
+	OK200  bool   `json:"ok_200,omitempty"` // começa com HTTP/1.1 200
+	Server string `json:"server,omitempty"`
 }

@@ -86,7 +86,19 @@ func Seed(ctx context.Context, e *inventory.Engine, end time.Time) error {
 			{IP: "192.168.50.30", Responsive: true, TCPOpen: []int{80, 631, 9100}, UDP: []proto.ProbeUDP{{Port: 161, Service: "snmp", State: proto.UDPOpen}}},
 			{IP: "192.168.50.10", Responsive: false},
 		}}
-	return ingest(ctx, e, "res_demo_probe_1", proto.KindProbe, end.Add(-8*time.Minute), pr)
+	if err := ingest(ctx, e, "res_demo_probe_1", proto.KindProbe, end.Add(-8*time.Minute), pr); err != nil {
+		return err
+	}
+	// Centro de Riscos: impressora com SNMP "public" e painel em HTTP, UPnP IGD no roteador.
+	rr := proto.RiskResult{CheckID: "risk_demo", StartedAt: end.Add(-7 * time.Minute).UnixMilli(), FinishedAt: end.Add(-7 * time.Minute).UnixMilli(),
+		Tasks: []proto.RiskTaskResult{
+			{IP: "192.168.50.30", Check: proto.RiskCheckSNMPPublic, Port: 161, Reached: true, SNMPReply: true, SNMPDescr: "Brother NC-8300w"},
+			{IP: "192.168.50.30", Check: proto.RiskCheckHTTPAdmin, Port: 80, Reached: true, Connected: true,
+				HTTP: &proto.RiskHTTP{StatusLine: "HTTP/1.1 200 OK", Status: 200, Title: "Brother Login", PasswordField: true}},
+			{IP: GatewayIP, Check: proto.RiskCheckUPnPIGD, Port: 1900, Reached: true,
+				UPnP: &proto.RiskUPnP{Reply: true, IGD: true, Server: "Linux UPnP/1.0 MiniUPnPd/2.1"}},
+		}}
+	return ingest(ctx, e, "res_demo_risk_1", proto.KindRisk, end.Add(-7*time.Minute), rr)
 }
 
 func ingest(ctx context.Context, e *inventory.Engine, id, kind string, at time.Time, v any) error {

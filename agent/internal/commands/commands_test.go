@@ -177,3 +177,44 @@ func TestRunnerRouterCheck(t *testing.T) {
 		t.Fatalf("stub: %+v %v", res, err)
 	}
 }
+
+type fakeRisk struct{ tasks []proto.RiskTask }
+
+func (f *fakeRisk) Run(_ context.Context, tasks []proto.RiskTask) []proto.RiskTaskResult {
+	f.tasks = tasks
+	out := make([]proto.RiskTaskResult, len(tasks))
+	for i, t := range tasks {
+		out[i] = proto.RiskTaskResult{IP: t.IP, Check: t.Check, Port: t.Port, Reached: true}
+	}
+	return out
+}
+
+// RISK_CHECK pula portas fora de allowed_ports e só consulta o IP público com
+// internet_lookup_enabled.
+func TestRunnerRiskCheck(t *testing.T) {
+	fr := &fakeRisk{}
+	asked := 0
+	eff := guard.Effective{AllowedPorts: map[int]bool{23: true}}
+	r := &Runner{Risk: fr, Policy: func() guard.Effective { return eff },
+		PublicIP: func(context.Context) proto.PublicIPInfo {
+			asked++
+			return proto.PublicIPInfo{Status: proto.PublicIPOK, IP: "189.1.2.3"}
+		}}
+	cmd := &proto.RiskCheck{CheckID: "k1", PublicIP: true, Tasks: []proto.RiskTask{
+		{IP: "192.168.0.10", Check: proto.RiskCheckTelnet, Port: 23}, {IP: "192.168.0.10", Check: proto.RiskCheckSMB1, Port: 445}}}
+	res, err := r.Execute(context.Background(), "cmd_k", cmd)
+	if err != nil || res.Kind != proto.KindRisk {
+		t.Fatalf("%+v %v", res, err)
+	}
+	var rr proto.RiskResult
+	_ = json.Unmarshal(res.Data, &rr)
+	if len(fr.tasks) != 1 || len(rr.Tasks) != 1 || len(rr.Skipped) != 1 || rr.PublicIP.Status != proto.PublicIPDisabled || asked != 0 {
+		t.Fatalf("resultado: %s", res.Data)
+	}
+	eff.InternetLookupEnabled = true
+	res, _ = r.Execute(context.Background(), "cmd_k2", cmd)
+	_ = json.Unmarshal(res.Data, &rr)
+	if rr.PublicIP.Status != proto.PublicIPOK || asked != 1 {
+		t.Fatalf("IP público: %s", res.Data)
+	}
+}

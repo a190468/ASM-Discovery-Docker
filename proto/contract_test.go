@@ -192,10 +192,12 @@ func TestContractMessageExamples(t *testing.T) {
 		TypeProbePorts:      ProbePorts{ProbeID: "probe_1", Targets: []string{"192.168.0.10", "192.168.0.20"}, TCPPorts: []int{22, 23}, UDPPorts: []int{161}},
 		TypeProbeProgress:   ProbeProgress{ProbeID: "probe_1", CmdID: "cmd_1", Done: 120, Total: 208, Open: 3},
 		TypeRouterCheck:     RouterCheck{CheckID: "rtr_1", GatewayIP: "192.168.1.1", PublicIP: true},
+		TypeRiskCheck: RiskCheck{CheckID: "risk_1", PublicIP: true, Tasks: []RiskTask{
+			{IP: "192.168.1.30", Check: RiskCheckTelnet, Port: 23}, {IP: "192.168.1.1", Check: RiskCheckUPnPIGD, Port: 1900}}},
 	}
 	var buf bytes.Buffer
 	for _, typ := range []string{TypeHello, TypeHelloAck, TypeUpgradeRequired, TypeHeartbeat, TypeResult, TypeAck,
-		TypeCmdAck, TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck, TypeProbePorts, TypeProbeProgress, TypeRouterCheck} {
+		TypeCmdAck, TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck, TypeProbePorts, TypeProbeProgress, TypeRouterCheck, TypeRiskCheck} {
 		raw, err := json.Marshal(examples[typ])
 		if err != nil {
 			t.Fatal(err)
@@ -379,5 +381,37 @@ func TestContractRouterResultExample(t *testing.T) {
 func TestRouterCheckIsCommand(t *testing.T) {
 	if !IsCommand(TypeRouterCheck) {
 		t.Fatal("ROUTER_CHECK é comando assinado")
+	}
+}
+
+// Exemplo de RISK_RESULT (Result.Data de kind=risk).
+func TestContractRiskResultExample(t *testing.T) {
+	ex := RiskResult{
+		CheckID: "risk_1", StartedAt: 1797508800000, FinishedAt: 1797508830000,
+		Tasks: []RiskTaskResult{
+			{IP: "192.168.1.30", Check: RiskCheckTelnet, Port: 23, Reached: true, Connected: true, Banner: "BusyBox v1.19 login:"},
+			{IP: "192.168.1.40", Check: RiskCheckSMB1, Port: 445, Reached: true, Connected: true, SMB1: true},
+			{IP: "192.168.1.1", Check: RiskCheckHTTPAdmin, Port: 80, Reached: true, Connected: true,
+				HTTP: &RiskHTTP{StatusLine: "HTTP/1.1 200 OK", Status: 200, Title: "Router Login", PasswordField: true}},
+			{IP: "192.168.1.40", Check: RiskCheckTLS, Port: 5001, Reached: true, Connected: true,
+				TLS: &RiskTLS{NotAfter: 1767225600000, Issuer: "CN=Synology Inc. CA", Version: "TLS 1.2", TLS10Tested: true}},
+			{IP: "192.168.1.50", Check: RiskCheckSNMPPublic, Port: 161, Reached: true, SNMPReply: true, SNMPDescr: "HP ETHERNET MULTI-ENVIRONMENT"},
+			{IP: "192.168.1.1", Check: RiskCheckUPnPIGD, Port: 1900, Reached: true,
+				UPnP: &RiskUPnP{Reply: true, IGD: true, OK200: true, Server: "Linux/4.9 UPnP/1.0 MiniUPnPd/2.1"}},
+			{IP: "192.168.1.31", Check: RiskCheckFTP, Port: 21},
+		},
+		PublicIP: &PublicIPInfo{Status: PublicIPOK, IP: "189.45.120.12"},
+		Skipped:  []string{"192.168.1.60 adb/5555: fora de allowed_ports"},
+	}
+	raw, err := json.MarshalIndent(ex, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "risk_result.json", raw)
+}
+
+func TestRiskCheckIsCommand(t *testing.T) {
+	if !IsCommand(TypeRiskCheck) {
+		t.Fatal("RISK_CHECK é comando assinado")
 	}
 }

@@ -173,7 +173,7 @@ func (c *Checker) Check(ctx context.Context, req Request) *proto.RouterResult {
 		if !req.InternetAllowed {
 			pub.Status = proto.PublicIPDisabled
 		} else {
-			wg.Go(func() { *pub = c.publicIP(ctx) })
+			wg.Go(func() { *pub = c.PublicIP(ctx) })
 		}
 	}
 	r.res.GatewayIsDefault = c.isDefault(req.Gateway)
@@ -611,7 +611,8 @@ func (c *Checker) ptrs(ctx context.Context, ips []netip.Addr) []proto.DNSServer 
 
 // --- IP público ---
 
-func (c *Checker) publicIP(ctx context.Context) proto.PublicIPInfo {
+// PublicIP consulta o IP público (api.ipify.org). Quem chama confere a política.
+func (c *Checker) PublicIP(ctx context.Context) proto.PublicIPInfo {
 	ctx, cancel := context.WithTimeout(ctx, ipifyTimeout)
 	defer cancel()
 	fail := func(format string, args ...any) proto.PublicIPInfo {

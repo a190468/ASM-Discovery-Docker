@@ -157,7 +157,7 @@ export function RenameNetworkDialog({
         </span>
         <div className="min-w-0">
           <h2 className="text-[15px] font-bold text-[#1D1D1F]">{t('Renomear rede')}</h2>
-          <p className="text-[12px] text-[#6E6E73]">{t('O nome aparece na barra superior e nos relatórios.')}</p>
+          <p className="text-[12px] text-[#6E6E73]">{t('O nome aparece na barra superior e no seletor de redes.')}</p>
         </div>
       </div>
       <form

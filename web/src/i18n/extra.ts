@@ -86,6 +86,6 @@ export const extra: Record<string, string> = {
   'Renomear rede': 'Rename network',
   'Renomear esta rede…': 'Rename this network…',
   'Nome da rede': 'Network name',
-  'O nome aparece na barra superior e nos relatórios.': 'The name shows in the top bar and in reports.',
+  'O nome aparece na barra superior e no seletor de redes.': 'The name shows in the top bar and in the network picker.',
   'Não foi possível renomear a rede.': 'Could not rename the network.',
 };

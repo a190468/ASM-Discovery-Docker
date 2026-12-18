@@ -1,0 +1,222 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import type { About } from '../api';
+import appIcon from '../assets/sidebar/app.png';
+import icBug from '../assets/topbar/bug.png';
+import icFonte from '../assets/topbar/fonte.png';
+import { useLang } from '../i18n/i18n';
+
+/** Fundo escurecido e cartão centralizado; Esc ou clique fora fecham. */
+function Modal({ label, onClose, children, width = 440 }: { label: string; onClose: () => void; children: ReactNode; width?: number }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/25"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        style={{ width }}
+        className="max-w-[calc(100vw-32px)] rounded-2xl bg-[#F5F5F7] p-6 shadow-2xl"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Header({ icon, tint, title, sub }: { icon: string; tint: string; title: string; sub: string }) {
+  return (
+    <div className="flex items-center gap-4">
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px]" style={{ background: tint }}>
+        <img src={icon} alt="" width={18} height={18} className="h-[18px] w-[18px]" />
+      </span>
+      <div className="min-w-0">
+        <h2 className="text-[15px] font-bold text-[#1D1D1F]">{title}</h2>
+        <p className="text-[12px] text-[#6E6E73]">{sub}</p>
+      </div>
+    </div>
+  );
+}
+
+const btn = 'h-7 rounded-md border border-[#D2D2D7] bg-white px-3 text-[13px] text-[#1D1D1F] hover:bg-[#F2F2F7]';
+const btnPrimary = 'h-7 rounded-md bg-[#1E7BFF] px-3 text-[13px] font-semibold text-white hover:bg-[#1468E8] disabled:opacity-50';
+
+/** Fontes e tamanhos do ConfigurationWindow do original. '' = a do sistema. */
+export const FONTS = ['', 'SF Pro Display', 'SF Pro', 'Helvetica', 'Courier New', 'Arial', 'Calibri'];
+export const SIZES = ['11', '12', '13', '14'];
+export const DEFAULT_SIZE = '13';
+
+/** Aplica fonte e tamanho na página toda (o tamanho vira zoom sobre os 13 px da lista). */
+export function applyFont(font: string, size: string) {
+  const el = document.documentElement;
+  el.style.fontFamily = font ? `"${font}", system-ui, sans-serif` : '';
+  const n = Number(size) || Number(DEFAULT_SIZE);
+  el.style.zoom = n === Number(DEFAULT_SIZE) ? '' : String(n / Number(DEFAULT_SIZE));
+}
+
+export function FontDialog({
+  font,
+  size,
+  onSave,
+  onClose,
+}: {
+  font: string;
+  size: string;
+  onSave: (font: string, size: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useLang();
+  const [f, setF] = useState(font);
+  const [s, setS] = useState(size || DEFAULT_SIZE);
+  const changed = f !== font || s !== (size || DEFAULT_SIZE);
+  return (
+    <Modal label={t('Fonte e tamanho do texto')} onClose={onClose}>
+      <Header
+        icon={icFonte}
+        tint="#E8F1FF"
+        title={t('Fonte e tamanho do texto')}
+        sub={t('Vale para a lista, a barra e as janelas do app.')}
+      />
+      <div className="mt-5 space-y-3 rounded-[10px] border border-[#E5E5EA] bg-white px-4 py-3 text-[12.5px]">
+        <label className="flex items-center justify-between gap-3">
+          <span className="text-[#6E6E73]">{t('Fonte')}</span>
+          <select
+            value={f}
+            onChange={(e) => setF(e.target.value)}
+            className="h-7 rounded-md border border-[#D2D2D7] bg-white px-2"
+            style={{ fontFamily: f || undefined }}
+          >
+            {FONTS.map((x) => (
+              <option key={x} value={x}>
+                {x || t('Fonte do sistema')}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center justify-between gap-3">
+          <span className="text-[#6E6E73]">{t('Tamanho')}</span>
+          <select value={s} onChange={(e) => setS(e.target.value)} className="h-7 rounded-md border border-[#D2D2D7] bg-white px-2">
+            {SIZES.map((x) => (
+              <option key={x} value={x}>
+                {x}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="mt-5 flex justify-end gap-2">
+        <button type="button" className={btn} onClick={onClose}>
+          {t('Cancelar')}
+        </button>
+        <button type="button" className={btnPrimary} disabled={!changed} onClick={() => onSave(f, s)}>
+          {t('Salvar')}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+export function AboutDialog({ about, onClose }: { about: About | null; onClose: () => void }) {
+  const { t } = useLang();
+  const rows: [string, string][] = [
+    [t('Versão do app'), about ? `${about.version}${about.commit && about.commit !== 'unknown' ? ` (${about.commit})` : ''}` : '…'],
+    [t('Versão do banco'), about ? `v${about.schema_version}` : '…'],
+    [t('Licença'), t('Apache 2.0 · código aberto')],
+  ];
+  return (
+    <Modal label={t('Sobre o ASM - Discovery')} onClose={onClose} width={420}>
+      <div className="flex flex-col items-center text-center">
+        <img src={appIcon} alt="" width={64} height={64} className="h-16 w-16" />
+        <h2 className="mt-3 text-[18px] font-bold text-[#1D1D1F]">ASM - Discovery</h2>
+        <p className="text-[12px] text-[#6E6E73]">{t('Descubra e acompanhe os aparelhos da sua rede')}</p>
+      </div>
+      <dl className="mt-5 rounded-[10px] border border-[#E5E5EA] bg-white px-4 text-[12.5px]" data-testid="about-rows">
+        {rows.map(([k, v], i) => (
+          <div key={k} className={`flex justify-between gap-4 py-2.5 ${i > 0 ? 'border-t border-[#EDEDF0]' : ''}`}>
+            <dt className="text-[#6E6E73]">{k}</dt>
+            <dd className="font-medium text-[#1D1D1F]">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="mt-5 flex justify-end">
+        <button type="button" className={btn} onClick={onClose}>
+          {t('Fechar')}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+export function BugDialog({ about, onClose }: { about: About | null; onClose: () => void }) {
+  const { t } = useLang();
+  const [copied, setCopied] = useState(false);
+  const email = about?.support_email ?? '';
+  const version = about ? `ASM Discovery ${about.version}` : 'ASM Discovery';
+  const body = [
+    `${t('Versão: ASM Discovery ')}${about?.version ?? ''}`,
+    '',
+    t('O que aconteceu:'),
+    '',
+    t('O que eu esperava:'),
+    '',
+    t('Passos para repetir:'),
+    '',
+    t('(Se puder, anexe um print da tela.)'),
+  ].join('\n');
+  const mailto = `mailto:${email}?subject=${encodeURIComponent(`${version}${t(': problema ou sugestão')}`)}&body=${encodeURIComponent(body)}`;
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(email);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      /* sem permissão de área de transferência */
+    }
+  }
+  return (
+    <Modal label={t('Relatar um problema')} onClose={onClose} width={480}>
+      <Header
+        icon={icBug}
+        tint="#EFEEFF"
+        title={t('Relatar um problema ou sugerir melhoria')}
+        sub={t('Conte o que aconteceu e, se puder, mande um print.')}
+      />
+      <div className="mt-5 rounded-[10px] border border-[#E5E5EA] bg-white px-4 py-3.5">
+        <div className="text-[10.5px] font-bold text-[#6E6E73]">E-MAIL</div>
+        {email ? (
+          <>
+            <div className="mt-1 flex items-baseline justify-between gap-3">
+              <span className="truncate text-[15px] font-bold text-[#1D1D1F]">{email}</span>
+              {copied && <span className="text-[11.5px] font-bold text-[#1F8A3B]">{t('✓ Copiado')}</span>}
+            </div>
+            <div className="mt-3 flex gap-2">
+              <button type="button" className={btn} onClick={() => void copy()}>
+                {t('Copiar e-mail')}
+              </button>
+              <a className={`${btnPrimary} inline-flex items-center`} href={mailto}>
+                {t('Escrever e-mail…')}
+              </a>
+            </div>
+          </>
+        ) : (
+          <p className="mt-1 text-[12.5px] text-[#6E6E73]">{t('Nenhum contato configurado. Defina ASM_SUPPORT_EMAIL no servidor.')}</p>
+        )}
+      </div>
+      <p className="mt-4 text-[11px] text-[#A1A1A6]">
+        {version}
+        {t(' · a versão já vai no texto do e-mail.')}
+      </p>
+      <div className="mt-4 flex justify-end">
+        <button type="button" className={btn} onClick={onClose}>
+          {t('Fechar')}
+        </button>
+      </div>
+    </Modal>
+  );
+}

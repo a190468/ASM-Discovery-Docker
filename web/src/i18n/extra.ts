@@ -75,4 +75,10 @@ export const extra: Record<string, string> = {
   novos: 'new',
   diária: 'daily',
   Resumo: 'Summary',
+  // Barra superior (botões da TopBarView).
+  'Ajustes da análise com Claude (chega com a análise por IA)': 'Claude analysis settings (arrives with AI analysis)',
+  'Rede aberta': 'Open network',
+  Ferramentas: 'Tools',
+  'Fonte do sistema': 'System font',
+  'Nenhum contato configurado. Defina ASM_SUPPORT_EMAIL no servidor.': 'No contact configured. Set ASM_SUPPORT_EMAIL on the server.',
 };

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Device, Me, Summary } from './api';
 import { App } from './App';
@@ -31,6 +31,7 @@ const summary: Summary = {
 /** Servidor falso: 401 até o login dar certo. */
 function server(opts: { needsAdmin?: boolean } = {}) {
   let logged = false;
+  let readAll = false;
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === '/api/me') return logged ? json(me) : json({ error: 'unauthenticated' }, 401);
@@ -45,6 +46,24 @@ function server(opts: { needsAdmin?: boolean } = {}) {
     if (url.endsWith('/summary')) return json(summary);
     if (url.endsWith('/agents')) return json({ agents: [{ id: 'agt_1', status: 'online', connected: true, buffered: 0 }] });
     if (url.endsWith('/scan')) return json({ error: 'no_agent' }, 409);
+    if (url === '/api/me/prefs') return json({ prefs: {} });
+    if (url.includes('/events/read')) {
+      readAll = true;
+      return new Response(null, { status: 204 });
+    }
+    if (url.includes('/events?')) {
+      const at = new Date().toISOString();
+      const lines = [
+        { at, kind: 'new', text: 'Apareceu na rede pela primeira vez', unread: !readAll },
+        { at, kind: 'ports_opened', text: 'Porta(s) aberta(s): 22', unread: !readAll },
+      ];
+      return json({
+        groups: [{ device_id: 'dev_tv', name: 'TV da Sala', ip: '192.168.1.20', mac: '', absent: false, unread: readAll ? 0 : 2, lines }],
+        unread: readAll ? 0 : 2,
+        read_until: at,
+        newest: at,
+      });
+    }
     return json({ error: 'not_found' }, 404);
   });
 }
@@ -96,7 +115,7 @@ describe('App', () => {
     fireEvent.change(screen.getByPlaceholderText('Buscar nome, tipo, IP…'), { target: { value: 'sala' } });
     expect(screen.getByRole('button', { name: /^Todos/ })).toHaveTextContent('Todos 1');
 
-    fireEvent.click(screen.getByRole('button', { name: 'EN' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Idioma: Português' }));
     expect(screen.getByRole('button', { name: 'Scan now' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Network' })).toBeInTheDocument();
   });
@@ -108,5 +127,19 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Varrer agora' }));
     expect(await screen.findByRole('status')).toHaveTextContent('Nenhum agente conectado nesta rede.');
+  });
+
+  it('mostra os eventos não lidos no sino e marca tudo como lido', async () => {
+    render(<App fetchFn={server()} />);
+    fireEvent.change(await screen.findByLabelText('Usuário'), { target: { value: 'andre' } });
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'senha-certa-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    expect(await screen.findByTestId('event-count')).toHaveTextContent('2');
+    fireEvent.click(screen.getByTestId('topbar-eventos'));
+    const panel = await screen.findByRole('dialog', { name: 'Eventos' });
+    expect(within(panel).getByText('TV da Sala')).toBeInTheDocument();
+    expect(within(panel).getByText('2 novos')).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Marcar tudo como lido' }));
+    await waitFor(() => expect(screen.queryByTestId('event-count')).not.toBeInTheDocument());
   });
 });

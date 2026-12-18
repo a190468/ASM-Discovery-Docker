@@ -48,6 +48,9 @@ type Options struct {
 	// TrustProxy: usar X-Forwarded-For como IP de origem (só atrás de um
 	// proxy reverso que reescreve o cabeçalho).
 	TrustProxy bool
+	// SupportEmail aparece em Relatar problema (ASM_SUPPORT_EMAIL). Vazio =
+	// a janela só mostra a versão.
+	SupportEmail string
 }
 
 // AgentLister é a parte do hub de agentes que a API consulta.
@@ -88,6 +91,11 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("POST /api/auth/logout", a.sameOrigin(a.authed(a.logout)))
 	mux.HandleFunc("GET /api/me", a.authed(a.me))
 	mux.HandleFunc("GET /api/agents", a.authed(a.listAgents))
+	mux.HandleFunc("GET /api/about", a.authed(a.about))
+	mux.HandleFunc("GET /api/me/prefs", a.authed(a.prefs))
+	mux.HandleFunc("PUT /api/me/prefs", a.sameOrigin(a.authed(a.setPref)))
+	mux.HandleFunc("GET /api/networks/{id}/events", a.authed(a.onNetwork(authz.ActionViewNetwork, a.events)))
+	mux.HandleFunc("POST /api/networks/{id}/events/read", a.sameOrigin(a.authed(a.onNetwork(authz.ActionViewNetwork, a.markEventsRead))))
 	mux.HandleFunc("GET /api/networks/{id}/devices", a.authed(a.onNetwork(authz.ActionViewNetwork, a.devices)))
 	mux.HandleFunc("GET /api/networks/{id}/summary", a.authed(a.onNetwork(authz.ActionViewNetwork, a.summary)))
 	mux.HandleFunc("GET /api/networks/{id}/session-log", a.authed(a.onNetwork(authz.ActionViewNetwork, a.sessionLog)))

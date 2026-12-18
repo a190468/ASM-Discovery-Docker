@@ -1,0 +1,104 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"testing"
+	"time"
+)
+
+func TestEventsUnreadAndMarkRead(t *testing.T) {
+	env := newAPI(t, true)
+	c := env.login("admin", adminPass)
+	type resp struct {
+		Groups    []EventGroup
+		Unread    int
+		ReadUntil string `json:"read_until"`
+		Newest    string
+	}
+	// 1ª vez: o que já existe conta como lido.
+	first := decode[resp](t, env.do(http.MethodGet, "/api/networks/net_default/events?period=7d", "", withCookie(c)))
+	if len(first.Groups) == 0 || first.Unread != 0 || first.Newest == "" {
+		t.Fatalf("1ª leitura: %d grupos, %d não lidos, newest %q", len(first.Groups), first.Unread, first.Newest)
+	}
+	// Com a marca antes da 1ª varredura, tudo vira não lido.
+	var uid string
+	if err := env.db.QueryRowContext(context.Background(), `SELECT id FROM users WHERE username = 'admin'`).Scan(&uid); err != nil {
+		t.Fatal(err)
+	}
+	old := env.now.Add(-30 * 24 * time.Hour).Format(time.RFC3339Nano)
+	if err := env.auth.SetPref(context.Background(), uid, readUntilKey("net_default"), old); err != nil {
+		t.Fatal(err)
+	}
+	got := decode[resp](t, env.do(http.MethodGet, "/api/networks/net_default/events?period=7d", "", withCookie(c)))
+	if got.Unread == 0 {
+		t.Fatal("sem não lidos depois de recuar a marca")
+	}
+	sum := 0
+	for _, g := range got.Groups {
+		sum += g.Unread
+		for i := 1; i < len(g.Lines); i++ {
+			if g.Lines[i].At > g.Lines[i-1].At {
+				t.Fatalf("%s: linhas fora de ordem", g.Name)
+			}
+		}
+	}
+	if sum != got.Unread {
+		t.Fatalf("soma dos grupos %d != total %d", sum, got.Unread)
+	}
+	rec := env.do(http.MethodPost, "/api/networks/net_default/events/read", `{"until":"`+got.Newest+`"}`, withCookie(c))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("marcar lido: %d %s", rec.Code, rec.Body.String())
+	}
+	if after := decode[resp](t, env.do(http.MethodGet, "/api/networks/net_default/events?period=7d", "", withCookie(c))); after.Unread != 0 {
+		t.Fatalf("depois de marcar: %d não lidos", after.Unread)
+	}
+	// A marca não volta para trás.
+	_ = env.do(http.MethodPost, "/api/networks/net_default/events/read", `{"until":"2000-01-01T00:00:00Z"}`, withCookie(c))
+	if after := decode[resp](t, env.do(http.MethodGet, "/api/networks/net_default/events?period=7d", "", withCookie(c))); after.Unread != 0 {
+		t.Fatalf("marca recuou: %d não lidos", after.Unread)
+	}
+	if rec := env.do(http.MethodGet, "/api/networks/net_default/events?period=1y", "", withCookie(c)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("período inválido: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodGet, "/api/networks/outra/events", "", withCookie(c)); rec.Code != http.StatusNotFound && rec.Code != http.StatusForbidden {
+		t.Fatalf("rede alheia: %d", rec.Code)
+	}
+}
+
+func TestPrefsWhitelist(t *testing.T) {
+	env := newAPI(t, true)
+	c := env.login("admin", adminPass)
+	if rec := env.do(http.MethodPut, "/api/me/prefs", `{"key":"ui.zoom","value":"110"}`, withCookie(c)); rec.Code != http.StatusNoContent {
+		t.Fatalf("gravar ui.zoom: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, body := range []string{
+		`{"key":"events.read_until.net_default","value":"2099-01-01T00:00:00Z"}`,
+		`{"key":"qualquer","value":"x"}`,
+		`{"key":"ui.font","value":"` + string(make([]byte, 65)) + `"}`,
+	} {
+		if rec := env.do(http.MethodPut, "/api/me/prefs", body, withCookie(c)); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", body, rec.Code)
+		}
+	}
+	got := decode[struct{ Prefs map[string]string }](t, env.do(http.MethodGet, "/api/me/prefs", "", withCookie(c)))
+	if got.Prefs["ui.zoom"] != "110" || len(got.Prefs) != 1 {
+		t.Fatalf("prefs = %v", got.Prefs)
+	}
+	_ = env.do(http.MethodPut, "/api/me/prefs", `{"key":"ui.zoom","value":""}`, withCookie(c))
+	if got := decode[struct{ Prefs map[string]string }](t, env.do(http.MethodGet, "/api/me/prefs", "", withCookie(c))); len(got.Prefs) != 0 {
+		t.Fatalf("valor vazio não apagou: %v", got.Prefs)
+	}
+}
+
+func TestAbout(t *testing.T) {
+	env := newAPI(t, true, func(o *Options) { o.Version, o.Commit, o.SupportEmail = "v9", "abc", "suporte@example.org" })
+	c := env.login("admin", adminPass)
+	got := decode[AboutResponse](t, env.do(http.MethodGet, "/api/about", "", withCookie(c)))
+	if got.Version != "v9" || got.Commit != "abc" || got.SchemaVersion < 6 || got.SupportEmail != "suporte@example.org" {
+		t.Fatalf("about = %+v", got)
+	}
+	if rec := env.do(http.MethodGet, "/api/about", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("sem sessão: %d", rec.Code)
+	}
+}

@@ -109,6 +109,9 @@ test('login e lista de aparelhos agrupada', async ({ page, context }) => {
   await page.getByRole('radio', { name: /Fonte do sistema/ }).check();
   await page.getByRole('radio', { name: 'Médio' }).click();
   await page.getByRole('button', { name: 'Salvar' }).click();
+  // Ícone do app na aba do navegador.
+  const icon = await page.request.get((await page.locator('link[rel=icon][type="image/png"]').getAttribute('href')) ?? '');
+  expect(icon.headers()['content-type']).toBe('image/png');
 
   // PT/EN na hora e logout.
   await page.getByRole('button', { name: 'Idioma: Português' }).click();

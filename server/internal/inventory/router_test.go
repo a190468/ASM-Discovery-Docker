@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"errors"
 	"sort"
 	"testing"
 	"time"
@@ -141,5 +142,53 @@ func TestRouterTargets(t *testing.T) {
 	ts, _ = te.e.RouterTargets(ctx, DefaultNetwork, "rtr_nao_existe")
 	if len(ts) != 0 {
 		t.Fatalf("%+v", ts)
+	}
+}
+
+func TestExpectedDNSAndManual(t *testing.T) {
+	te := newTest(t)
+	te.scan(proto.ScanDevice{IP: "192.168.0.1", MAC: gwMAC, IsGateway: true, Sources: []string{proto.SourceARPSweep}})
+	te.router("res_d1", proto.RouterResult{CheckID: "d1", GatewayIsDefault: true, UPnP: proto.UPnPNo,
+		DNS: &proto.RouterDNS{Source: proto.DNSSourceResolvConf, Servers: []proto.DNSServer{{IP: "45.10.20.30"}}}})
+	eq(t, te.routerFindings(), []string{"dns_unknown 45.10.20.30 medium open"})
+	infos, _ := te.e.RouterInfos(ctx, DefaultNetwork)
+	rid := infos[0].RouterID
+	if infos[0].Manual["wps"] != "" || infos[0].Manual["wpa"] != "" {
+		t.Fatalf("manual: %+v", infos[0].Manual)
+	}
+
+	if _, err := te.e.AddExpectedDNS(ctx, DefaultNetwork, rid, []string{"x"}); !errors.Is(err, ErrBadIP) {
+		t.Fatalf("IP inválido: %v", err)
+	}
+	if _, err := te.e.AddExpectedDNS(ctx, DefaultNetwork, "rtr_outro", []string{"45.10.20.30"}); !errors.Is(err, ErrRouterNotFound) {
+		t.Fatalf("roteador de outra rede: %v", err)
+	}
+	list, err := te.e.AddExpectedDNS(ctx, DefaultNetwork, rid, []string{"45.10.20.30"})
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%v %v", err, list)
+	}
+	eq(t, te.routerFindings(), []string{"dns_unknown 45.10.20.30 medium resolved"})
+	infos, _ = te.e.RouterInfos(ctx, DefaultNetwork)
+	if infos[0].DNS[0].Reason != DNSReasonExpected {
+		t.Fatalf("dns: %+v", infos[0].DNS)
+	}
+
+	at, err := te.e.SetRouterManual(ctx, DefaultNetwork, rid, RouterManualWPS, true)
+	if err != nil || at == "" {
+		t.Fatalf("%v %q", err, at)
+	}
+	infos, _ = te.e.RouterInfos(ctx, DefaultNetwork)
+	if infos[0].Manual["wps"] != at {
+		t.Fatalf("manual: %+v", infos[0].Manual)
+	}
+	if _, err := te.e.SetRouterManual(ctx, DefaultNetwork, rid, RouterManualWPS, false); err != nil {
+		t.Fatal(err)
+	}
+	infos, _ = te.e.RouterInfos(ctx, DefaultNetwork)
+	if infos[0].Manual["wps"] != "" {
+		t.Fatalf("desmarcar: %+v", infos[0].Manual)
+	}
+	if _, err := te.e.SetRouterManual(ctx, DefaultNetwork, rid, "wifi", true); err == nil {
+		t.Fatal("item desconhecido aceito")
 	}
 }

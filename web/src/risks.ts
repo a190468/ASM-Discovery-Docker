@@ -183,8 +183,8 @@ function titleEvidence(f: RiskFinding, t: T): [string, string] {
   return [f.rule_key + (port ? ` (${port})` : ''), ''];
 }
 
-/** Resumo fixo (RiskChecks.Explain). */
-function explain(rule: string, p: string, t: T): [string, string, string] {
+/** Resumo fixo (RiskChecks.Explain): o que é, risco real, o que fazer. */
+export function explain(rule: string, p: string, t: T): [string, string, string] {
   switch (rule) {
     case 'telnet':
       return [
@@ -331,6 +331,28 @@ function explain(rule: string, p: string, t: T): [string, string, string] {
         ),
         t(
           'Confira no painel do roteador (WAN ou DHCP > DNS) quem configurou esse endereço. Se for do provedor ou de um serviço que você usa, clique em Marcar como esperado. Se ninguém sabe, volte para Automático (provedor) ou use 1.1.1.1 / 8.8.8.8, troque a senha do painel e atualize o firmware.',
+        ),
+      ];
+    case 'router_remote':
+      return [
+        t(
+          'Gerência remota é o acesso ao roteador pela internet: o painel de administração ou o TR-069 (porta 7547), que a operadora usa para configurar o aparelho de longe.',
+        ),
+        t(
+          'Painel ou TR-069 respondendo para a internet já foi usado para tomar milhares de roteadores de uma vez (Mirai, 2016, pela 7547). Com o painel exposto, qualquer um pode tentar a senha.',
+        ),
+        t(
+          'No painel, desligue Gerenciamento remoto / Acesso pela WAN. O TR-069 costuma ser da operadora: se ele aparecer aberto para a internet, peça à operadora para restringir ao IP dela.',
+        ),
+      ];
+    case 'router_firmware':
+      return [
+        t('Modelo e versão de firmware que o roteador anuncia pelo UPnP, quando ele informa.'),
+        t(
+          'Firmware antigo é a causa mais comum de roteador invadido: as falhas são públicas e os robôs testam em massa. A versão anunciada pode não ser exata.',
+        ),
+        t(
+          'Confira a versão no painel (Sistema > Atualização) e no site do fabricante. Se o modelo não recebe atualização há anos, considere trocar.',
         ),
       ];
     case 'not_approved':

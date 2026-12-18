@@ -255,6 +255,11 @@ type RouterInfo struct {
 	DNS       []DNSClass          `json:"dns"`
 	// ClientNames: nome dos aparelhos que pediram regras UPnP, por IP.
 	ClientNames map[string]string `json:"client_names,omitempty"`
+	// GatewayName: nome de exibição do aparelho do gateway (vazio = sem nome).
+	GatewayName string `json:"gateway_name,omitempty"`
+	// Manual: itens conferidos à mão no painel do roteador (WPS desligado,
+	// Wi-Fi em WPA2/WPA3), com a hora em que o técnico marcou; vazio = não.
+	Manual map[string]string `json:"manual"`
 }
 
 // RouterInfos lista os roteadores da rede com a última verificação.
@@ -299,12 +304,22 @@ func (e *Engine) RouterInfos(ctx context.Context, networkID string) ([]RouterInf
 		return nil, err
 	}
 	for i := range out {
-		if out[i].Result == nil || len(out[i].Result.Maps) == 0 {
-			continue
+		out[i].Manual = map[string]string{}
+		for _, item := range RouterManualItems {
+			var at string
+			err := e.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, manualKey(out[i].RouterID, item)).Scan(&at)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			out[i].Manual[item] = at
 		}
 		names, err := e.namesByIP(ctx, out[i].RouterID)
 		if err != nil {
 			return nil, err
+		}
+		out[i].GatewayName = names[out[i].GatewayIP]
+		if out[i].Result == nil {
+			continue
 		}
 		for _, m := range out[i].Result.Maps {
 			if n := names[m.InternalClient]; n != "" {
@@ -371,4 +386,90 @@ func (e *Engine) RouterTargets(ctx context.Context, networkID, routerID string) 
 		out = append(out, RouterTarget{RouterID: id, GatewayIP: gw, AgentIDs: []string{agent}})
 	}
 	return out, rows.Err()
+}
+
+// Itens que o técnico confere à mão no painel do roteador (a rede não deixa
+// ler WPS nem a criptografia do Wi-Fi).
+const (
+	RouterManualWPS = "wps"
+	RouterManualWPA = "wpa"
+)
+
+// RouterManualItems lista os itens de conferência manual.
+var RouterManualItems = []string{RouterManualWPS, RouterManualWPA}
+
+func manualKey(routerID, item string) string { return "router_" + item + "." + routerID }
+
+// ErrRouterNotFound: o roteador não existe nesta rede.
+var ErrRouterNotFound = errors.New("roteador não encontrado nesta rede")
+
+// ErrBadIP: IP inválido na lista de DNS esperados.
+var ErrBadIP = errors.New("IP inválido")
+
+func (e *Engine) routerOf(ctx context.Context, networkID, routerID string) error {
+	var n int
+	if err := e.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM routers WHERE id = ? AND network_id = ?`, routerID, networkID).Scan(&n); err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrRouterNotFound
+	}
+	return nil
+}
+
+// SetRouterManual marca (ou desmarca) um item conferido à mão no painel.
+func (e *Engine) SetRouterManual(ctx context.Context, networkID, routerID, item string, checked bool) (string, error) {
+	if !slices.Contains(RouterManualItems, item) {
+		return "", fmt.Errorf("item desconhecido: %q", item)
+	}
+	if err := e.routerOf(ctx, networkID, routerID); err != nil {
+		return "", err
+	}
+	at := ""
+	if checked {
+		at = e.nowStr()
+	}
+	_, err := e.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		manualKey(routerID, item), at)
+	return at, err
+}
+
+// AddExpectedDNS acrescenta IPs à lista de DNS esperados do roteador ("Marcar
+// como esperado") e já resolve os achados dns_unknown desses IPs: a
+// classificação deles passa a ser "esperado pelo técnico".
+func (e *Engine) AddExpectedDNS(ctx context.Context, networkID, routerID string, ips []string) ([]string, error) {
+	for _, ip := range ips {
+		if a, err := netip.ParseAddr(ip); err != nil || !a.Is4() {
+			return nil, fmt.Errorf("%w: %q", ErrBadIP, ip)
+		}
+	}
+	if err := e.routerOf(ctx, networkID, routerID); err != nil {
+		return nil, err
+	}
+	var list []string
+	now := e.nowStr()
+	err := e.db.Tx(ctx, func(tx *sql.Tx) error {
+		var cur string
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(expected_dns,'') FROM routers WHERE id = ?`, routerID).Scan(&cur); err != nil {
+			return err
+		}
+		list = splitExpected(cur)
+		for _, ip := range ips {
+			if !slices.Contains(list, ip) {
+				list = append(list, ip)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE routers SET expected_dns = ? WHERE id = ?`, strings.Join(list, ","), routerID); err != nil {
+			return err
+		}
+		for _, ip := range ips {
+			if _, err := tx.ExecContext(ctx, `UPDATE findings SET status = 'resolved', resolved_at = ?
+				WHERE network_id = ? AND rule_key = ? AND target = ? AND status = 'open'
+				AND device_id IN (SELECT id FROM devices WHERE router_id = ?)`, now, networkID, RuleDNSUnknown, ip, routerID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return list, err
 }

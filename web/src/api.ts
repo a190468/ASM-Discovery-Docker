@@ -241,6 +241,56 @@ export interface Approvals {
   merges: MergeSuggestion[];
 }
 
+export interface UPnPMapping {
+  remote_host?: string;
+  external_port: number;
+  protocol: string;
+  internal_port: number;
+  internal_client: string;
+  enabled: boolean;
+  description?: string;
+}
+
+export interface RouterResult {
+  check_id: string;
+  gateway_ip: string;
+  gateway_is_default: boolean;
+  upnp: 'yes' | 'no' | 'skipped';
+  server?: string;
+  friendly_name?: string;
+  manufacturer?: string;
+  model_name?: string;
+  model_number?: string;
+  wan_ip?: string;
+  maps_done: boolean;
+  maps: UPnPMapping[] | null;
+  dns?: { source: string; file?: string; servers: { ip: string; ptr?: string }[] | null; loopback_only?: boolean };
+  notes?: string[];
+}
+
+export interface DNSClass {
+  ip: string;
+  ptr?: string;
+  status: 'ok' | 'isp' | 'unknown';
+  reason: 'router' | 'lan' | 'expected' | 'known' | 'isp' | 'unknown';
+  name?: string;
+}
+
+export interface RouterInfo {
+  router_id: string;
+  gateway_ip?: string;
+  nickname?: string;
+  gateway_device_id?: string;
+  gateway_name?: string;
+  expected_dns: string[];
+  checked_at?: string;
+  result?: RouterResult;
+  dns: DNSClass[];
+  client_names?: Record<string, string>;
+  /** wps, wpa: hora em que o técnico conferiu no painel ("" = não conferido). */
+  manual: Record<string, string>;
+}
+
 export type Severity = 'high' | 'medium' | 'low' | 'info';
 export type Confidence = 'certain' | 'high' | 'medium' | 'low';
 
@@ -358,6 +408,24 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     ) => call<void>(fetchFn, 'POST', `/api/devices/${encodeURIComponent(device)}/approval`, body),
     merge: (net: string, body: { from: string; to: string; why: MergeWhy[] }) =>
       call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/merges`, body),
+    routers: (net: string) =>
+      call<{ routers: RouterInfo[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/router`).then((r) => r.routers),
+    checkRouter: (net: string, routerId: string, publicIP: boolean) =>
+      call<{ checks: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/router/check`, {
+        router_id: routerId,
+        public_ip: publicIP,
+      }),
+    addExpectedDNS: (net: string, routerId: string, ips: string[]) =>
+      call<{ expected_dns: string[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/router/expected-dns`, {
+        router_id: routerId,
+        ips,
+      }),
+    setRouterManual: (net: string, routerId: string, item: 'wps' | 'wpa', checked: boolean) =>
+      call<{ checked_at: string }>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/router/manual`, {
+        router_id: routerId,
+        item,
+        checked,
+      }),
     risks: (net: string) => call<Risks>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/risks`),
     checkRisks: (net: string) => call<{ checks: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/risks/check`, {}),
     setInternetConsent: (net: string, allow: boolean) =>

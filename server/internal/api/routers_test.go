@@ -46,4 +46,31 @@ func TestRouterInfoAndCheck(t *testing.T) {
 	if rec := env.do(http.MethodPost, "/api/networks/net_default/router/check", `[`, withCookie(c)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("corpo inválido: %d", rec.Code)
 	}
+
+	// Conferência manual e DNS esperado.
+	rid := got.Routers[0].RouterID
+	if rec := env.do(http.MethodPut, "/api/networks/net_default/router/manual", `{"router_id":"`+rid+`","item":"wps","checked":true}`,
+		withCookie(c)); rec.Code != http.StatusOK {
+		t.Fatalf("manual: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := env.do(http.MethodPut, "/api/networks/net_default/router/manual", `{"router_id":"`+rid+`","item":"x","checked":true}`,
+		withCookie(c)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("item inválido: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPost, "/api/networks/net_default/router/expected-dns", `{"router_id":"`+rid+`","ips":["1.2.3.4"]}`,
+		withCookie(c)); rec.Code != http.StatusOK {
+		t.Fatalf("dns esperado: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := env.do(http.MethodPost, "/api/networks/net_default/router/expected-dns", `{"router_id":"nao_existe","ips":["1.2.3.4"]}`,
+		withCookie(c)); rec.Code != http.StatusNotFound {
+		t.Fatalf("roteador inexistente: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPost, "/api/networks/net_default/router/expected-dns", `{"router_id":"`+rid+`","ips":["abc"]}`,
+		withCookie(c)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("IP inválido: %d", rec.Code)
+	}
+	got = decode[resp](t, env.do(http.MethodGet, "/api/networks/net_default/router", "", withCookie(c)))
+	if got.Routers[0].Manual["wps"] == "" || len(got.Routers[0].ExpectedDNS) != 1 {
+		t.Fatalf("depois: %+v", got.Routers[0])
+	}
 }

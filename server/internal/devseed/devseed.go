@@ -98,7 +98,18 @@ func Seed(ctx context.Context, e *inventory.Engine, end time.Time) error {
 			{IP: GatewayIP, Check: proto.RiskCheckUPnPIGD, Port: 1900, Reached: true,
 				UPnP: &proto.RiskUPnP{Reply: true, IGD: true, Server: "Linux UPnP/1.0 MiniUPnPd/2.1"}},
 		}}
-	return ingest(ctx, e, "res_demo_risk_1", proto.KindRisk, end.Add(-7*time.Minute), rr)
+	if err := ingest(ctx, e, "res_demo_risk_1", proto.KindRisk, end.Add(-7*time.Minute), rr); err != nil {
+		return err
+	}
+	// Roteador: UPnP ligado com uma regra para o DVR, DNS do próprio roteador e do Google.
+	rt := proto.RouterResult{CheckID: "router_demo", StartedAt: end.Add(-6 * time.Minute).UnixMilli(), FinishedAt: end.Add(-6 * time.Minute).UnixMilli(),
+		GatewayIP: GatewayIP, GatewayIsDefault: true, UPnP: proto.UPnPYes, Server: "Linux UPnP/1.0 MiniUPnPd/2.1",
+		Manufacturer: "Ubiquiti", ModelName: "UniFi Dream Router", ModelNumber: "UDR", WANIP: "100.72.10.5", MapsDone: true,
+		Maps: []proto.UPnPMapping{{ExternalPort: 37777, Protocol: "TCP", InternalPort: 37777, InternalClient: "192.168.50.77",
+			Enabled: true, Description: "DVR"}},
+		DNS: &proto.RouterDNS{Source: proto.DNSSourceResolvConf, File: "/etc/resolv.conf",
+			Servers: []proto.DNSServer{{IP: GatewayIP}, {IP: "8.8.8.8", PTR: "dns.google"}}}}
+	return ingest(ctx, e, "res_demo_router_1", proto.KindRouter, end.Add(-6*time.Minute), rt)
 }
 
 func ingest(ctx context.Context, e *inventory.Engine, id, kind string, at time.Time, v any) error {

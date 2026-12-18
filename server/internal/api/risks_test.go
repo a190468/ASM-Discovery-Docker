@@ -15,7 +15,7 @@ func TestRisksViewAndConsent(t *testing.T) {
 	c := env.login("admin", adminPass)
 
 	v := decode[inventory.RiskView](t, env.do(http.MethodGet, "/api/networks/net_default/risks", "", withCookie(c)))
-	if v.Consent != "" || v.Findings == nil || v.Counts["high"] != 0 {
+	if v.Consent != "" || v.Findings == nil || v.Counts["high"] != 1 {
 		t.Fatalf("view inicial: %+v", v)
 	}
 	rec := env.do(http.MethodPost, "/api/networks/net_default/risks/check", `{}`, withCookie(c))

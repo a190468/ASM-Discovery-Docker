@@ -122,4 +122,39 @@ export const extra: Record<string, string> = {
   'boa notícia': 'good news',
   informação: 'information',
   'O que fazer: ': 'What to do: ',
+  // Tela Roteador (Marco 3).
+  'Ajuda: o que significa cada caixa':
+    'Help: what each box means',
+  'Roteadores desta rede':
+    'Routers on this network',
+  'Marcado como esperado. O achado do DNS foi resolvido.':
+    'Marked as expected. The DNS finding was resolved.',
+  'Sem senha e sem mudar nada no roteador: lê o DNS que o agente usa e consulta o UPnP (só leitura). Gerência remota vem do Shodan, pela tela Riscos da rede. Achados vão para Riscos da rede.':
+    'No password and nothing changed on the router: it reads the DNS the agent uses and queries UPnP (read-only). Remote management comes from Shodan, through the Network risks screen. Findings go to Network risks.',
+  'tudo certo':
+    'all good',
+  'vale olhar, não é urgente':
+    'worth a look, not urgent',
+  'precisa agir':
+    'needs action',
+  'sem dado ainda ou só informação':
+    'no data yet or information only',
+  'Clique numa caixa para ver os detalhes. Nada aqui muda o roteador: só lemos o que ele informa.':
+    'Click a box to see the details. Nothing here changes the router: we only read what it reports.',
+  'Não testado (porta 1900 fora da política do agente)':
+    'Not tested (port 1900 outside the agent policy)',
+  'Ligue a consulta à internet em Riscos da rede':
+    'Turn on the internet lookup in Network risks',
+  'Shodan sem resposta · verifique Riscos da rede':
+    'No answer from Shodan · check Network risks',
+  'O host usa um DNS local (ex.: 127.0.0.53); veja o checklist do agente':
+    'The host uses a local DNS (e.g. 127.0.0.53); see the agent checklist',
+  'Sem DNS no agente':
+    'No DNS on the agent',
+  'Só informação: confira se há atualização':
+    'Information only: check for updates',
+  'Rode Riscos da rede':
+    'Run Network risks',
+  'Confira a versão no painel (Sistema > Atualização) e no site do fabricante. Se o modelo não recebe atualização há anos, considere trocar.':
+    'Check the version in the panel (System > Update) and on the maker\'s website. If the model has not been updated in years, consider replacing it.',
 };

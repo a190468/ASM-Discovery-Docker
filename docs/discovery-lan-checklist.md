@@ -168,6 +168,9 @@ Rode `docker compose run --rm asm-agent router` (gateway da rota padrão) ou
 - [ ] Pela API: `POST /api/networks/net_default/router/check` com `{}` e, depois de alguns
       segundos, `GET /api/networks/net_default/router` mostra a verificação; regras UPnP
       habilitadas viram achados `upnp_map`.
+- [ ] Tela Roteador: *Verificar agora* e compare as seis caixas (valor e cor) com a janela
+      Roteador da v0.8.5. *Abrir painel do roteador* abre a página do gateway. Com um DNS
+      desconhecido, *Marcar como esperado* deixa a caixa verde e some o achado em Riscos da rede.
 
 ### Riscos da rede (Centro de Riscos, Marco 3)
 

@@ -12,7 +12,7 @@ test('mostra os achados do Centro de Riscos e pergunta antes de consultar a inte
   await page.getByRole('button', { name: 'Riscos da rede' }).click();
   await expect(page.getByRole('heading', { name: 'Riscos da rede', level: 2 })).toBeVisible();
   await expect(page.getByTestId('risks-last')).toContainText('Última verificação:');
-  // Banco de demonstração: SNMP public e painel HTTP na impressora, UPnP IGD no roteador (3 médios).
+  // Banco de demonstração: SNMP public e painel HTTP na impressora, UPnP IGD no roteador (3 médios) e a regra UPnP do DVR (alto).
   await expect(page.getByRole('article', { name: 'MÉDIOS' })).toContainText('3');
   await expect(page.getByTestId('inet-state')).toHaveText('não consultada');
 

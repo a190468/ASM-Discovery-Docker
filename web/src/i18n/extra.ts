@@ -111,4 +111,15 @@ export const extra: Record<string, string> = {
   Pequeno: 'Small',
   Médio: 'Medium',
   Grande: 'Large',
+  // Ajuda do painel de eventos.
+  'Ajuda: o que significa cada evento': 'Help: what each event means',
+  'A letra é a inicial do nome do aparelho; sem nome, vem do tipo. Clique no aparelho para ver o histórico.':
+    'The letter is the first letter of the device name; without a name, it comes from the type. Click the device to see its history.',
+  'Vermelho: algo novo que pede atenção. Cinza: aviso do dia a dia. Negrito: ainda não visto.':
+    'Red: something new that needs attention. Grey: everyday notice. Bold: not seen yet.',
+  atenção: 'attention',
+  'vaivém, quase sempre ruído': 'back and forth, almost always noise',
+  'boa notícia': 'good news',
+  informação: 'information',
+  'O que fazer: ': 'What to do: ',
 };

@@ -76,6 +76,10 @@ func TestPrefsWhitelist(t *testing.T) {
 	if rec := env.do(http.MethodPut, "/api/me/prefs", `{"key":"ui.zoom","value":"110"}`, withCookie(c)); rec.Code != http.StatusNoContent {
 		t.Fatalf("gravar ui.zoom: %d %s", rec.Code, rec.Body.String())
 	}
+	if rec := env.do(http.MethodPut, "/api/me/prefs", `{"key":"ui.events_help","value":"1"}`, withCookie(c)); rec.Code != http.StatusNoContent {
+		t.Fatalf("gravar ui.events_help: %d %s", rec.Code, rec.Body.String())
+	}
+	_ = env.do(http.MethodPut, "/api/me/prefs", `{"key":"ui.events_help","value":""}`, withCookie(c))
 	for _, body := range []string{
 		`{"key":"events.read_until.net_default","value":"2099-01-01T00:00:00Z"}`,
 		`{"key":"qualquer","value":"x"}`,

@@ -72,6 +72,15 @@ test('login e lista de aparelhos agrupada', async ({ page, context }) => {
   await expect(page.getByTestId('events-panel')).toBeVisible();
   await page.getByTestId('events-panel').getByRole('button', { name: 'Últimos 7 dias →' }).click();
   await expect(page.getByTestId('events-panel')).toContainText('Apareceu na rede pela primeira vez');
+  // Faixa de ajuda: abre pelo "?", explica os tipos presentes e fica lembrada.
+  await page.getByTestId('events-help-button').click();
+  await expect(page.getByTestId('events-help')).toContainText('O que fazer');
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await page.getByTestId('topbar-eventos').click();
+  await expect(page.getByTestId('events-help')).toBeVisible();
+  await page.getByTestId('events-help-button').click();
+  await expect(page.getByTestId('events-help')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.getByTestId('topbar-sobre').click();
   await expect(page.getByTestId('about-rows')).toContainText('Versão do banco');

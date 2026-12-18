@@ -41,6 +41,8 @@ services:
       ASM_TLS_SANS: ${ASM_TLS_SANS:-}
       # Contato do "Relatar um problema". Defina no arquivo .env ao lado deste.
       ASM_SUPPORT_EMAIL: ${ASM_SUPPORT_EMAIL:-}
+      # Fuso que define o "dia" das visitas no painel Indicadores.
+      TZ: ${TZ:-America/Sao_Paulo}
     volumes:
       # CA interna (pki/) e chave de comando (keys/). Faça backup: perder este
       # volume obriga a parear os agentes de novo.

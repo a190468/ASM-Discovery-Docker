@@ -492,7 +492,10 @@ func (e *Engine) ApplyInternet(ctx context.Context, networkID, ip string, httpSt
 		if _, _, err := saveFindings(ctx, tx, networkID, all, ran, func(device string) bool { return device == "" }, now); err != nil {
 			return err
 		}
-		return setJSON(ctx, tx, inetKey(networkID), st)
+		if err := setJSON(ctx, tx, inetKey(networkID), st); err != nil {
+			return err
+		}
+		return e.saveKPISnapshot(ctx, tx, networkID)
 	})
 }
 

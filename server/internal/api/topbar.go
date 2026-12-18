@@ -18,7 +18,7 @@ import (
 
 // uiPrefKey: chaves que a interface pode gravar por PUT /api/me/prefs. A
 // marca de leitura dos eventos tem rota própria.
-var uiPrefKey = regexp.MustCompile(`^ui\.(font|zoom|events_help|router_help)$`)
+var uiPrefKey = regexp.MustCompile(`^ui\.(font|zoom|events_help|router_help|indicators_help)$`)
 
 const maxPrefValue = 64
 

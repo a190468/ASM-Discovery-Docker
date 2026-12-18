@@ -190,6 +190,19 @@ Compare com a janela Riscos da rede da v0.8.5 na mesma rede, logo em seguida.
       que a v0.8.5 (o servidor precisa alcançar `internetdb.shodan.io`).
 - [ ] Usuário `technician` verifica, mas não muda a caixa da internet.
 
+### Indicadores (Marco 3)
+
+Depois de varrer, sondar e rodar *Riscos da rede*, abra *Indicadores* e compare com a janela
+Indicadores da v0.8.5 na mesma rede, no mesmo dia.
+
+- [ ] Pontos de risco, altos abertos e serviços de risco iguais aos da v0.8.5 (com os mesmos
+      achados abertos). Cobertura pode diferir se a v0.8.5 sondou aparelhos diferentes.
+- [ ] Subtítulo "visita de hoje" com o agente conectado; com o agente parado, "última visita
+      dd/mm (só leitura)" e nenhum dia novo aparece.
+- [ ] No dia seguinte (ou mudando a data do host), resolva um achado (ex.: desligue o Telnet),
+      verifique os riscos e abra Indicadores: veredito "melhorou", *Resolvidos × novos* conta 1.
+- [ ] Perto da meia-noite, o dia da visita segue o fuso do `TZ` do compose, não o UTC.
+
 ### Ponta a ponta
 
 - [ ] Com o compose completo de pé (`docker compose up -d`), o log do `asm-agent` mostra

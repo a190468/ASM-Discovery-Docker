@@ -327,6 +327,32 @@ export interface InternetState {
   at: string;
 }
 
+/** Uma visita (dia com foto) no painel Indicadores. -1 = sem dado. */
+export interface KPIVisit {
+  day: string;
+  at: string;
+  version: string;
+  version_changed: boolean;
+  today: boolean;
+  points: number;
+  high: number;
+  services: number;
+  resolved: number;
+  new: number;
+  new_check: number;
+  cov_num: number;
+  cov_den: number;
+}
+
+export interface Indicators {
+  network_id: string;
+  /** Rede com agente conectado: a foto de hoje foi atualizada agora. */
+  live: boolean;
+  max: number;
+  /** Da mais antiga para a mais recente. */
+  visits: KPIVisit[];
+}
+
 export interface Risks {
   last_run?: RiskRun;
   counts: { high: number; medium: number; low: number; inet_ports: number };
@@ -426,6 +452,7 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
         item,
         checked,
       }),
+    indicators: (net: string) => call<Indicators>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/indicators`),
     risks: (net: string) => call<Risks>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/risks`),
     checkRisks: (net: string) => call<{ checks: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/risks/check`, {}),
     setInternetConsent: (net: string, allow: boolean) =>

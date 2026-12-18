@@ -88,13 +88,13 @@ func TestRunMigrateUpDown(t *testing.T) {
 		}
 	}
 	step("schema v0", "status")
-	step("schema v0 → v6", "up")
-	step("schema v6 → v5", "down")
-	if _, err := os.Stat(filepath.Join(dir, "asm.db.v0006.bak")); err != nil {
+	step("schema v0 → v7", "up")
+	step("schema v7 → v6", "down")
+	if _, err := os.Stat(filepath.Join(dir, "asm.db.v0007.bak")); err != nil {
 		t.Fatalf("backup .bak não gerado: %v", err)
 	}
-	step("schema v5 → v0", "down", "0")
-	step("schema v0 → v6", "up")
+	step("schema v6 → v0", "down", "0")
+	step("schema v0 → v7", "up")
 	var out, errOut bytes.Buffer
 	if code := run([]string{"migrate", "lateral"}, getenv, &out, &errOut); code != 2 {
 		t.Fatalf("subcomando inválido: código %d", code)

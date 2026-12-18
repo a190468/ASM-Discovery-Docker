@@ -232,3 +232,56 @@ func TestSetAutoScanResendsPolicy(t *testing.T) {
 		t.Fatal("religar não tirou a pausa")
 	}
 }
+
+// "Verificar" do roteador: ROUTER_CHECK pelo agente que cobre o roteador, e o
+// resultado avisa a UI.
+func TestCheckRouter(t *testing.T) {
+	ctx := context.Background()
+	c, e, b := setup(t)
+	if _, err := c.CheckRouter(ctx, "net_default", "", false); !errors.Is(err, ErrNoAgent) {
+		t.Fatalf("sem hub: %v", err)
+	}
+	hub := &fakeHub{connected: []string{devseed.AgentID}}
+	c.SetHub(hub)
+	if err := e.AgentEnrolled(ctx, devseed.AgentID, "pi", "t", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CheckRouter(ctx, "net_default", "", false); !errors.Is(err, ErrNoRouter) {
+		t.Fatalf("sem varredura: %v", err)
+	}
+	sr := proto.ScanResult{ScanID: "s1", Scopes: []proto.ScanScope{{Interface: "eth0", Subnet: "192.168.9.0/24",
+		AgentIP: "192.168.9.2", GatewayIP: "192.168.9.1", GatewayMAC: "00:11:22:33:44:55", Swept: true,
+		Devices: []proto.ScanDevice{{IP: "192.168.9.1", MAC: "00:11:22:33:44:55", IsGateway: true, Sources: []string{proto.SourceARPSweep}}}}}}
+	data, _ := json.Marshal(sr)
+	old := time.Now().Add(-time.Hour).UnixMilli() // velha: não dispara sondagem
+	if _, err := e.Ingest(ctx, devseed.AgentID, &proto.Result{ResultID: "res_1", Kind: proto.KindScan, ObservedAt: old, Data: data}); err != nil {
+		t.Fatal(err)
+	}
+	sub := b.Subscribe([]string{"net_default"})
+	defer sub.Close()
+	reqs, err := c.CheckRouter(ctx, "net_default", "", true)
+	if err != nil || len(reqs) != 1 || reqs[0].GatewayIP != "192.168.9.1" || !reqs[0].PublicIP {
+		t.Fatalf("%v %+v", err, reqs)
+	}
+	hub.mu.Lock()
+	s := hub.sent[len(hub.sent)-1]
+	hub.mu.Unlock()
+	rc, ok := s.payload.(proto.RouterCheck)
+	if s.typ != proto.TypeRouterCheck || !ok || rc.GatewayIP != "192.168.9.1" || !rc.PublicIP || rc.CheckID != reqs[0].CheckID {
+		t.Fatalf("enviado %+v", s)
+	}
+	if ev := <-sub.C; ev.Type != EventRouterStarted || ev.RouterID != reqs[0].RouterID {
+		t.Fatalf("evento = %+v", ev)
+	}
+	rr, _ := json.Marshal(proto.RouterResult{CheckID: rc.CheckID, GatewayIP: "192.168.9.1", UPnP: proto.UPnPNo})
+	if _, err := c.Ingest(ctx, devseed.AgentID, &proto.Result{ResultID: "res_r", Kind: proto.KindRouter,
+		ObservedAt: time.Now().UnixMilli(), Data: rr}); err != nil {
+		t.Fatal(err)
+	}
+	if ev := <-sub.C; ev.Type != EventRouterFinished || ev.CheckID != rc.CheckID {
+		t.Fatalf("evento = %+v", ev)
+	}
+	if _, err := c.CheckRouter(ctx, "net_default", "rtr_de_outra_rede", false); !errors.Is(err, ErrNoRouter) {
+		t.Fatalf("roteador desconhecido: %v", err)
+	}
+}

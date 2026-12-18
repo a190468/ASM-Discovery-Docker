@@ -115,7 +115,8 @@ func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 func TestProtectedRoutesNeedSession(t *testing.T) {
 	env := newAPI(t, true)
 	for _, path := range []string{"/api/me", "/api/agents", "/api/networks/net_default/devices",
-		"/api/networks/net_default/summary", "/api/devices/x/history", "/api/ws", "/api/networks/net_default/approvals"} {
+		"/api/networks/net_default/summary", "/api/devices/x/history", "/api/ws", "/api/networks/net_default/approvals",
+		"/api/networks/net_default/router"} {
 		rec := env.do(http.MethodGet, path, "")
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("%s sem sessão: %d, quer 401", path, rec.Code)

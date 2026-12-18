@@ -118,7 +118,7 @@ func (g *Guard) Effective() Effective {
 }
 
 // Check valida um comando e devolve o payload decodificado (*proto.Policy,
-// *proto.Ping, *proto.RunScan, *proto.ActiveCheck ou *proto.ProbePorts). Em caso de recusa, o
+// *proto.Ping, *proto.RunScan, *proto.ActiveCheck, *proto.ProbePorts ou *proto.RouterCheck). Em caso de recusa, o
 // erro é sempre *Rejection. Um POLICY aceito já passa a valer ao retornar.
 func (g *Guard) Check(e *proto.Envelope) (any, error) {
 	if !proto.IsCommand(e.Type) {
@@ -224,6 +224,15 @@ func (g *Guard) authorize(e *proto.Envelope) (any, error) {
 			return nil, reject(proto.RejectPolicyDenied, "%v", err)
 		}
 		return &pp, nil
+	case proto.TypeRouterCheck:
+		var rc proto.RouterCheck
+		if err := e.DecodePayload(&rc); err != nil {
+			return nil, reject(proto.RejectBadPayload, "%v", err)
+		}
+		if err := g.effective.CheckRouter(rc); err != nil {
+			return nil, reject(proto.RejectPolicyDenied, "%v", err)
+		}
+		return &rc, nil
 	}
 	return nil, reject(proto.RejectUnknownType, "tipo %q sem tratamento", e.Type)
 }

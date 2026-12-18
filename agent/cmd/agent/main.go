@@ -5,13 +5,15 @@
 // sozinho. Comandos só executam depois de passar pelo guard (assinatura +
 // política local). RUN_SCAN roda o Discovery Collector (ARP, mDNS, SSDP,
 // NetBIOS e WS-Discovery); PROBE_PORTS roda o Controlled Port Prober (94 TCP +
-// 10 UDP); EXEC_ACTIVE_CHECK ainda é stub.
+// 10 UDP); ROUTER_CHECK lê o UPnP IGD e o DNS do roteador; EXEC_ACTIVE_CHECK
+// ainda é stub.
 //
 // Uso:
 //
 //	asm-agent [run]                       inicia o agente (padrão)
 //	asm-agent scan <cidr> [...]           varredura única, JSON na saída (validação manual em LAN)
 //	asm-agent probe [flags] <ip|cidr> ... sondagem de portas única, JSON na saída
+//	asm-agent router [-public-ip] [gw]    verificação do roteador (UPnP, DNS), JSON na saída
 //	asm-agent version                     imprime versão e commit
 package main
 
@@ -45,6 +47,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
 	"github.com/a190468/asm-discovery-docker/agent/internal/identity"
 	"github.com/a190468/asm-discovery-docker/agent/internal/prober"
+	"github.com/a190468/asm-discovery-docker/agent/internal/router"
 	"github.com/a190468/asm-discovery-docker/agent/internal/scheduler"
 	"github.com/a190468/asm-discovery-docker/agent/internal/transport"
 	"github.com/a190468/asm-discovery-docker/proto"
@@ -86,11 +89,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return runScanOnce(ctx, args[1:], getenv, stdout, stderr)
 	case "probe":
 		return runProbeOnce(ctx, args[1:], getenv, stdout, stderr)
+	case "router":
+		return runRouterOnce(ctx, args[1:], getenv, stdout, stderr)
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "asm-agent %s (%s)\n", buildinfo.Version, buildinfo.Commit)
 		return 0
 	default:
-		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use run, scan, probe ou version)\n", cmd)
+		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use run, scan, probe, router ou version)\n", cmd)
 		return 2
 	}
 }
@@ -105,7 +110,8 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		return err
 	}
 	logger.Info("política local carregada", "file", cfg.PolicyFile, "allowed", eff.Allowed, "denied", eff.Denied,
-		"active_scan_enabled", eff.ActiveScanEnabled, "max_targets_per_cmd", eff.MaxTargetsPerCmd)
+		"active_scan_enabled", eff.ActiveScanEnabled, "internet_lookup_enabled", eff.InternetLookupEnabled,
+		"max_targets_per_cmd", eff.MaxTargetsPerCmd)
 
 	pubPEM, err := os.ReadFile(cfg.CommandPubKeyFile)
 	if err != nil {
@@ -150,7 +156,8 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		return err
 	}
 	logger.Info("catálogo de portas carregado", "version", catalog.Version, "tcp", len(catalog.TCP), "udp", len(catalog.UDP))
-	runner := &commands.Runner{Scanner: collector, Prober: portProber, Policy: g.Effective}
+	runner := &commands.Runner{Scanner: collector, Prober: portProber, Policy: g.Effective,
+		Router: router.New(router.Options{Logger: logger})}
 	// O Tracker envolve o Runner: comandos do servidor e varreduras automáticas
 	// contam como atividade do agente.
 	tracker := &scheduler.Tracker{Exec: runner}
@@ -465,4 +472,60 @@ func newLogger(w io.Writer, level string) *slog.Logger {
 	var l slog.Level
 	_ = l.UnmarshalText([]byte(level)) // nível já validado em config.FromEnv
 	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{Level: l}))
+}
+
+// runRouterOnce roda um ROUTER_CHECK local (validação manual em LAN). Sem
+// gateway, usa a rota padrão de menor métrica. A política local vale como no
+// agente: gateway dentro de allowed_cidrs, allowed_ports e, para -public-ip,
+// internet_lookup_enabled.
+func runRouterOnce(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("router", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	publicIP := fs.Bool("public-ip", false, "consultar o IP público (api.ipify.org), se a política local permitir")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	gw := fs.Arg(0)
+	if gw == "" {
+		routes, err := discovery.SystemNet{}.DefaultRoutes()
+		if err != nil || len(routes) == 0 {
+			_, _ = fmt.Fprintln(stderr, "informe o gateway: rota padrão não encontrada", err)
+			return 2
+		}
+		best := routes[0]
+		for _, r := range routes[1:] {
+			if r.Metric < best.Metric {
+				best = r
+			}
+		}
+		gw = best.Gateway.String()
+	}
+	logger := newLogger(stderr, "info")
+	local, err := guard.LoadLocalPolicy(cmp.Or(getenv("ASM_POLICY_FILE"), config.DefaultPolicyFile))
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	eff, err := local.Resolve(guard.ConnectedSubnets)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	cmd := proto.RouterCheck{CheckID: proto.NewID("rtr"), GatewayIP: gw, PublicIP: *publicIP}
+	if err := eff.CheckRouter(cmd); err != nil {
+		_, _ = fmt.Fprintln(stderr, "gateway recusado pela política local:", err)
+		return 2
+	}
+	runner := &commands.Runner{Router: router.New(router.Options{Logger: logger}), Policy: func() guard.Effective { return eff }}
+	res, err := runner.Execute(ctx, "cli", &cmd)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "verificação falhou:", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(res.Data); err != nil {
+		return 1
+	}
+	return 0
 }

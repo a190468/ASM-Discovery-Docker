@@ -82,4 +82,10 @@ export const extra: Record<string, string> = {
   'Fonte do sistema': 'System font',
   'Nenhum contato configurado. Defina ASM_SUPPORT_EMAIL no servidor.': 'No contact configured. Set ASM_SUPPORT_EMAIL on the server.',
   'Não foi possível mudar a repetição.': 'Could not change the repeat setting.',
+  // Renomear rede.
+  'Renomear rede': 'Rename network',
+  'Renomear esta rede…': 'Rename this network…',
+  'Nome da rede': 'Network name',
+  'O nome aparece na barra superior e nos relatórios.': 'The name shows in the top bar and in reports.',
+  'Não foi possível renomear a rede.': 'Could not rename the network.',
 };

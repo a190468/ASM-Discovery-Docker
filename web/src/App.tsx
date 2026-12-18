@@ -12,7 +12,7 @@ import {
   type Summary,
 } from './api';
 import { AuthorizedView } from './components/AuthorizedView';
-import { AboutDialog, applyFont, BugDialog, FontDialog } from './components/Dialogs';
+import { AboutDialog, applyFont, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
 import { DeviceList } from './components/DeviceList';
 import { EventsPanel } from './components/EventsPanel';
 import { HistoryView } from './components/HistoryView';
@@ -84,8 +84,10 @@ function Root({ fetchFn }: { fetchFn?: typeof fetch }) {
 
 function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void }) {
   const { t, lang } = useLang();
+  const [networks, setNetworks] = useState(me.networks);
   const [networkId, setNetworkId] = useState(me.networks[0]?.id ?? '');
-  const network = me.networks.find((n) => n.id === networkId);
+  const network = networks.find((n) => n.id === networkId);
+  const [renaming, setRenaming] = useState(false);
   const [view, setView] = useState<View>('aparelhos');
   const [devices, setDevices] = useState<Device[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -293,7 +295,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             eventCount={eventCount}
             eventsOpen={open === 'eventos'}
             onItem={openItem}
-            networks={me.networks}
+            networks={networks}
+            onRenameNetwork={() => setRenaming(true)}
             networkId={networkId}
             onNetwork={(id) => {
               setNetworkId(id);
@@ -317,6 +320,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               api={api}
               networkId={networkId}
               refreshKey={refreshKey}
+              devices={devices}
               onClose={() => setOpen(null)}
               onUnread={setEventCount}
               onDevice={(id) => {
@@ -327,6 +331,17 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             />
           )}
         </div>
+        {renaming && network && (
+          <RenameNetworkDialog
+            name={networkLabel(network, lang)}
+            onClose={() => setRenaming(false)}
+            onSave={async (name) => {
+              const r = await api.renameNetwork(network.id, name);
+              setNetworks((list) => list.map((n) => (n.id === r.id ? { ...n, name: r.name } : n)));
+              setRenaming(false);
+            }}
+          />
+        )}
         {open === 'fonte' && (
           <FontDialog font={font.family} size={font.size} onSave={(f, z) => void saveFont(f, z)} onClose={() => setOpen(null)} />
         )}

@@ -21,3 +21,4 @@ server/internal/webui/dist/*
 .DS_Store
 .idea/
 .vscode/
+*.tsbuildinfo

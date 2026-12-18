@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { Api, EventsResponse } from '../api';
+import type { Api, Device, EventsResponse } from '../api';
 import { eventTime, eventTone, toneColor } from '../events';
 import { translateLine, useLang } from '../i18n/i18n';
+import { displayName } from '../model';
 
 interface Props {
   api: Api;
@@ -13,6 +14,8 @@ interface Props {
   onDevice: (id: string) => void;
   /** Avisa a barra superior do número de não lidos. */
   onUnread: (n: number) => void;
+  /** Aparelhos da rede, para usar o mesmo nome da lista. */
+  devices?: Device[];
 }
 
 /**
@@ -20,11 +23,22 @@ interface Props {
  * aparelho, o mais recente primeiro, com os não lidos em negrito, "Marcar
  * tudo como lido" e a troca entre 24 h e 7 dias.
  */
-export function EventsPanel({ api, networkId, refreshKey, onClose, onDevice, onUnread }: Props) {
+export function EventsPanel({ api, networkId, refreshKey, onClose, onDevice, onUnread, devices = [] }: Props) {
   const { t, lang } = useLang();
   const [period, setPeriod] = useState<'24h' | '7d'>('24h');
   const [data, setData] = useState<EventsResponse | null>(null);
   const [failed, setFailed] = useState(false);
+
+  const byId = new Map(devices.map((d) => [d.id, d]));
+  // Mesmo nome da lista (NameFor da v0.8.5). Sem nome, a lista mostra o tipo
+  // ("Celular · MAC privado"); só sem o aparelho na lista cai no do servidor.
+  const nameOf = (g: { device_id: string; name: string; ip: string }) => {
+    const d = byId.get(g.device_id);
+    if (!d) return { text: g.name, placeholder: g.name === g.ip };
+    const dn = displayName(d, lang);
+    if (dn.placeholder && g.name && g.name !== g.ip) return { text: g.name, placeholder: false };
+    return dn;
+  };
 
   useEffect(() => {
     let alive = true;
@@ -83,6 +97,7 @@ export function EventsPanel({ api, networkId, refreshKey, onClose, onDevice, onU
         )}
         {data?.groups.map((g, gi) => {
           const alert = g.lines.some((l) => l.unread && [1, 3].includes(eventTone(l)));
+          const name = nameOf(g);
           return (
             <div key={g.device_id} className={gi > 0 ? 'mx-[18px] mt-1.5 border-t border-[#E5E5EA] pt-2' : 'mx-[18px]'}>
               <button
@@ -96,10 +111,12 @@ export function EventsPanel({ api, networkId, refreshKey, onClose, onDevice, onU
                     alert ? 'bg-[#FFE5E3] text-[#D70015]' : 'bg-[#EDEDF0] text-[#6E6E73]'
                   }`}
                 >
-                  {g.name.slice(0, 1).toUpperCase()}
+                  {name.text.slice(0, 1).toUpperCase()}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-bold text-[#1D1D1F]">{g.name}</span>
+                  <span className={`block truncate text-[13px] font-bold ${name.placeholder ? 'text-[#6E6E73] italic' : 'text-[#1D1D1F]'}`}>
+                    {name.text}
+                  </span>
                   <span className="block truncate text-[10.5px] text-[#A1A1A6]">
                     {[g.ip, g.mac].filter(Boolean).join(' · ')}
                     {g.absent && t(' · ausente')}

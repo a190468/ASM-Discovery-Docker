@@ -3,8 +3,12 @@ package api
 import (
 	"context"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/a190468/asm-discovery-docker/server/internal/authz"
 )
 
 func TestEventsUnreadAndMarkRead(t *testing.T) {
@@ -127,6 +131,37 @@ func TestAutoScanToggle(t *testing.T) {
 		t.Fatalf("sem enabled: %d", rec.Code)
 	}
 	if rec := env.do(http.MethodGet, "/api/networks/net_default/auto-scan", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("sem sessão: %d", rec.Code)
+	}
+}
+
+// Renomear a rede: só admin, nome válido, auditado e visível em /api/me.
+func TestRenameNetwork(t *testing.T) {
+	env := newAPI(t, true)
+	c := env.login("admin", adminPass)
+	me := decode[MeResponse](t, env.do(http.MethodGet, "/api/me", "", withCookie(c)))
+	if len(me.Networks) == 0 || !slices.Contains(me.Networks[0].Can, authz.ActionManageNetwork) {
+		t.Fatalf("admin sem network.manage: %+v", me.Networks)
+	}
+	rec := env.do(http.MethodPut, "/api/networks/net_default", `{"name":"  Casa Curitiba  "}`, withCookie(c))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("renomear: %d %s", rec.Code, rec.Body.String())
+	}
+	me = decode[MeResponse](t, env.do(http.MethodGet, "/api/me", "", withCookie(c)))
+	if me.Networks[0].Name != "Casa Curitiba" {
+		t.Fatalf("nome = %q", me.Networks[0].Name)
+	}
+	var n int
+	if err := env.db.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM audit_log WHERE action = 'network.rename' AND network_id = 'net_default'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("auditoria: %d %v", n, err)
+	}
+	for _, body := range []string{`{"name":"   "}`, `{"name":"` + strings.Repeat("x", 65) + `"}`, `{`} {
+		if rec := env.do(http.MethodPut, "/api/networks/net_default", body, withCookie(c)); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", body, rec.Code)
+		}
+	}
+	if rec := env.do(http.MethodPut, "/api/networks/net_default", `{"name":"x"}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("sem sessão: %d", rec.Code)
 	}
 }

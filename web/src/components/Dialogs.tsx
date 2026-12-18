@@ -122,6 +122,73 @@ export function FontDialog({
   );
 }
 
+/** Renomear a rede aberta (o "local" do seletor da barra superior). */
+export function RenameNetworkDialog({
+  name,
+  onSave,
+  onClose,
+}: {
+  name: string;
+  onSave: (name: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { t } = useLang();
+  const [v, setV] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const trimmed = v.trim();
+  const ok = trimmed !== '' && trimmed.length <= 64 && trimmed !== name;
+  const save = async () => {
+    if (!ok || busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await onSave(trimmed);
+    } catch {
+      setErr(t('Não foi possível renomear a rede.'));
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal label={t('Renomear rede')} onClose={onClose}>
+      <div className="flex items-center gap-4">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#1E7BFF] text-[18px] font-bold text-white">
+          {(trimmed || name).slice(0, 1).toUpperCase()}
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-[15px] font-bold text-[#1D1D1F]">{t('Renomear rede')}</h2>
+          <p className="text-[12px] text-[#6E6E73]">{t('O nome aparece na barra superior e nos relatórios.')}</p>
+        </div>
+      </div>
+      <form
+        className="mt-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <input
+          autoFocus
+          aria-label={t('Nome da rede')}
+          value={v}
+          maxLength={64}
+          onChange={(e) => setV(e.target.value)}
+          className="h-8 w-full rounded-md border border-[#D2D2D7] bg-white px-3 text-[13px] outline-none focus:border-[#1E7BFF] focus:ring-2 focus:ring-[#1E7BFF]/25"
+        />
+        {err && <p className="mt-2 text-[12px] text-[#D70015]">{err}</p>}
+        <div className="mt-5 flex justify-end gap-2">
+          <button type="button" className={btn} onClick={onClose}>
+            {t('Cancelar')}
+          </button>
+          <button type="submit" className={btnPrimary} disabled={!ok || busy}>
+            {t('Salvar')}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function AboutDialog({ about, onClose }: { about: About | null; onClose: () => void }) {
   const { t } = useLang();
   const rows: [string, string][] = [

@@ -87,6 +87,15 @@ test('login e lista de aparelhos agrupada', async ({ page, context }) => {
   await page.getByTestId('auto-scan').click();
   await expect(page.getByTestId('auto-scan')).toHaveAttribute('aria-checked', 'true');
 
+  // Renomear a rede pelo seletor.
+  await page.getByRole('button', { name: /^Rede: / }).click();
+  await page.getByRole('menuitem', { name: 'Renomear esta rede…' }).click();
+  await page.getByLabel('Nome da rede').fill('Casa Curitiba');
+  await page.getByRole('dialog', { name: 'Renomear rede' }).getByRole('button', { name: 'Salvar' }).click();
+  await expect(page.getByRole('button', { name: 'Rede: Casa Curitiba' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Rede: Casa Curitiba' })).toBeVisible();
+
   // PT/EN na hora e logout.
   await page.getByRole('button', { name: 'Idioma: Português' }).click();
   await expect(page.getByTestId('auto-scan')).toHaveAccessibleName('Repeat every 10 min');

@@ -55,6 +55,8 @@ const (
 	// retirar e mesclar aparelhos (Aparelhos autorizados). Só admin da rede
 	// (ARCHITECTURE.md §5, ROLE_BINDINGS).
 	ActionApproveDevices Action = "devices.approve"
+	// ActionManageNetwork: renomear a rede. Só admin da rede.
+	ActionManageNetwork Action = "network.manage"
 )
 
 // Allows diz se o papel permite a ação.
@@ -64,7 +66,7 @@ func (r Role) Allows(a Action) bool {
 		return r.Valid()
 	case ActionRunScan:
 		return r == RoleAdmin || r == RoleTechnician
-	case ActionApproveDevices:
+	case ActionApproveDevices, ActionManageNetwork:
 		return r == RoleAdmin
 	}
 	return false

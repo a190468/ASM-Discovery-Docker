@@ -12,6 +12,7 @@ import {
   type Summary,
 } from './api';
 import { AuthorizedView } from './components/AuthorizedView';
+import { RisksView } from './components/RisksView';
 import { AboutDialog, applyFont, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
 import { DeviceList } from './components/DeviceList';
 import { EventsPanel } from './components/EventsPanel';
@@ -106,6 +107,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [about, setAbout] = useState<About | null>(null);
   const [font, setFont] = useState({ family: '', size: '' });
   const [autoScan, setAutoScanState] = useState<boolean | null>(null);
+  const [riskKey, setRiskKey] = useState(0);
+  const [riskChecking, setRiskChecking] = useState(false);
 
   // Fonte e tamanho do texto: preferência do usuário, gravada no servidor.
   useEffect(() => {
@@ -186,10 +189,22 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     return () => clearTimeout(id);
   }, [scanning]);
 
+  // Sem aviso do agente em 3 min, "Verificando…" volta ao normal.
+  useEffect(() => {
+    if (!riskChecking) return;
+    const id = setTimeout(() => setRiskChecking(false), 180_000);
+    return () => clearTimeout(id);
+  }, [riskChecking]);
+
   useLiveEvents(
     true,
     (e: LiveEvent) => {
       if (e.network_id !== networkId) return;
+      if (e.type === 'risk_check_finished' || e.type === 'internet_check_finished') {
+        if (e.type === 'risk_check_finished') setRiskChecking(false);
+        setRiskKey((k) => k + 1);
+        return;
+      }
       if (e.type === 'probe_progress' && e.total) {
         setProbeProgress({ done: e.done ?? 0, total: e.total });
         return;
@@ -244,6 +259,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     aparelhos: t('Aparelhos'),
     historico: t('Histórico'),
     autorizados: t('Aparelhos autorizados'),
+    riscos: t('Riscos da rede'),
   };
 
   async function logout() {
@@ -378,6 +394,16 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               canApprove={network.can.includes('devices.approve')}
               refreshKey={refreshKey}
               onChanged={() => void load()}
+            />
+          ) : view === 'riscos' ? (
+            <RisksView
+              api={api}
+              networkId={networkId}
+              canCheck={network.can.includes('scan.run')}
+              canConsent={network.can.includes('internet.consent')}
+              refreshKey={riskKey + refreshKey}
+              checking={riskChecking}
+              onChecking={setRiskChecking}
             />
           ) : (
             <HistoryView api={api} devices={devices} deviceId={selected} onDevice={setSelected} refreshKey={refreshKey} />

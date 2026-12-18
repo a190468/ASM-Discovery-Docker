@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 
@@ -42,6 +43,9 @@ type Control struct {
 	hub     Sender
 	base    proto.Policy
 	pending map[string]time.Time // scan_id pedido pela UI → quando
+
+	inetURL    string       // InternetDB (vazio = InternetDBURL)
+	inetClient *http.Client // nil = cliente padrão com timeout
 }
 
 // New cria o Control. O hub entra depois com SetHub (o hub precisa do Sink
@@ -201,7 +205,7 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 	if err != nil || dup {
 		return dup, err
 	}
-	if r.Kind != proto.KindScan && r.Kind != proto.KindProbe && r.Kind != proto.KindRouter {
+	if r.Kind != proto.KindScan && r.Kind != proto.KindProbe && r.Kind != proto.KindRouter && r.Kind != proto.KindRisk {
 		return false, nil
 	}
 	netID, err := c.engine.AgentNetwork(ctx, agentID)
@@ -215,6 +219,10 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 		CheckID string `json:"check_id"`
 	}
 	_ = json.Unmarshal(r.Data, &ids)
+	if r.Kind == proto.KindRisk {
+		c.afterRisk(ctx, netID, agentID, r)
+		return false, nil
+	}
 	if r.Kind == proto.KindRouter {
 		c.broker.Publish(Event{Type: EventRouterFinished, NetworkID: netID, AgentID: agentID, CheckID: ids.CheckID})
 		return false, nil

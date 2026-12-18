@@ -17,6 +17,11 @@ const (
 	// Verificação do roteador (ROUTER_CHECK) pedida e resultado gravado.
 	EventRouterStarted  = "router_check_started"
 	EventRouterFinished = "router_check_finished"
+	// Verificação de riscos (RISK_CHECK) pedida e resultado gravado; consulta
+	// ao InternetDB gravada.
+	EventRiskStarted      = "risk_check_started"
+	EventRiskFinished     = "risk_check_finished"
+	EventInternetFinished = "internet_check_finished"
 	// EventProbeProgress leva o andamento da sondagem (PROBE_PROGRESS do
 	// agente), para o log da sessão mostrar "Sondando portas: X de Y…".
 	EventProbeProgress = "probe_progress"

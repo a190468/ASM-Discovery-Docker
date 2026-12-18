@@ -107,6 +107,11 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("GET /api/devices/{id}/history", a.authed(a.history))
 	mux.HandleFunc("GET /api/networks/{id}/router", a.authed(a.onNetwork(authz.ActionViewNetwork, a.routers)))
 	mux.HandleFunc("POST /api/networks/{id}/router/check", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.checkRouter))))
+	// Centro de Riscos (Marco 3).
+	mux.HandleFunc("GET /api/networks/{id}/risks", a.authed(a.onNetwork(authz.ActionViewNetwork, a.risks)))
+	mux.HandleFunc("POST /api/networks/{id}/risks/check", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.checkRisks))))
+	mux.HandleFunc("PUT /api/networks/{id}/risks/internet-consent",
+		a.sameOrigin(a.authed(a.onNetwork(authz.ActionInternetConsent, a.setInternetConsent))))
 	// Aparelhos autorizados (Marco 3).
 	mux.HandleFunc("GET /api/networks/{id}/approvals", a.authed(a.onNetwork(authz.ActionViewNetwork, a.approvals)))
 	mux.HandleFunc("POST /api/networks/{id}/approvals/baseline", a.sameOrigin(a.authed(a.onNetwork(authz.ActionApproveDevices, a.approveAll))))

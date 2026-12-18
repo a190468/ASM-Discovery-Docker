@@ -1,7 +1,7 @@
 /** Cliente da API do asm-server. A sessão vai no cookie HttpOnly (same-origin). */
 
 export type Role = 'admin' | 'technician' | 'viewer';
-export type Action = 'network.view' | 'scan.run' | 'devices.approve' | 'network.manage';
+export type Action = 'network.view' | 'scan.run' | 'devices.approve' | 'network.manage' | 'internet.consent';
 
 export interface User {
   id: string;
@@ -127,11 +127,23 @@ export interface HistoryLine {
 }
 
 export interface LiveEvent {
-  type: 'scan_started' | 'scan_finished' | 'probe_started' | 'probe_finished' | 'probe_progress' | 'agent_status';
+  type:
+    | 'scan_started'
+    | 'scan_finished'
+    | 'probe_started'
+    | 'probe_finished'
+    | 'probe_progress'
+    | 'agent_status'
+    | 'router_check_started'
+    | 'router_check_finished'
+    | 'risk_check_started'
+    | 'risk_check_finished'
+    | 'internet_check_finished';
   network_id: string;
   agent_id?: string;
   scan_id?: string;
   probe_id?: string;
+  check_id?: string;
   /** Só em probe_progress. */
   done?: number;
   total?: number;
@@ -229,6 +241,51 @@ export interface Approvals {
   merges: MergeSuggestion[];
 }
 
+export type Severity = 'high' | 'medium' | 'low' | 'info';
+export type Confidence = 'certain' | 'high' | 'medium' | 'low';
+
+export interface RiskFinding {
+  id: number;
+  device_id?: string;
+  rule_key: string;
+  target?: string;
+  severity: Severity;
+  confidence: Confidence;
+  source: 'config' | 'internet' | 'router' | 'devices' | string;
+  status: 'open' | 'resolved';
+  detail: Record<string, unknown> | null;
+  first_seen_at: string;
+  last_seen_at: string;
+  device_name?: string;
+  device_ip?: string;
+}
+
+export interface RiskRun {
+  at: string;
+  devices: number;
+  checks: number;
+  new: number;
+  resolved: number;
+  skipped?: number;
+}
+
+export interface InternetState {
+  status: 'ok' | 'clean' | 'error' | 'disabled';
+  ip?: string;
+  detail?: string;
+  ports?: number[];
+  at: string;
+}
+
+export interface Risks {
+  last_run?: RiskRun;
+  counts: { high: number; medium: number; low: number; inet_ports: number };
+  /** "1" sim, "0" não, "" ainda não perguntado. */
+  internet_consent: '' | '0' | '1';
+  internet?: InternetState;
+  findings: RiskFinding[];
+}
+
 /** Erro da API com o código estável devolvido pelo servidor ({"error": código}). */
 export class ApiError extends Error {
   constructor(
@@ -301,6 +358,10 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     ) => call<void>(fetchFn, 'POST', `/api/devices/${encodeURIComponent(device)}/approval`, body),
     merge: (net: string, body: { from: string; to: string; why: MergeWhy[] }) =>
       call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/merges`, body),
+    risks: (net: string) => call<Risks>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/risks`),
+    checkRisks: (net: string) => call<{ checks: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/risks/check`, {}),
+    setInternetConsent: (net: string, allow: boolean) =>
+      call<void>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/risks/internet-consent`, { allow }),
     rejectMerge: (net: string, a: string, b: string) =>
       call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/merge-rejects`, { a, b }),
   };

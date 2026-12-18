@@ -182,6 +182,15 @@ func TestContractGuardRejects(t *testing.T) {
 		{"roteador IPv6", func(t *testing.T) *proto.Envelope {
 			return command(t, proto.TypeRouterCheck, proto.RouterCheck{CheckID: "r1", GatewayIP: "fe80::1"}, cmdKey)
 		}, proto.RejectPolicyDenied},
+		{"riscos fora da allowlist", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeRiskCheck, proto.RiskCheck{CheckID: "k1", Tasks: []proto.RiskTask{{IP: "172.16.0.5", Check: proto.RiskCheckTelnet, Port: 23}}}, cmdKey)
+		}, proto.RejectPolicyDenied},
+		{"riscos com checagem fora da lista", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeRiskCheck, proto.RiskCheck{CheckID: "k1", Tasks: []proto.RiskTask{{IP: "192.168.0.10", Check: "ssh_brute", Port: 22}}}, cmdKey)
+		}, proto.RejectPolicyDenied},
+		{"riscos sem checagens", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeRiskCheck, proto.RiskCheck{CheckID: "k1"}, cmdKey)
+		}, proto.RejectPolicyDenied},
 		{"scan ativo com kill-switch local", func(t *testing.T) *proto.Envelope {
 			return command(t, proto.TypeExecActiveCheck,
 				proto.ActiveCheck{Check: proto.CheckBannerGrab, Target: "192.168.0.10", Port: 22}, cmdKey)
@@ -231,6 +240,19 @@ func TestContractGuardAcceptsRouterCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rc, ok := cmd.(*proto.RouterCheck); !ok || rc.GatewayIP != "192.168.0.1" || !rc.PublicIP {
+		t.Fatalf("payload = %#v", cmd)
+	}
+}
+
+// RISK_CHECK passa com o kill-switch do Scan Ativo desligado.
+func TestContractGuardAcceptsRiskCheck(t *testing.T) {
+	g, _ := newGuard(t, false)
+	cmd, err := g.Check(command(t, proto.TypeRiskCheck, proto.RiskCheck{CheckID: "k1",
+		Tasks: []proto.RiskTask{{IP: "192.168.0.10", Check: proto.RiskCheckSMB1, Port: 445}}}, cmdKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rk, ok := cmd.(*proto.RiskCheck); !ok || len(rk.Tasks) != 1 {
 		t.Fatalf("payload = %#v", cmd)
 	}
 }

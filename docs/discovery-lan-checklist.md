@@ -169,6 +169,24 @@ Rode `docker compose run --rm asm-agent router` (gateway da rota padrão) ou
       segundos, `GET /api/networks/net_default/router` mostra a verificação; regras UPnP
       habilitadas viram achados `upnp_map`.
 
+### Riscos da rede (Centro de Riscos, Marco 3)
+
+Depois de uma varredura com sondagem, abra *Riscos da rede* e clique em *Verificar agora*.
+Compare com a janela Riscos da rede da v0.8.5 na mesma rede, logo em seguida.
+
+- [ ] Os mesmos achados da v0.8.5 (título, aparelho, gravidade e confiança). Se houver
+      diferença, anote a checagem e o aparelho: `tcpdump -i <if> host <ip>` mostra o que o
+      agente mandou.
+- [ ] Nenhuma tentativa de senha: o `tcpdump` só mostra conexão, anúncio, `GET /`, o
+      Negotiate SMB1, o aperto de mão TLS, o GetRequest SNMP `public` e o M-SEARCH.
+- [ ] Desligue um serviço (ex.: Telnet de um aparelho de teste), verifique de novo: o achado
+      some. Tire o aparelho da tomada e verifique: o achado fica (timeout não resolve).
+- [ ] 1ª verificação como admin pergunta sobre a internet. Com *Agora não*, nada sai para
+      `internetdb.shodan.io`. Com *Consultar* e `internet_lookup_enabled: false` no agente,
+      o cartão INTERNET mostra "desligada no agente"; com `true`, mostra as mesmas portas
+      que a v0.8.5 (o servidor precisa alcançar `internetdb.shodan.io`).
+- [ ] Usuário `technician` verifica, mas não muda a caixa da internet.
+
 ### Ponta a ponta
 
 - [ ] Com o compose completo de pé (`docker compose up -d`), o log do `asm-agent` mostra

@@ -513,3 +513,6 @@ func (s *SessionScan) add(l *ScanLog) {
 	st.ARPTable += l.Stats.ARPTable
 	st.ARPSweep += l.Stats.ARPSweep
 }
+
+// SchemaVersion é a versão do schema do banco (PRAGMA user_version).
+func (e *Engine) SchemaVersion(ctx context.Context) (int, error) { return e.db.Version(ctx) }

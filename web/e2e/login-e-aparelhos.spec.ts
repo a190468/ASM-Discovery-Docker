@@ -67,8 +67,18 @@ test('login e lista de aparelhos agrupada', async ({ page, context }) => {
   await page.getByRole('button', { name: 'Últimos 7 dias' }).click();
   await expect(page.getByTestId('history')).toContainText('Apareceu na rede pela primeira vez');
 
+  // Botões da barra superior: eventos e Sobre.
+  await page.getByTestId('topbar-eventos').click();
+  await expect(page.getByTestId('events-panel')).toBeVisible();
+  await page.getByTestId('events-panel').getByRole('button', { name: 'Últimos 7 dias →' }).click();
+  await expect(page.getByTestId('events-panel')).toContainText('Apareceu na rede pela primeira vez');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('topbar-sobre').click();
+  await expect(page.getByTestId('about-rows')).toContainText('Versão do banco');
+  await page.keyboard.press('Escape');
+
   // PT/EN na hora e logout.
-  await page.getByRole('button', { name: 'EN' }).click();
+  await page.getByRole('button', { name: 'Idioma: Português' }).click();
   await expect(page.getByRole('button', { name: 'Last 7 days' })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();

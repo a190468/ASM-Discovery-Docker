@@ -36,6 +36,8 @@ type agentConfig struct {
 	CookieSecure string
 	// TrustProxy: IP de origem pelo X-Forwarded-For (ASM_TRUST_PROXY=1).
 	TrustProxy bool
+	// SupportEmail: contato em Relatar problema (ASM_SUPPORT_EMAIL).
+	SupportEmail string
 }
 
 func agentConfigFromEnv(getenv func(string) string) agentConfig {
@@ -46,6 +48,7 @@ func agentConfigFromEnv(getenv func(string) string) agentConfig {
 		BootstrapDir:   getenv("ASM_BOOTSTRAP_DIR"),
 		CookieSecure:   getenv("ASM_COOKIE_SECURE"),
 		TrustProxy:     getenv("ASM_TRUST_PROXY") == "1" || getenv("ASM_TRUST_PROXY") == "true",
+		SupportEmail:   getenv("ASM_SUPPORT_EMAIL"),
 	}
 	if c.Addr == "" {
 		c.Addr = defaultAgentAddr

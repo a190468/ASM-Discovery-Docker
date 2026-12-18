@@ -536,3 +536,33 @@ func truncate(s string, n int) string {
 	}
 	return strings.TrimSpace(s)
 }
+
+// Prefs devolve as preferências do usuário (chave → valor).
+func (s *Service) Prefs(ctx context.Context, userID string) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM user_prefs WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, err
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
+}
+
+// SetPref grava uma preferência do usuário; valor vazio apaga a chave.
+func (s *Service) SetPref(ctx context.Context, userID, key, value string) error {
+	if value == "" {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM user_prefs WHERE user_id = ? AND key = ?`, userID, key)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO user_prefs(user_id, key, value, updated_at) VALUES(?, ?, ?, ?)
+		ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+		userID, key, value, s.nowStr())
+	return err
+}

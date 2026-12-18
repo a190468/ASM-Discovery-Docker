@@ -1,0 +1,4 @@
+# Certificado e chave do cliente nunca vão para o git.
+*
+!.gitignore
+!LEIA-ME.md

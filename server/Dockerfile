@@ -47,10 +47,12 @@ COPY --from=build --chown=10001:10001 /out/bootstrap /var/lib/asm-bootstrap
 # UID 10001, sem privilégios especiais (ARCHITECTURE.md §6.1).
 USER 10001:10001
 ENV ASM_HTTP_ADDR=:8080 \
+    ASM_HTTPS_ADDR=:9443 \
     ASM_AGENT_ADDR=:8443 \
     ASM_DATA_DIR=/var/lib/asm-server
-# 8080: API + SPA (atrás do proxy reverso). 8443: WSS + mTLS dos agentes.
-EXPOSE 8080 8443
+# 9443: interface web e API em HTTPS. 8080: só redireciona para o HTTPS.
+# 8443: WSS + mTLS dos agentes. Certificado próprio: monte em /etc/asm-server/tls.
+EXPOSE 9443 8080 8443
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
   CMD ["/asm-server", "healthcheck"]
 ENTRYPOINT ["/asm-server"]

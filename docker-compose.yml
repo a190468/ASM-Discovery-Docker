@@ -2,9 +2,15 @@
 # Ver docs/ARCHITECTURE.md §6.7.
 #
 #   docker compose up -d --build
-#   curl http://localhost:8080/healthz
+#   curl -k https://localhost/healthz
 #   scripts/primeiro-acesso.sh                # cria o administrador da interface web
-#   # abra http://localhost:8080 e entre
+#   # abra https://<IP do host> e entre (aceite o aviso do certificado na 1ª vez)
+#
+# A interface só responde em HTTPS (porta 443). A porta 80 só redireciona para a
+# 443. Na primeira subida o servidor gera um certificado autoassinado e guarda no
+# volume asm-server-data; ponha em ASM_TLS_SANS (arquivo .env) o IP e o nome do
+# host para o certificado cobri-los. Para usar um certificado próprio, ponha
+# cert.pem e key.pem em deploy/server/tls/ (ver o README).
 #
 # O agente fala com o servidor pelo mesmo protocolo do modo remoto: WSS + mTLS na
 # porta 8443 (só em loopback por padrão) e comandos assinados com Ed25519. Na
@@ -31,14 +37,20 @@ services:
       args: *build-args
     restart: unless-stopped
     ports:
-      - "${ASM_HTTP_PORT:-8080}:8080"
+      # Interface web: HTTPS na 443; a 80 só redireciona para a 443.
+      - "${ASM_HTTPS_PORT:-443}:9443"
+      - "${ASM_HTTP_PORT:-80}:8080"
       # Listener de agentes. Em loopback porque o agente local usa a rede do host;
       # agentes remotos (Marco 2) exigem ASM_AGENT_BIND=0.0.0.0 e ASM_TLS_SANS.
       - "${ASM_AGENT_BIND:-127.0.0.1}:${ASM_AGENT_PORT:-8443}:8443"
     environment:
       ASM_LOG_LEVEL: ${ASM_LOG_LEVEL:-info}
       ASM_BOOTSTRAP_DIR: /var/lib/asm-bootstrap
+      # IPs e nomes deste host, separados por vírgula (ex.: 192.168.0.10,asm.local).
+      # Entram no certificado HTTPS da interface e no do listener de agentes.
       ASM_TLS_SANS: ${ASM_TLS_SANS:-}
+      # Porta HTTPS vista pelo navegador, para o redirecionamento da porta 80.
+      ASM_HTTPS_PUBLIC_PORT: ${ASM_HTTPS_PORT:-443}
       # Contato do "Relatar um problema". Defina no arquivo .env ao lado deste.
       ASM_SUPPORT_EMAIL: ${ASM_SUPPORT_EMAIL:-}
     volumes:
@@ -46,6 +58,9 @@ services:
       # volume obriga a parear os agentes de novo.
       - asm-server-data:/var/lib/asm-server
       - asm-bootstrap:/var/lib/asm-bootstrap
+      # Certificado HTTPS próprio (opcional): cert.pem e key.pem nesta pasta.
+      # Vazia = certificado autoassinado gerado pelo servidor.
+      - ./deploy/server/tls:/etc/asm-server/tls:ro
     read_only: true
     cap_drop: [ALL]
     security_opt:

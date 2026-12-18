@@ -71,8 +71,9 @@ type Options struct {
 
 // Collector executa varreduras, uma por vez.
 type Collector struct {
-	o  Options
-	mu sync.Mutex
+	o   Options
+	mu  sync.Mutex
+	seq int // varreduras desde o início do processo (ScanResult.SessionSeq)
 }
 
 // New cria um Collector.
@@ -105,7 +106,9 @@ func (c *Collector) Scan(ctx context.Context, scanID string, cidrs []string) (*p
 	ctx, cancel := context.WithTimeout(ctx, c.o.Timing.MaxScan)
 	defer cancel()
 
-	res := &proto.ScanResult{ScanID: scanID, StartedAt: c.o.Now().UnixMilli(), CIDRs: cidrs, Scopes: []proto.ScanScope{}}
+	c.seq++
+	res := &proto.ScanResult{ScanID: scanID, StartedAt: c.o.Now().UnixMilli(), CIDRs: cidrs, Scopes: []proto.ScanScope{},
+		SessionSeq: c.seq}
 	ifaces, err := c.o.Net.Interfaces()
 	if err != nil {
 		return nil, fmt.Errorf("listar interfaces: %w", err)
@@ -248,6 +251,32 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 	mdnsC, ssdpC, wsdC, nbC := newMDNSCollector(), newSSDPCollector(), newWSDCollector(), newNetBIOSCollector()
 	mdnsDirect := newMDNSCollector()
 	rtt := newRTTTracker()
+	stats := &proto.ScanStats{}
+	var smu sync.Mutex
+	// xchg é o UDPExchange com contagem de pacotes e erros de socket para o
+	// log da sessão.
+	xchg := func(kind string, ex Exchange) ([]Packet, error) {
+		ex.OnSendError = func(_ int, err error) {
+			smu.Lock()
+			stats.SocketErrors++
+			stats.LastSocketError = err.Error()
+			smu.Unlock()
+		}
+		pkts, err := c.o.Net.UDPExchange(ctx, ifc, ex)
+		smu.Lock()
+		switch kind {
+		case proto.SourceMDNS:
+			stats.PacketsMDNS += len(pkts)
+		case proto.SourceSSDP:
+			stats.PacketsSSDP += len(pkts)
+		case proto.SourceNetBIOS:
+			stats.PacketsNetBIOS += len(pkts)
+		case proto.SourceWSD:
+			stats.PacketsWSD += len(pkts)
+		}
+		smu.Unlock()
+		return pkts, err
+	}
 	var wg sync.WaitGroup
 	var wmu sync.Mutex
 	run := func(name string, f func() error) {
@@ -264,7 +293,7 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 	t := c.o.Timing
 	run("mDNS", func() error {
 		out := toDatagrams(mdnsGroup, append(mdnsBrowseQueries(), mdnsReverseQueries(live)...))
-		pkts, err := c.o.Net.UDPExchange(ctx, ifc, Exchange{Out: out, Gap: t.UDPGap, Wait: t.MDNSWait, TTL: 255})
+		pkts, err := xchg(proto.SourceMDNS, Exchange{Out: out, Gap: t.UDPGap, Wait: t.MDNSWait, TTL: 255})
 		for _, p := range pkts {
 			mdnsC.Add(p.Src, p.Payload)
 		}
@@ -272,7 +301,7 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 			return err
 		}
 		if extra := mdnsC.NewServiceTypes(); len(extra) > 0 && ctx.Err() == nil {
-			pkts, err = c.o.Net.UDPExchange(ctx, ifc, Exchange{Out: toDatagrams(mdnsGroup, mdnsQuestionsPTR(extra)),
+			pkts, err = xchg(proto.SourceMDNS, Exchange{Out: toDatagrams(mdnsGroup, mdnsQuestionsPTR(extra)),
 				Gap: t.UDPGap, Wait: t.MDNSWait, TTL: 255})
 			for _, p := range pkts {
 				mdnsC.Add(p.Src, p.Payload)
@@ -281,7 +310,7 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 		return err
 	})
 	run("SSDP", func() error {
-		pkts, err := c.o.Net.UDPExchange(ctx, ifc, Exchange{Out: toDatagrams(ssdpGroup, ssdpQueries()),
+		pkts, err := xchg(proto.SourceSSDP, Exchange{Out: toDatagrams(ssdpGroup, ssdpQueries()),
 			Gap: 100 * time.Millisecond, Wait: t.SSDPWait, TTL: 2})
 		for _, p := range pkts {
 			ssdpC.Add(p.Src, p.Payload)
@@ -294,7 +323,7 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 		return err
 	})
 	run("WS-Discovery", func() error {
-		pkts, err := c.o.Net.UDPExchange(ctx, ifc, Exchange{Out: toDatagrams(wsdGroup, [][]byte{wsdProbe(newUUID())}),
+		pkts, err := xchg(proto.SourceWSD, Exchange{Out: toDatagrams(wsdGroup, [][]byte{wsdProbe(newUUID())}),
 			Wait: t.WSDWait, TTL: 1})
 		for _, p := range pkts {
 			wsdC.Add(p.Src, p.Payload)
@@ -308,7 +337,7 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 				out = append(out, Datagram{Dst: netip.AddrPortFrom(ip, nbPort), Payload: netbiosQuery(uint16(i))}) //nolint:gosec // id só varia
 			}
 			sent := rtt.exchange(out)
-			pkts, err := c.o.Net.UDPExchange(ctx, ifc, Exchange{Out: out, Gap: t.UDPGap, Wait: t.NetBIOSWait, OnSent: sent.onSent})
+			pkts, err := xchg(proto.SourceNetBIOS, Exchange{Out: out, Gap: t.UDPGap, Wait: t.NetBIOSWait, OnSent: sent.onSent})
 			for _, p := range pkts {
 				nbC.Add(p.Src, p.Payload)
 			}
@@ -318,7 +347,7 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 		run("mDNS direto", func() error {
 			out := mdnsDirectQueries(live)
 			sent := rtt.exchange(out)
-			pkts, err := c.o.Net.UDPExchange(ctx, ifc, Exchange{Out: out, Gap: t.UDPGap, Wait: t.MDNSWait, OnSent: sent.onSent})
+			pkts, err := xchg(proto.SourceMDNS, Exchange{Out: out, Gap: t.UDPGap, Wait: t.MDNSWait, OnSent: sent.onSent})
 			for _, p := range pkts {
 				mdnsDirect.Add(p.Src, p.Payload)
 			}
@@ -401,8 +430,18 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 		break
 	}
 
+	for _, e := range table {
+		if e.Device == ifc.Name && inScope(e.IP) && !IsMulticastMAC(e.MAC) {
+			stats.ARPTable++
+		}
+	}
+	scope.Stats = stats
+
 	scope.Devices = make([]proto.ScanDevice, 0, len(devs))
 	for _, d := range devs {
+		if slices.Contains(d.sources, proto.SourceARPSweep) {
+			stats.ARPSweep++
+		}
 		sd := proto.ScanDevice{IP: d.ip.String(), MAC: FormatMAC(d.mac), Sources: d.sources,
 			MDNS: d.mdns, SSDP: d.ssdp, NetBIOS: d.netbios, WSD: d.wsd,
 			IsGateway: scope.GatewayIP == d.ip.String()}

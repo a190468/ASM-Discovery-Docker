@@ -188,6 +188,17 @@ func (c *Control) probeAfterScan(ctx context.Context, netID, agentID string) {
 	c.broker.Publish(Event{Type: EventProbeStarted, NetworkID: netID, AgentID: agentID, ProbeID: probeID})
 }
 
+// ProbeProgress implementa agents.ProgressSink: repassa o andamento da
+// sondagem à UI. É efêmero, nada é gravado.
+func (c *Control) ProbeProgress(ctx context.Context, agentID string, p proto.ProbeProgress) {
+	netID, err := c.engine.AgentNetwork(ctx, agentID)
+	if err != nil {
+		return
+	}
+	c.broker.Publish(Event{Type: EventProbeProgress, NetworkID: netID, AgentID: agentID, ProbeID: p.ProbeID,
+		Done: p.Done, Total: p.Total, Open: p.Open})
+}
+
 // AgentEnrolled implementa agents.Sink.
 func (c *Control) AgentEnrolled(ctx context.Context, id, hostname, version, sourceIP string) error {
 	return c.engine.AgentEnrolled(ctx, id, hostname, version, sourceIP)

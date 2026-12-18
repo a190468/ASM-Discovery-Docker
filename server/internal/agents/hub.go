@@ -69,6 +69,12 @@ type Sink interface {
 	AgentOffline(ctx context.Context, id string, lastSeen time.Time) error
 }
 
+// ProgressSink, se o Sink também o implementar, recebe o PROBE_PROGRESS do
+// agente (efêmero: não vai para o banco nem leva ACK).
+type ProgressSink interface {
+	ProbeProgress(ctx context.Context, agentID string, p proto.ProbeProgress)
+}
+
 // AgentInfo é o estado de um agente exposto pela API.
 type AgentInfo struct {
 	ID                string     `json:"id"`
@@ -323,6 +329,11 @@ func (h *Hub) handle(ctx context.Context, conn *websocket.Conn, id string, e *pr
 				st.info.Buffered, st.info.Dropped = hb.Buffered, hb.Dropped
 			}
 			h.mu.Unlock()
+		}
+	case proto.TypeProbeProgress:
+		var p proto.ProbeProgress
+		if ps, ok := h.o.Sink.(ProgressSink); ok && e.DecodePayload(&p) == nil {
+			ps.ProbeProgress(ctx, id, p)
 		}
 	case proto.TypeCmdAck:
 		var a proto.CmdAck

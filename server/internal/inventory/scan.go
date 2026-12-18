@@ -3,12 +3,14 @@ package inventory
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/a190468/asm-discovery-docker/proto"
+	"github.com/a190468/asm-discovery-docker/server/internal/classify"
 	"github.com/a190468/asm-discovery-docker/server/internal/store"
 )
 
@@ -60,6 +62,33 @@ type round struct {
 	seen               map[string]bool
 	newCount, rttCount int
 	rttSum             float64
+	log                ScanLog
+}
+
+// ScanLog são os fatos de uma rodada para o log da sessão (scans.log_json),
+// os mesmos números do OnScanFinished e do RecordScan da v0.8.5.
+type ScanLog struct {
+	SessionSeq int   `json:"session_seq,omitempty"`
+	DurationMS int64 `json:"duration_ms"`
+	Responded  int   `json:"responded"`
+	// Por fonte: ARP = tabela do kernel ou sweep.
+	SourceARP     int `json:"source_arp"`
+	SourceMDNS    int `json:"source_mdns"`
+	SourceSSDP    int `json:"source_ssdp"`
+	SourceNetBIOS int `json:"source_netbios"`
+	SourceWSD     int `json:"source_wsd"`
+	Named         int `json:"named"`
+	WithVendor    int `json:"with_vendor"`
+	PrivateMAC    int `json:"private_mac"`
+	Unknown       int `json:"unknown"`
+	// Banco: o que a rodada mudou no inventário.
+	New      int `json:"new"`
+	Returned int `json:"returned"`
+	Absent   int `json:"absent"`
+	Changed  int `json:"changed"`
+	// Stats do agente (pacotes, erros de socket, ARP); nil em agente antigo.
+	Stats    *proto.ScanStats `json:"stats,omitempty"`
+	Warnings []string         `json:"warnings,omitempty"`
 }
 
 func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID string, observedAt time.Time, sr *proto.ScanResult) error {
@@ -88,6 +117,13 @@ func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID st
 		// fica registrada, mas não mexe em presença nem gera eventos.
 		late := lastScan != "" && observed < lastScan
 		r := &round{routerID: routerID, ref: "scan:" + resultID, observed: observed, created: e.nowStr(), seen: map[string]bool{}}
+		r.log = ScanLog{SessionSeq: sr.SessionSeq, Responded: len(sc.Devices), Stats: sc.Stats, Warnings: sr.Warnings}
+		if sr.FinishedAt > sr.StartedAt && sr.StartedAt > 0 {
+			r.log.DurationMS = sr.FinishedAt - sr.StartedAt
+		}
+		for j := range sc.Devices {
+			r.log.countSources(&sc.Devices[j])
+		}
 		if !late {
 			for j := range sc.Devices {
 				if err := e.upsertDevice(ctx, tx, r, &sc.Devices[j]); err != nil {
@@ -127,11 +163,16 @@ func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID st
 		if r.rttCount > 0 {
 			avg = r.rttSum / float64(r.rttCount)
 		}
+		r.log.New = r.newCount
+		logJSON, err := json.Marshal(r.log)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO scans (router_id, agent_id, result_id, scan_id, interface, started_at, finished_at,
-			observed_at, swept, applied, device_count, new_count, online_count, total_count, avg_rtt_ms, rtt_count, type_count, open_ports)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			observed_at, swept, applied, device_count, new_count, online_count, total_count, avg_rtt_ms, rtt_count, type_count, open_ports, log_json)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			routerID, agentID, resultID, nullStr(sr.ScanID), sc.Interface, msTime(sr.StartedAt), msTime(sr.FinishedAt),
-			observed, b2i(sc.Swept), b2i(!late), len(sc.Devices), r.newCount, online, total, avg, r.rttCount, types, ports); err != nil {
+			observed, b2i(sc.Swept), b2i(!late), len(sc.Devices), r.newCount, online, total, avg, r.rttCount, types, ports, string(logJSON)); err != nil {
 			return err
 		}
 	}
@@ -289,6 +330,7 @@ func (e *Engine) upsertDevice(ctx context.Context, tx *sql.Tx, r *round, d *prot
 	s := merge(old, raw)
 	cls := s.classify()
 	name := s.name()
+	r.log.countSignals(name, s.vendor, d.PrivateMAC, cls.Type)
 	sources := strings.Join(d.Sources, " ")
 	services := strings.Join(s.services, " ")
 	var rtt any
@@ -319,6 +361,13 @@ func (e *Engine) upsertDevice(ctx context.Context, tx *sql.Tx, r *round, d *prot
 	}
 
 	r.seen[old.id] = true
+	if old.state == StateAbsent {
+		r.log.Returned++
+	}
+	if (old.typ != "" && old.typ != cls.Type) || (d.IP != "" && old.ip != "" && d.IP != old.ip) ||
+		(d.MAC != "" && old.mac != "" && d.MAC != old.mac) {
+		r.log.Changed++
+	}
 	// Ordem do original: voltou, tipo, IP, MAC.
 	if old.state == StateAbsent {
 		if err := insertHistory(ctx, tx, old.id, r.created, r.observed, OriginScan, EventReturned, "state", StateAbsent, StateOnline, r.ref); err != nil {
@@ -385,10 +434,54 @@ func (e *Engine) countMisses(ctx context.Context, tx *sql.Tx, r *round) error {
 				return err
 			}
 			state = StateAbsent
+			r.log.Absent++
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE devices SET missed_scans = ?, presence_state = ? WHERE id = ?`, missed, state, d.id); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (l *ScanLog) countSources(d *proto.ScanDevice) {
+	has := func(src ...string) bool {
+		for _, x := range src {
+			if slices.Contains(d.Sources, x) {
+				return true
+			}
+		}
+		return false
+	}
+	if has(proto.SourceARPTable, proto.SourceARPSweep) {
+		l.SourceARP++
+	}
+	if has(proto.SourceMDNS) {
+		l.SourceMDNS++
+	}
+	if has(proto.SourceSSDP) {
+		l.SourceSSDP++
+	}
+	if has(proto.SourceNetBIOS) {
+		l.SourceNetBIOS++
+	}
+	if has(proto.SourceWSD) {
+		l.SourceWSD++
+	}
+}
+
+// countSignals segue o OnScanFinished: com nome, com fabricante (sem MAC
+// privado), MAC privado e tipo desconhecido.
+func (l *ScanLog) countSignals(name, vendor string, private bool, typ string) {
+	if name != "" {
+		l.Named++
+	}
+	if vendor != "" && !private {
+		l.WithVendor++
+	}
+	if private {
+		l.PrivateMAC++
+	}
+	if typ == "" || typ == classify.TypeUnknown {
+		l.Unknown++
+	}
 }

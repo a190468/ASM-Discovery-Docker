@@ -14,6 +14,9 @@ const (
 	EventProbeStarted  = "probe_started"
 	EventProbeFinished = "probe_finished"
 	EventAgentStatus   = "agent_status"
+	// EventProbeProgress leva o andamento da sondagem (PROBE_PROGRESS do
+	// agente), para o log da sessão mostrar "Sondando portas: X de Y…".
+	EventProbeProgress = "probe_progress"
 )
 
 // Event é uma mensagem para a UI. Leva só o aviso: a UI busca os dados pela
@@ -24,6 +27,10 @@ type Event struct {
 	AgentID   string `json:"agent_id,omitempty"`
 	ScanID    string `json:"scan_id,omitempty"`
 	ProbeID   string `json:"probe_id,omitempty"`
+	// Só em probe_progress: sondagens feitas, previstas e portas abertas.
+	Done  int `json:"done,omitempty"`
+	Total int `json:"total,omitempty"`
+	Open  int `json:"open,omitempty"`
 }
 
 // Broker distribui eventos às conexões de UI, cada uma só com as redes em que

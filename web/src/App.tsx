@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api as makeApi, ApiError, type AgentView, type Api, type Device, type LiveEvent, type Me, type Summary } from './api';
+import { api as makeApi, ApiError, type AgentView, type Api, type Device, type LiveEvent, type Me, type SessionLog as SessionLogData, type Summary } from './api';
 import { AuthorizedView } from './components/AuthorizedView';
 import { DeviceList } from './components/DeviceList';
 import { HistoryView } from './components/HistoryView';
+import { SessionLog } from './components/SessionLog';
 import { Login, SetupNeeded } from './components/Login';
 import { Sidebar, type View } from './components/Sidebar';
 import { SummaryCards } from './components/SummaryCards';
@@ -10,6 +11,7 @@ import { TopBar } from './components/TopBar';
 import { LangProvider, useLang } from './i18n/i18n';
 import { useLiveEvents } from './live';
 import { matchesFilter, matchesSearch, networkLabel, type Filter } from './model';
+import type { ProbeProgress } from './sessionLog';
 
 type Auth = { kind: 'loading' } | { kind: 'setup' } | { kind: 'login' } | { kind: 'in'; me: Me } | { kind: 'error' };
 
@@ -82,6 +84,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [approvalBadge, setApprovalBadge] = useState(0);
+  const [sessionLog, setSessionLog] = useState<SessionLogData | null>(null);
+  const [probeProgress, setProbeProgress] = useState<ProbeProgress | null>(null);
 
   const load = useCallback(async () => {
     if (!networkId) return;
@@ -96,6 +100,11 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         .approvals(networkId)
         .then((ap) => setApprovalBadge(ap.counts.pending + ap.counts.unrecognized))
         .catch(() => setApprovalBadge(0));
+      // Log da sessão no rodapé; idem.
+      api
+        .sessionLog(networkId)
+        .then(setSessionLog)
+        .catch(() => setSessionLog(null));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onLogout();
     }
@@ -116,6 +125,11 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     true,
     (e: LiveEvent) => {
       if (e.network_id !== networkId) return;
+      if (e.type === 'probe_progress' && e.total) {
+        setProbeProgress({ done: e.done ?? 0, total: e.total });
+        return;
+      }
+      if (e.type === 'probe_finished' || e.type === 'scan_started') setProbeProgress(null);
       if (e.type === 'scan_finished') setScanning(false);
       if (e.type === 'scan_finished' || e.type === 'probe_finished' || e.type === 'agent_status') void load();
     },
@@ -228,6 +242,11 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             <HistoryView api={api} devices={devices} deviceId={selected} onDevice={setSelected} refreshKey={refreshKey} />
           )}
         </main>
+        <SessionLog
+          log={sessionLog}
+          progress={probeProgress}
+          error={!!sessionLog?.scan && sessionLog.scan.responded === 0 && (sessionLog.scan.warnings?.length ?? 0) > 0}
+        />
       </div>
     </div>
   );

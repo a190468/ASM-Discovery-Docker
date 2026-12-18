@@ -41,6 +41,9 @@ type Exchange struct {
 	// OnSent, se não for nil, é chamada depois de cada envio com o índice em Out
 	// e a hora do envio (para medir o tempo de resposta).
 	OnSent func(i int, at time.Time)
+	// OnSendError, se não for nil, é chamada quando um envio falha (o log da
+	// sessão conta esses erros de socket).
+	OnSendError func(i int, err error)
 }
 
 // Net isola o acesso à rede e ao kernel, para que o Collector seja testado com

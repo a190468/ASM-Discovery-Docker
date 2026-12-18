@@ -22,6 +22,13 @@ type fakeSink struct {
 	enrolled  []string
 	connected []string
 	offline   []string
+	progress  []proto.ProbeProgress
+}
+
+func (s *fakeSink) ProbeProgress(_ context.Context, _ string, p proto.ProbeProgress) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.progress = append(s.progress, p)
 }
 
 func newFakeSink() *fakeSink { return &fakeSink{stored: map[string]bool{}} }
@@ -151,5 +158,27 @@ func TestHubReportsOfflineOnce(t *testing.T) {
 	sink.mu.Unlock()
 	if len(got) != 2 || !slices.Contains(got, id) || !slices.Contains(got, "agt_000000000000000000000000") {
 		t.Fatalf("offline = %v", got)
+	}
+}
+
+// PROBE_PROGRESS chega ao Sink (para a UI) sem ACK e sem ir para o banco.
+func TestProbeProgressReachesSink(t *testing.T) {
+	sink := newFakeSink()
+	e := newEnv(t, func(o *Options) { o.Sink = sink })
+	_, conn := connect(t, e)
+	send(t, conn, proto.TypeProbeProgress, proto.ProbeProgress{ProbeID: "prb_1", Done: 10, Total: 208, Open: 3})
+	deadline := time.Now().Add(2 * time.Second)
+	for sink.get(func(s *fakeSink) int { return len(s.progress) }) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("PROBE_PROGRESS não chegou ao Sink")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	sink.mu.Lock()
+	p := sink.progress[0]
+	ing := sink.ingests
+	sink.mu.Unlock()
+	if p.Done != 10 || p.Total != 208 || p.ProbeID != "prb_1" || ing != 0 {
+		t.Fatalf("progresso = %+v, ingests = %d", p, ing)
 	}
 }

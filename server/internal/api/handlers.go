@@ -58,6 +58,15 @@ func (a *app) summary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s)
 }
 
+func (a *app) sessionLog(w http.ResponseWriter, r *http.Request) {
+	s, err := a.o.Inventory.SessionLog(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.internal(w, "log da sessão", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s)
+}
+
 // AgentView é um agente da rede: o que o banco sabe mais o estado ao vivo.
 type AgentView struct {
 	inventory.AgentStatus

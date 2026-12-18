@@ -167,6 +167,29 @@ type ScanResult struct {
 	// Warnings lista falhas parciais (ex.: protocolo sem resposta, socket negado).
 	// Uma varredura com avisos ainda é válida para o que foi coletado.
 	Warnings []string `json:"warnings,omitempty"`
+	// SessionSeq é a ordem desta varredura desde que o processo do agente
+	// começou (1, 2, 3…): o "Varredura N desta sessão" do log da sessão.
+	// 0 = agente antigo, sem contagem.
+	SessionSeq int `json:"session_seq,omitempty"`
+}
+
+// ScanStats são os números de diagnóstico de um escopo, mostrados no log da
+// sessão como na v0.8.5 ("Pacotes: mDNS 103, SSDP 94, NetBIOS 15. Erros de
+// socket: 0. Tabela ARP: …"). Campo opcional: agente antigo não manda.
+type ScanStats struct {
+	// Pacotes UDP recebidos por protocolo (inclui respostas repetidas).
+	PacketsMDNS    int `json:"packets_mdns"`
+	PacketsSSDP    int `json:"packets_ssdp"`
+	PacketsNetBIOS int `json:"packets_netbios"`
+	PacketsWSD     int `json:"packets_wsd"`
+	// SocketErrors conta envios UDP que falharam (ex.: "no route to host");
+	// LastSocketError é a mensagem do último.
+	SocketErrors    int    `json:"socket_errors"`
+	LastSocketError string `json:"last_socket_error,omitempty"`
+	// ARPTable: entradas da tabela ARP do kernel nesta interface antes da
+	// varredura; ARPSweep: IPs que responderam ao ARP ativo.
+	ARPTable int `json:"arp_table"`
+	ARPSweep int `json:"arp_sweep"`
 }
 
 // ScanScope é o recorte de uma interface do host (física ou VLAN 802.1Q).
@@ -180,6 +203,8 @@ type ScanScope struct {
 	// Swept indica se o ARP sweep ativo rodou (false = só fontes passivas).
 	Swept   bool         `json:"swept"`
 	Devices []ScanDevice `json:"devices"`
+	// Stats: números de diagnóstico do escopo (opcional).
+	Stats *ScanStats `json:"stats,omitempty"`
 }
 
 // Fontes de descoberta (ScanDevice.Sources).

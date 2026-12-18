@@ -38,6 +38,26 @@ type portCtx struct {
 	ref                string
 	newTCP, newUDP     map[int]bool // portas que entraram agora na lista testada
 	openEvents, silent int
+	closeEvents        int
+}
+
+// ProbeLog são os fatos de uma sondagem para o log da sessão
+// (probe_runs.log_json), os números do RecordPortRun da v0.8.5: "Portas
+// (diária): 22 aparelhos sondados em 95,9 s, 92 portas abertas (24 UDP que
+// responderam); 11 abriram, 6 fecharam desde a última vez; 2 não
+// responderam (ignorados)."
+type ProbeLog struct {
+	// Kind: "daily" quando a rodada cobriu todos os aparelhos online do
+	// agente, "new" quando só os novos ou com IP novo.
+	Kind       string `json:"kind"`
+	Checked    int    `json:"checked"`
+	DurationMS int64  `json:"duration_ms"`
+	Open       int    `json:"open"`     // TCP abertas + UDP que responderam
+	UDPOpen    int    `json:"udp_open"` // UDP que responderam
+	Opened     int    `json:"opened"`
+	Closed     int    `json:"closed"`
+	Silent     int    `json:"silent"`  // portas da lista nova gravadas sem aviso
+	Skipped    int    `json:"skipped"` // aparelhos que não responderam a nada
 }
 
 func (e *Engine) applyProbe(ctx context.Context, tx *sql.Tx, agentID, resultID string, observedAt time.Time, pr *proto.ProbeResult) error {
@@ -52,6 +72,18 @@ func (e *Engine) applyProbe(ctx context.Context, tx *sql.Tx, agentID, resultID s
 		return err
 	}
 
+	var online int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM devices WHERE merged_into IS NULL AND presence_state IN ('new','online')
+		AND router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)`, agentID).Scan(&online); err != nil {
+		return err
+	}
+	plog := ProbeLog{Kind: "new", Checked: len(pr.Targets)}
+	if len(pr.Targets) >= online {
+		plog.Kind = "daily"
+	}
+	if pr.FinishedAt > pr.StartedAt && pr.StartedAt > 0 {
+		plog.DurationMS = pr.FinishedAt - pr.StartedAt
+	}
 	responsive, totalOpen, silent := 0, 0, 0
 	for i := range pr.Targets {
 		t := &pr.Targets[i]
@@ -61,6 +93,11 @@ func (e *Engine) applyProbe(ctx context.Context, tx *sql.Tx, agentID, resultID s
 		}
 		responsive++
 		totalOpen += len(t.TCPOpen)
+		for _, u := range t.UDP {
+			if u.State == proto.UDPOpen {
+				plog.UDPOpen++
+			}
+		}
 		dev, err := e.deviceByIP(ctx, tx, agentID, t.IP)
 		if err != nil {
 			return err
@@ -78,6 +115,8 @@ func (e *Engine) applyProbe(ctx context.Context, tx *sql.Tx, agentID, resultID s
 			return err
 		}
 		silent += pc.silent
+		plog.Opened += pc.openEvents
+		plog.Closed += pc.closeEvents
 		if _, err := tx.ExecContext(ctx, `UPDATE devices SET ports_checked_at = ?, ports_checked_ip = ? WHERE id = ?`,
 			observed, t.IP, dev); err != nil {
 			return err
@@ -89,10 +128,17 @@ func (e *Engine) applyProbe(ctx context.Context, tx *sql.Tx, agentID, resultID s
 	if err := saveTested(ctx, tx, settingTestedUDP, pr.UDPPorts); err != nil {
 		return err
 	}
+	plog.Open = totalOpen + plog.UDPOpen
+	plog.Silent = silent
+	plog.Skipped = len(pr.Targets) - responsive
+	logJSON, err := json.Marshal(plog)
+	if err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO probe_runs (agent_id, result_id, probe_id, catalog, started_at, finished_at, observed_at,
-		targets, responsive, open_count, silent_baseline) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		targets, responsive, open_count, silent_baseline, log_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		agentID, resultID, nullStr(pr.ProbeID), nullStr(pr.Catalog), msTime(pr.StartedAt), msTime(pr.FinishedAt), observed,
-		len(pr.Targets), responsive, totalOpen, silent); err != nil {
+		len(pr.Targets), responsive, totalOpen, silent, string(logJSON)); err != nil {
 		return err
 	}
 	return refreshLastScanSummary(ctx, tx, agentID)
@@ -258,6 +304,7 @@ func (pc *portCtx) applyTCP(ctx context.Context, tested, open []int) error {
 			continue
 		}
 		if st.state == PortOpen {
+			pc.closeEvents++
 			if err := pc.event(ctx, EventPortClosed, "tcp", p, PortOpen, PortClosed); err != nil {
 				return err
 			}
@@ -307,6 +354,7 @@ func (pc *portCtx) applyUDP(ctx context.Context, tested []int, udp []proto.Probe
 				return err
 			}
 		case next == PortClosed && openish(st.state):
+			pc.closeEvents++
 			if err := pc.event(ctx, EventPortClosed, "udp", p, st.state, PortClosed); err != nil {
 				return err
 			}

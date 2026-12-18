@@ -81,4 +81,5 @@ export const extra: Record<string, string> = {
   Ferramentas: 'Tools',
   'Fonte do sistema': 'System font',
   'Nenhum contato configurado. Defina ASM_SUPPORT_EMAIL no servidor.': 'No contact configured. Set ASM_SUPPORT_EMAIL on the server.',
+  'Não foi possível mudar a repetição.': 'Could not change the repeat setting.',
 };

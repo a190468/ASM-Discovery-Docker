@@ -168,9 +168,9 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		Buffer:       buf,
 		Exec:         tracker,
 		Logger:       logger,
-		Status: func() (string, time.Time, time.Duration) {
+		Status: func() (string, time.Time, time.Duration, bool) {
 			st := tracker.Status()
-			return st.Activity, st.NextScanAt, st.Interval
+			return st.Activity, st.NextScanAt, st.Interval, st.Paused
 		},
 	})
 	runner.Progress = func(p proto.ProbeProgress) { client.Notify(ctx, proto.TypeProbeProgress, p) }
@@ -180,6 +180,7 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		Interval: func() time.Duration {
 			return time.Duration(g.Effective().ScanIntervalSeconds) * time.Second
 		},
+		Paused: func() bool { return g.Effective().AutoScanPaused },
 		Targets: func() []string {
 			addrs, err := guard.HostAddrs()
 			if err != nil {

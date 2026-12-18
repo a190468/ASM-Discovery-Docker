@@ -33,6 +33,8 @@ type Status struct {
 	Activity   string
 	NextScanAt time.Time // zero = sem agendamento
 	Interval   time.Duration
+	// Paused: a política do servidor desligou a varredura automática.
+	Paused bool
 }
 
 // Tracker guarda a atividade e avisa quem estiver ouvindo quando ela muda.
@@ -50,6 +52,7 @@ type Tracker struct {
 	probes   int
 	next     time.Time
 	interval time.Duration
+	paused   bool
 	kick     chan struct{} // avisa o laço do scheduler que o relógio recomeçou
 }
 
@@ -75,7 +78,7 @@ func (t *Tracker) statusLocked() Status {
 	case t.probes > 0:
 		a = proto.ActivityProbing
 	}
-	return Status{Activity: a, NextScanAt: t.next, Interval: t.interval}
+	return Status{Activity: a, NextScanAt: t.next, Interval: t.interval, Paused: t.paused}
 }
 
 func (t *Tracker) changed() {
@@ -93,6 +96,14 @@ func (t *Tracker) kickCh() chan struct{} {
 	return t.kick
 }
 
+// Kick acorda o laço do scheduler para reler a política (intervalo e pausa).
+func (t *Tracker) Kick() {
+	select {
+	case t.kickCh() <- struct{}{}:
+	default:
+	}
+}
+
 // Execute implementa transport.Executor: marca a atividade durante RUN_SCAN e
 // PROBE_PORTS. Uma varredura recomeça o relógio da próxima automática.
 func (t *Tracker) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Result, error) {
@@ -102,13 +113,17 @@ func (t *Tracker) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Re
 		counter = &t.scans
 	case *proto.ProbePorts:
 		counter = &t.probes
+	case *proto.Policy:
+		// Política nova: o laço relê intervalo e pausa na hora.
+		defer t.Kick()
+		return t.Exec.Execute(ctx, cmdID, cmd)
 	default:
 		return t.Exec.Execute(ctx, cmdID, cmd)
 	}
 	kick := t.kickCh()
 	t.mu.Lock()
 	*counter++
-	if counter == &t.scans && t.interval > 0 {
+	if counter == &t.scans && t.interval > 0 && !t.paused {
 		t.next = t.now().Add(t.interval)
 		select {
 		case kick <- struct{}{}:
@@ -132,6 +147,9 @@ type Options struct {
 	// Interval devolve o intervalo em vigor (scan_interval_seconds da
 	// política efetiva). <= 0 = DefaultInterval.
 	Interval func() time.Duration
+	// Paused diz se a política do servidor desligou a varredura automática
+	// (auto_scan_paused). nil = nunca pausa.
+	Paused func() bool
 	// Targets devolve os CIDRs da varredura automática (as sub-redes das
 	// interfaces que a política permite). Vazio = pula a rodada.
 	Targets func() []string
@@ -161,8 +179,35 @@ func Run(ctx context.Context, o Options) {
 	t.next = t.now()
 	t.mu.Unlock()
 	t.changed()
+	paused := func() bool { return o.Paused != nil && o.Paused() }
 	for {
+		if paused() {
+			// Desligada: sem próxima varredura até a política religar.
+			t.mu.Lock()
+			wasPaused := t.paused
+			t.paused, t.next = true, time.Time{}
+			t.mu.Unlock()
+			if !wasPaused {
+				o.Logger.Info("varredura automática desligada pela política do servidor")
+				t.changed()
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-kick:
+			}
+			continue
+		}
 		t.mu.Lock()
+		if t.paused {
+			// Religada: varre já, como o RepeatChanged do original.
+			t.paused, t.next = false, t.now()
+			t.interval = interval()
+			t.mu.Unlock()
+			o.Logger.Info("varredura automática religada")
+			t.changed()
+			t.mu.Lock()
+		}
 		// A política pode ter mudado o intervalo: vale a partir da próxima conta.
 		if iv := interval(); iv != t.interval {
 			t.next = t.next.Add(iv - t.interval)

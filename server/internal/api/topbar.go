@@ -222,3 +222,44 @@ func (a *app) about(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, AboutResponse{Version: a.o.Version, Commit: a.o.Commit, SchemaVersion: v, SupportEmail: a.o.SupportEmail})
 }
+
+// autoScan: GET /api/networks/{id}/auto-scan → {"enabled": bool}.
+func (a *app) autoScan(w http.ResponseWriter, r *http.Request) {
+	on, err := a.o.Inventory.AutoScan(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.internal(w, "ler varredura automática", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"enabled": on})
+}
+
+// setAutoScan: PUT /api/networks/{id}/auto-scan {"enabled": bool}. Vale para
+// a rede (quem varre é o agente dela), fica na auditoria e chega aos agentes
+// conectados numa POLICY nova.
+func (a *app) setAutoScan(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	net := r.PathValue("id")
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil || body.Enabled == nil {
+		writeError(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	var err error
+	if a.o.Control != nil {
+		err = a.o.Control.SetAutoScan(r.Context(), net, *body.Enabled)
+	} else {
+		err = a.o.Inventory.SetAutoScan(r.Context(), net, *body.Enabled)
+	}
+	if err != nil {
+		a.internal(w, "gravar varredura automática", err)
+		return
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: net, Action: "network.auto_scan",
+		TargetType: "network", TargetID: net, SourceIP: a.clientIP(r), Detail: map[string]any{"enabled": *body.Enabled}}); err != nil {
+		a.internal(w, "auditoria", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"enabled": *body.Enabled})
+}

@@ -94,6 +94,8 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("GET /api/about", a.authed(a.about))
 	mux.HandleFunc("GET /api/me/prefs", a.authed(a.prefs))
 	mux.HandleFunc("PUT /api/me/prefs", a.sameOrigin(a.authed(a.setPref)))
+	mux.HandleFunc("GET /api/networks/{id}/auto-scan", a.authed(a.onNetwork(authz.ActionViewNetwork, a.autoScan)))
+	mux.HandleFunc("PUT /api/networks/{id}/auto-scan", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.setAutoScan))))
 	mux.HandleFunc("GET /api/networks/{id}/events", a.authed(a.onNetwork(authz.ActionViewNetwork, a.events)))
 	mux.HandleFunc("POST /api/networks/{id}/events/read", a.sameOrigin(a.authed(a.onNetwork(authz.ActionViewNetwork, a.markEventsRead))))
 	mux.HandleFunc("GET /api/networks/{id}/devices", a.authed(a.onNetwork(authz.ActionViewNetwork, a.devices)))

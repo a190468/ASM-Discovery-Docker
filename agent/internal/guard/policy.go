@@ -72,6 +72,8 @@ type Effective struct {
 	AllowedPorts        map[int]bool
 	ActiveScanEnabled   bool
 	ScanIntervalSeconds int
+	// AutoScanPaused: o servidor desligou a varredura automática.
+	AutoScanPaused bool
 }
 
 // ConnectedSubnets lista as sub-redes das interfaces ativas do host, sem
@@ -195,6 +197,7 @@ func (e Effective) Intersect(s proto.Policy) (Effective, error) {
 	local := e
 	out := local
 	out.ScanIntervalSeconds = s.ScanIntervalSeconds
+	out.AutoScanPaused = s.AutoScanPaused
 
 	if len(s.AllowedCIDRs) > 0 {
 		srv, err := parsePrefixes(s.AllowedCIDRs)

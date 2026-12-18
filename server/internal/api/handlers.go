@@ -76,6 +76,8 @@ type AgentView struct {
 	Activity            string     `json:"activity,omitempty"`
 	NextScanAt          *time.Time `json:"next_scan_at,omitempty"`
 	ScanIntervalSeconds int        `json:"scan_interval_seconds,omitempty"`
+	// AutoScanPaused: o agente confirmou a pausa da varredura automática.
+	AutoScanPaused bool `json:"auto_scan_paused,omitempty"`
 }
 
 func (a *app) networkAgents(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +99,7 @@ func (a *app) networkAgents(w http.ResponseWriter, r *http.Request) {
 			v.Connected, v.Buffered = l.Connected, l.Buffered
 			if l.Connected {
 				v.Activity, v.NextScanAt, v.ScanIntervalSeconds = l.Activity, l.NextScanAt, l.ScanIntervalSeconds
+				v.AutoScanPaused = l.AutoScanPaused
 			}
 		}
 		out = append(out, v)

@@ -46,6 +46,9 @@ type Options struct {
 	Logger *slog.Logger
 	// Policy é a política padrão enviada a cada agente ao conectar.
 	Policy proto.Policy
+	// PolicyFor, se definida, monta a política de cada agente a partir da
+	// padrão (ex.: a pausa da varredura automática da rede dele).
+	PolicyFor func(ctx context.Context, agentID string, base proto.Policy) proto.Policy
 	// Faixa de versões aceitas. Padrão: proto.VersionMin..proto.VersionMax.
 	ProtoMin, ProtoMax int
 	Heartbeat          time.Duration
@@ -100,6 +103,8 @@ type AgentInfo struct {
 	Activity            string     `json:"activity,omitempty"`
 	NextScanAt          *time.Time `json:"next_scan_at,omitempty"`
 	ScanIntervalSeconds int        `json:"scan_interval_seconds,omitempty"`
+	// AutoScanPaused: o agente aplicou a pausa da varredura automática.
+	AutoScanPaused bool `json:"auto_scan_paused,omitempty"`
 }
 
 type agentState struct {
@@ -232,7 +237,7 @@ func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request) {
 	log.Info("agente conectado", "proto", v, "version", hello.AgentVersion, "buffered", hello.Buffered,
 		"active_scan_enabled", hello.ActiveScanEnabled)
 
-	if _, err := h.Send(ctx, id, proto.TypePolicy, h.o.Policy); err != nil {
+	if _, err := h.Send(ctx, id, proto.TypePolicy, h.Policy(ctx, id)); err != nil {
 		log.Warn("falha ao enviar POLICY", "err", err)
 		return
 	}
@@ -346,8 +351,9 @@ func (h *Hub) handle(ctx context.Context, conn *websocket.Conn, id string, e *pr
 			if st, ok := h.agents[id]; ok {
 				st.info.Buffered, st.info.Dropped = hb.Buffered, hb.Dropped
 				changed = st.info.Activity != hb.Activity || !sameTime(st.info.NextScanAt, next) ||
-					st.info.ScanIntervalSeconds != hb.ScanIntervalSeconds
+					st.info.ScanIntervalSeconds != hb.ScanIntervalSeconds || st.info.AutoScanPaused != hb.AutoScanPaused
 				st.info.Activity, st.info.NextScanAt, st.info.ScanIntervalSeconds = hb.Activity, next, hb.ScanIntervalSeconds
+				st.info.AutoScanPaused = hb.AutoScanPaused
 			}
 			h.mu.Unlock()
 			if as, ok := h.o.Sink.(ActivitySink); ok && changed {
@@ -436,6 +442,14 @@ func (h *Hub) markSeen(resultID string) bool {
 
 // ErrAgentOffline indica que o agente não tem sessão aberta.
 var ErrAgentOffline = errors.New("agente offline")
+
+// Policy é a política de um agente: a padrão, ajustada por PolicyFor.
+func (h *Hub) Policy(ctx context.Context, agentID string) proto.Policy {
+	if h.o.PolicyFor != nil {
+		return h.o.PolicyFor(ctx, agentID, h.o.Policy)
+	}
+	return h.o.Policy
+}
 
 // Send assina e envia um comando ao agente. Devolve o cmd_id.
 func (h *Hub) Send(ctx context.Context, agentID, typ string, payload any) (string, error) {

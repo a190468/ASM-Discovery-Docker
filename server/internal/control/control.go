@@ -40,6 +40,7 @@ type Control struct {
 
 	mu      sync.Mutex
 	hub     Sender
+	base    proto.Policy
 	pending map[string]time.Time // scan_id pedido pela UI → quando
 }
 
@@ -241,4 +242,61 @@ func (c *Control) agentStatus(ctx context.Context, id string) {
 	if netID, err := c.engine.AgentNetwork(ctx, id); err == nil {
 		c.broker.Publish(Event{Type: EventAgentStatus, NetworkID: netID, AgentID: id})
 	}
+}
+
+// SetBasePolicy guarda a política padrão dos agentes (a mesma do hub), para
+// reenviá-la quando o interruptor de repetição mudar.
+func (c *Control) SetBasePolicy(p proto.Policy) {
+	c.mu.Lock()
+	c.base = p
+	c.mu.Unlock()
+}
+
+// AgentPolicy monta a política de um agente: a padrão com a pausa da
+// varredura automática da rede dele (agents.Options.PolicyFor).
+func (c *Control) AgentPolicy(ctx context.Context, agentID string, base proto.Policy) proto.Policy {
+	netID, err := c.engine.AgentNetwork(ctx, agentID)
+	if err != nil {
+		return base
+	}
+	on, err := c.engine.AutoScan(ctx, netID)
+	if err != nil {
+		c.log.Error("ler varredura automática", "network_id", netID, "err", err)
+		return base
+	}
+	base.AutoScanPaused = !on
+	return base
+}
+
+// SetAutoScan liga ou desliga a varredura automática da rede (interruptor
+// "Repetir a cada 10 min" da v0.8.5): grava a escolha e reenvia a POLICY aos
+// agentes conectados da rede. Agente offline recebe a política ao reconectar.
+func (c *Control) SetAutoScan(ctx context.Context, networkID string, on bool) error {
+	if err := c.engine.SetAutoScan(ctx, networkID, on); err != nil {
+		return err
+	}
+	h := c.sender()
+	if h != nil {
+		connected := map[string]bool{}
+		for _, a := range h.List() {
+			connected[a.ID] = a.Connected
+		}
+		list, err := c.engine.NetworkAgents(ctx, networkID)
+		if err != nil {
+			return err
+		}
+		c.mu.Lock()
+		base := c.base
+		c.mu.Unlock()
+		for _, a := range list {
+			if !connected[a.ID] {
+				continue
+			}
+			if _, err := h.Send(ctx, a.ID, proto.TypePolicy, c.AgentPolicy(ctx, a.ID, base)); err != nil {
+				c.log.Warn("POLICY não reenviada", "agent_id", a.ID, "err", err)
+			}
+		}
+	}
+	c.broker.Publish(Event{Type: EventAgentStatus, NetworkID: networkID})
+	return nil
 }

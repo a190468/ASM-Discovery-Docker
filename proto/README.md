@@ -74,14 +74,14 @@ um campo ou mudar seu significado exige nova versão maior.
 | Tipo | Sentido | Assinada | Payload |
 | :--- | :--- | :--- | :--- |
 | `HELLO` | agente → servidor | não | `agent_version`, `proto_min`, `proto_max`, `active_scan_enabled`, `buffered` |
-| `HEARTBEAT` | agente → servidor | não | `uptime_seconds`, `buffered`, `dropped` e, opcionais, `activity` (`idle`, `scanning`, `probing`), `next_scan_at` (ms Unix) e `scan_interval_seconds` do scheduler local. O agente manda um extra quando a atividade muda |
+| `HEARTBEAT` | agente → servidor | não | `uptime_seconds`, `buffered`, `dropped` e, opcionais, `activity` (`idle`, `scanning`, `probing`), `next_scan_at` (ms Unix), `scan_interval_seconds` e `auto_scan_paused` do scheduler local. O agente manda um extra quando a atividade muda |
 | `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `probe`, `active_check`), `observed_at`, `data` |
 | `PROBE_PROGRESS` | agente → servidor | não | `probe_id`, `cmd_id`, `done`, `total`, `open` (efêmero: sem buffer e sem `ACK`; o servidor repassa à UI como `probe_progress`) |
 | `CMD_ACK` | agente → servidor | não | `cmd_id`, `status` (`accepted`/`rejected`), `code`, `reason` |
 | `HELLO_ACK` | servidor → agente | não | `proto`, `agent_id`, `heartbeat_seconds` |
 | `UPGRADE_REQUIRED` | servidor → agente | não | `server_proto_min`, `server_proto_max` |
 | `ACK` | servidor → agente | não | `result_ids` |
-| `POLICY` | servidor → agente | **sim** | `scan_interval_seconds`, `allowed_cidrs`, `max_targets_per_cmd`, `max_concurrent_conns`, `allowed_ports`, `active_scan_enabled` |
+| `POLICY` | servidor → agente | **sim** | `scan_interval_seconds`, `allowed_cidrs`, `max_targets_per_cmd`, `max_concurrent_conns`, `allowed_ports`, `active_scan_enabled` e, opcional, `auto_scan_paused` (interruptor "Repetir a cada 10 min" da rede; o servidor reenvia a POLICY quando ele muda) |
 | `PING` | servidor → agente | **sim** | `{}` |
 | `RUN_SCAN` | servidor → agente | **sim** | `scan_id`, `cidrs` |
 | `EXEC_ACTIVE_CHECK` | servidor → agente | **sim** | `check` (`tcp_connect`, `banner_grab`, `http_get`), `target`, `port`, `timeout_ms` |

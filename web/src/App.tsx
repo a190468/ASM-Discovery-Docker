@@ -103,6 +103,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [eventCount, setEventCount] = useState(0);
   const [about, setAbout] = useState<About | null>(null);
   const [font, setFont] = useState({ family: '', size: '' });
+  const [autoScan, setAutoScanState] = useState<boolean | null>(null);
 
   // Fonte e tamanho do texto: preferência do usuário, gravada no servidor.
   useEffect(() => {
@@ -116,6 +117,33 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
       .catch(() => undefined);
     return () => applyFont('', '');
   }, [api]);
+
+  // Interruptor "Repetir a cada 10 min": escolha gravada no servidor, por rede.
+  useEffect(() => {
+    if (!networkId) return;
+    let alive = true;
+    setAutoScanState(null);
+    api
+      .autoScan(networkId)
+      .then((on) => alive && setAutoScanState(on))
+      .catch(() => alive && setAutoScanState(true));
+    return () => {
+      alive = false;
+    };
+  }, [api, networkId]);
+
+  const toggleAutoScan = async (on: boolean) => {
+    const before = autoScan;
+    setAutoScanState(on);
+    try {
+      setAutoScanState(await api.setAutoScan(networkId, on));
+    } catch (err) {
+      setAutoScanState(before);
+      if (err instanceof ApiError && err.status === 401) onLogout();
+      else if (err instanceof ApiError && err.status === 403) setNotice(t('Seu papel nesta rede não permite varrer.'));
+      else setNotice(t('Não foi possível mudar a repetição.'));
+    }
+  };
 
   const load = useCallback(async () => {
     if (!networkId) return;
@@ -256,6 +284,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         syncing={scanning}
         approvalBadge={approvalBadge}
         lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at}
+        autoScan={autoScan !== false}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="relative">
@@ -273,6 +302,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             canScan={network.can.includes('scan.run')}
             scanning={scanning}
             onScan={() => void scan()}
+            autoScan={autoScan}
+            onAutoScan={(on) => void toggleAutoScan(on)}
             query={query}
             onQuery={setQuery}
             filter={filter}

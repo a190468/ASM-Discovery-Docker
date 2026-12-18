@@ -147,3 +147,46 @@ func TestRunSkipsWithoutTargets(t *testing.T) {
 		t.Fatal("sem próxima varredura agendada")
 	}
 }
+
+// Política com auto_scan_paused: o laço para, o status diz "pausado" sem
+// próxima varredura, e ao religar varre na hora.
+func TestRunPausedByPolicy(t *testing.T) {
+	ex := &fakeExec{}
+	tr := &Tracker{Exec: ex}
+	var paused sync.Mutex
+	isPaused := true
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go Run(ctx, Options{
+		Tracker:  tr,
+		Interval: func() time.Duration { return time.Hour },
+		Paused: func() bool {
+			paused.Lock()
+			defer paused.Unlock()
+			return isPaused
+		},
+		Targets: func() []string { return []string{"192.168.68.0/24"} },
+		Emit:    func(context.Context, proto.Result) error { return nil },
+	})
+	waitFor(t, "status pausado", func() bool { st := tr.Status(); return st.Paused && st.NextScanAt.IsZero() })
+	time.Sleep(30 * time.Millisecond)
+	if n := ex.count(); n != 0 {
+		t.Fatalf("varreu pausado: %d", n)
+	}
+	// "Varrer agora" continua valendo e não religa o relógio.
+	if _, err := tr.Execute(ctx, "c1", &proto.RunScan{ScanID: "s1"}); err != nil {
+		t.Fatal(err)
+	}
+	if st := tr.Status(); !st.NextScanAt.IsZero() {
+		t.Fatalf("varredura manual agendou a próxima pausado: %v", st.NextScanAt)
+	}
+	paused.Lock()
+	isPaused = false
+	paused.Unlock()
+	// Uma POLICY nova passa pelo Tracker e acorda o laço.
+	if _, err := tr.Execute(ctx, "c2", &proto.Policy{}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "varredura ao religar", func() bool { return ex.count() >= 2 })
+	waitFor(t, "próxima agendada", func() bool { st := tr.Status(); return !st.Paused && !st.NextScanAt.IsZero() })
+}

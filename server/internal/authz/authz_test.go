@@ -210,3 +210,19 @@ func TestAuditLogIsAppendOnly(t *testing.T) {
 		t.Fatal("UPDATE em audit_log deveria falhar")
 	}
 }
+
+func TestValidatePasswordMinimum(t *testing.T) {
+	if MinPasswordLen != 8 {
+		t.Fatalf("mínimo = %d, esperado 8", MinPasswordLen)
+	}
+	if err := ValidatePassword("1234567"); !errors.Is(err, ErrWeakPassword) {
+		t.Fatalf("7 caracteres: %v", err)
+	}
+	if err := ValidatePassword("12345678"); err != nil {
+		t.Fatalf("8 caracteres: %v", err)
+	}
+	// Conta caracteres, não bytes: "ç" vale 1.
+	if err := ValidatePassword("çççççç1"); !errors.Is(err, ErrWeakPassword) {
+		t.Fatalf("7 caracteres com acento: %v", err)
+	}
+}

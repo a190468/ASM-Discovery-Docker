@@ -506,7 +506,7 @@ flowchart LR
 4. **Superfície mínima.** O agente não abre portas de escuta, não executa comandos arbitrários (só a lista fixa de checks) e registra localmente (log rotativo) toda ordem recebida e recusada, para o cliente auditar sem depender do servidor.
 
 ### 6.3 Autenticação Web, RBAC e Auditoria
-- Senhas com Argon2id (64 MiB, t=2, p=1, no máximo 2 cálculos simultâneos); bloqueio progressivo após 5 falhas; 2FA TOTP opcional (recomendado para `owner` e `admin`, ainda não implementado). Usuário inexistente custa o mesmo tempo que senha errada.
+- Senhas com no mínimo 8 caracteres e Argon2id (64 MiB, t=2, p=1, no máximo 2 cálculos simultâneos); bloqueio progressivo após 5 falhas; 2FA TOTP opcional (recomendado para `owner` e `admin`, ainda não implementado). Usuário inexistente custa o mesmo tempo que senha errada.
 - Autorização avaliada no servidor por (`usuário`, `rede`, `ação`). Não existe papel global além de `owner`.
 - Ações intrusivas (Scan Ativo, envio à Anthropic, aprovação de aparelho, consentimento para mandar o IP público ao Shodan InternetDB, mudança de política, emissão de token de agente/visitante) sempre geram entrada no `AUDIT_LOG`. O consentimento é a ação `internet.consent`, só do `admin` da rede (`risk.internet_consent` na auditoria); verificar riscos é `scan.run` (`risk.check_requested`). O log é *append-only* na aplicação e exportável em CSV por rede.
 
@@ -753,3 +753,4 @@ flowchart LR
 | 2.15 | 2026-12-18 | Tela Roteador (Marco 3, PR 4): §3.3 descreve as seis caixas, *Marcar como esperado* no DNS, a conferência manual de WPS/WPA e a ajuda "?"; §8 marca o item. Sem migration. |
 | 2.16 | 2026-12-18 | Indicadores (Marco 3, PR 5): §3.3 descreve a foto diária, as contas e a tela; §5 a migration `0008_indicadores`; §8 marca o item. Variável `TZ` no compose. |
 | 2.17 | 2026-12-18 | Rede de visitantes pela 2ª interface (Marco 3, PR 6): §3.2 descreve o `ISOLATION_TEST`, §3.3 a tela, §5 a migration `0009_visitantes`, §6.2 a chave `guest_interfaces`, §8 marca o item e separa o agente efêmero. |
+| 2.18 | 2026-12-18 | Senha mínima de 8 caracteres (antes 10), a pedido do André (§6.3). |

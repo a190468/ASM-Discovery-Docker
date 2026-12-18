@@ -101,12 +101,6 @@ export function grouped(devices: Device[]): { key: GroupKey; label: string; devi
     .filter((g) => g.devices.length > 0);
 }
 
-/** Variação contra a rodada anterior (DeltaText do original). */
-export function delta(cur: number | null | undefined, prev: number | null | undefined): number | null {
-  if (cur == null || prev == null) return null;
-  return cur - prev;
-}
-
 export function rttLabel(ms: number): string {
   return ms < 1 ? '<1 ms' : `${Math.round(ms)} ms`;
 }

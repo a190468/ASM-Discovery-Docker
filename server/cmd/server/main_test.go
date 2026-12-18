@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/a190468/asm-discovery-docker/server/internal/webtls"
 )
 
 func TestHealthURL(t *testing.T) {
@@ -20,7 +22,7 @@ func TestHealthURL(t *testing.T) {
 		"[::1]:8080":     "http://[::1]:8080/healthz",
 	}
 	for addr, want := range tests {
-		got, err := healthURL(addr)
+		got, err := healthURL("http", addr)
 		if err != nil {
 			t.Fatalf("healthURL(%q) erro: %v", addr, err)
 		}
@@ -28,28 +30,109 @@ func TestHealthURL(t *testing.T) {
 			t.Errorf("healthURL(%q) = %q, quer %q", addr, got, want)
 		}
 	}
-	if _, err := healthURL("sem-porta"); err == nil {
+	if got, _ := healthURL("https", ":9443"); got != "https://127.0.0.1:9443/healthz" {
+		t.Errorf("https: %q", got)
+	}
+	if _, err := healthURL("http", "sem-porta"); err == nil {
 		t.Error("healthURL deveria falhar sem porta")
 	}
 }
 
 func TestHealthcheck(t *testing.T) {
 	status := http.StatusOK
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/healthz" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		w.WriteHeader(status)
-	}))
-	defer ts.Close()
-	addr := ts.Listener.Addr().(*net.TCPAddr).String()
+	})
+	plain := httptest.NewServer(h)
+	defer plain.Close()
+	tlsSrv := httptest.NewTLSServer(h)
+	defer tlsSrv.Close()
+	plainAddr := plain.Listener.Addr().(*net.TCPAddr).String()
+	tlsAddr := tlsSrv.Listener.Addr().(*net.TCPAddr).String()
 
-	if err := healthcheck(addr); err != nil {
-		t.Fatalf("healthcheck saudável falhou: %v", err)
+	if err := healthcheck(plainAddr, "off"); err != nil {
+		t.Fatalf("healthcheck HTTP saudável falhou: %v", err)
+	}
+	// Com HTTPS ligado, consulta o HTTPS e aceita o certificado autoassinado.
+	if err := healthcheck("127.0.0.1:1", tlsAddr); err != nil {
+		t.Fatalf("healthcheck HTTPS saudável falhou: %v", err)
 	}
 	status = http.StatusServiceUnavailable
-	if err := healthcheck(addr); err == nil {
+	if err := healthcheck(plainAddr, "off"); err == nil {
 		t.Fatal("healthcheck deveria falhar com 503")
+	}
+	if err := healthcheck("127.0.0.1:1", tlsAddr); err == nil {
+		t.Fatal("healthcheck HTTPS deveria falhar com 503")
+	}
+}
+
+func TestRedirectToHTTPS(t *testing.T) {
+	tests := []struct {
+		port, host, uri, want string
+	}{
+		{"443", "192.168.68.10", "/login?x=1", "https://192.168.68.10/login?x=1"},
+		{"443", "192.168.68.10:80", "/", "https://192.168.68.10/"},
+		{"8443", "asm.local:8080", "/api/x", "https://asm.local:8443/api/x"},
+		{"443", "[fe80::1]:80", "/", "https://[fe80::1]/"},
+		{"9443", "[fe80::1]", "/", "https://[fe80::1]:9443/"},
+	}
+	for _, tc := range tests {
+		r := httptest.NewRequest(http.MethodGet, tc.uri, nil)
+		r.Host = tc.host
+		w := httptest.NewRecorder()
+		redirectToHTTPS(tc.port).ServeHTTP(w, r)
+		if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != tc.want {
+			t.Errorf("%s%s (porta %s): %d %q, quer %q", tc.host, tc.uri, tc.port, w.Code, w.Header().Get("Location"), tc.want)
+		}
+	}
+	for _, host := range []string{"", "evil.com/x", "a@b", "x y"} {
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		redirectToHTTPS("443").ServeHTTP(w, r)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("Host %q: %d, quer 400", host, w.Code)
+		}
+	}
+}
+
+func TestAgentConfigHTTPSDefaults(t *testing.T) {
+	env := map[string]string{}
+	getenv := func(k string) string { return env[k] }
+	c := agentConfigFromEnv(getenv)
+	if c.HTTPSAddr != ":9443" || c.HTTPSPublicPort != "9443" || c.WebTLSDir != "/etc/asm-server/tls" {
+		t.Fatalf("padrões: %+v", c)
+	}
+	env["ASM_HTTPS_PUBLIC_PORT"] = "443"
+	if c := agentConfigFromEnv(getenv); c.HTTPSPublicPort != "443" {
+		t.Fatalf("porta pública: %q", c.HTTPSPublicPort)
+	}
+}
+
+func TestRunTLSInfo(t *testing.T) {
+	dir := t.TempDir()
+	getenv := func(k string) string {
+		switch k {
+		case "ASM_DATA_DIR":
+			return dir
+		case "ASM_WEB_TLS_DIR":
+			return filepath.Join(dir, "nao-existe")
+		}
+		return ""
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"tls-info"}, getenv, &out, &errOut); code != 1 {
+		t.Fatalf("sem certificado: código %d", code)
+	}
+	if _, err := webtls.New(webTLSOptions(agentConfigFromEnv(getenv), nil)); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if code := run([]string{"tls-info"}, getenv, &out, &errOut); code != 0 || !strings.Contains(out.String(), "autoassinado") {
+		t.Fatalf("tls-info: %d %q %q", code, out.String(), errOut.String())
 	}
 }
 

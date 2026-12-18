@@ -21,13 +21,16 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL: `http://127.0.0.1:${port}`,
+    // A interface só responde em HTTPS; o certificado é o autoassinado.
+    baseURL: `https://127.0.0.1:${port}`,
+    ignoreHTTPSErrors: true,
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { executablePath } } }],
   webServer: {
     command: `bash e2e/start-server.sh ${port}`,
-    url: `http://127.0.0.1:${port}/healthz`,
+    url: `https://127.0.0.1:${port}/healthz`,
+    ignoreHTTPSErrors: true,
     timeout: 240_000,
     reuseExistingServer: !process.env.CI,
     stdout: 'pipe',

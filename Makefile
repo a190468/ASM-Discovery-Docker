@@ -41,11 +41,12 @@ dev-web:
 	cd web && npm run dev
 
 # Servidor com a SPA e uma rede de demonstração (sem agente), em http://127.0.0.1:8080.
+# Fica em HTTP puro (ASM_HTTPS_ADDR=off) só para o proxy do `make dev-web`; o produto é só HTTPS.
 # Usuário admin, senha senha-demo-123. O banco fica em /tmp/asm-demo.
 dev-demo: web-embed
 	mkdir -p /tmp/asm-demo
 	cd server && printf 'senha-demo-123\n' | go run ./cmd/asm-devseed --data-dir /tmp/asm-demo --username admin
-	cd server && ASM_AGENT_ADDR=off ASM_DATA_DIR=/tmp/asm-demo go run ./cmd/server
+	cd server && ASM_HTTP_ADDR=127.0.0.1:8080 ASM_HTTPS_ADDR=off ASM_AGENT_ADDR=off ASM_DATA_DIR=/tmp/asm-demo go run ./cmd/server
 
 # E2E Playwright (login + lista de aparelhos). Precisa de Go, Node e do Chromium do Playwright.
 test-e2e:

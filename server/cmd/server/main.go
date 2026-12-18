@@ -6,6 +6,7 @@
 //	asm-server migrate     status | up | down [versão]: migrations do banco (com backup .bak)
 //	asm-server admin       create | reset-password: primeiro acesso e recuperação de senha
 //	asm-server healthcheck consulta /healthz local; usado pelo HEALTHCHECK do Docker
+//	asm-server tls-info    mostra o certificado HTTPS da interface (impressão digital, nomes, validade)
 //	asm-server version     imprime versão e commit
 package main
 
@@ -15,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -29,6 +29,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/server/internal/buildinfo"
 	"github.com/a190468/asm-discovery-docker/server/internal/control"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
+	"github.com/a190468/asm-discovery-docker/server/internal/webtls"
 	"github.com/a190468/asm-discovery-docker/server/internal/webui"
 )
 
@@ -61,16 +62,18 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	case "admin":
 		return runAdmin(args[1:], agentConfigFromEnv(getenv), os.Stdin, stdout, stderr)
 	case "healthcheck":
-		if err := healthcheck(addr); err != nil {
+		if err := healthcheck(addr, agentConfigFromEnv(getenv).HTTPSAddr); err != nil {
 			_, _ = fmt.Fprintln(stderr, "unhealthy:", err)
 			return 1
 		}
 		return 0
+	case "tls-info":
+		return runTLSInfo(agentConfigFromEnv(getenv), stdout, stderr)
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "asm-server %s (%s)\n", buildinfo.Version, buildinfo.Commit)
 		return 0
 	default:
-		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use serve, migrate, admin, healthcheck ou version)\n", cmd)
+		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use serve, migrate, admin, healthcheck, tls-info ou version)\n", cmd)
 		return 2
 	}
 }
@@ -131,18 +134,71 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 	if hub != nil {
 		opts.Agents = hub
 	}
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           api.NewRouter(opts),
-		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       120 * time.Second,
+	httpsOn := ac.HTTPSAddr != "off"
+	if !httpsOn && addr == "off" {
+		return errors.New("ASM_HTTPS_ADDR e ASM_HTTP_ADDR estão em off: a interface não teria onde escutar")
 	}
+	if httpsOn {
+		// Com HTTPS, o cookie de sessão sempre sai Secure.
+		opts.CookieSecure = "true"
+	}
+	app := api.NewRouter(opts)
 
-	errCh := make(chan error, 2)
-	go func() {
-		logger.Info("asm-server iniciado", "addr", addr, "version", buildinfo.Version, "commit", buildinfo.Commit)
-		errCh <- srv.ListenAndServe()
-	}()
+	var servers []*http.Server
+	errCh := make(chan error, 3)
+	if httpsOn {
+		certs, err := webtls.New(webTLSOptions(ac, logger))
+		if err != nil {
+			return err
+		}
+		if len(ac.SANs) == 0 {
+			logger.Warn("ASM_TLS_SANS vazio: o certificado HTTPS só cobre localhost. Ponha no .env o IP e o nome " +
+				"deste host (ex.: ASM_TLS_SANS=192.168.0.10,asm.local) e reinicie.")
+		}
+		go certs.Run(ctx.Done(), certRefreshInterval)
+		srv := &http.Server{
+			Addr:              ac.HTTPSAddr,
+			Handler:           app,
+			TLSConfig:         certs.TLSConfig(),
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       120 * time.Second,
+			ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelDebug),
+		}
+		servers = append(servers, srv)
+		go func() {
+			logger.Info("asm-server iniciado (interface em HTTPS)", "addr", srv.Addr,
+				"version", buildinfo.Version, "commit", buildinfo.Commit)
+			errCh <- srv.ListenAndServeTLS("", "")
+		}()
+		if addr != "off" {
+			redir := &http.Server{
+				Addr:              addr,
+				Handler:           redirectToHTTPS(ac.HTTPSPublicPort),
+				ReadHeaderTimeout: 10 * time.Second,
+				IdleTimeout:       30 * time.Second,
+			}
+			servers = append(servers, redir)
+			go func() {
+				logger.Info("porta HTTP só redireciona para HTTPS", "addr", redir.Addr, "https_port", ac.HTTPSPublicPort)
+				errCh <- redir.ListenAndServe()
+			}()
+		}
+	} else {
+		logger.Warn("ASM_HTTPS_ADDR=off: interface em HTTP puro, a senha de login trafega aberta. " +
+			"Use só em desenvolvimento ou atrás de um proxy reverso com TLS.")
+		srv := &http.Server{
+			Addr:              addr,
+			Handler:           app,
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       120 * time.Second,
+		}
+		servers = append(servers, srv)
+		go func() {
+			logger.Info("asm-server iniciado (interface em HTTP)", "addr", addr,
+				"version", buildinfo.Version, "commit", buildinfo.Commit)
+			errCh <- srv.ListenAndServe()
+		}()
+	}
 	if agentSrv != nil {
 		go func() {
 			logger.Info("listener de agentes (WSS + mTLS) iniciado", "addr", agentSrv.Addr)
@@ -164,43 +220,15 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 		// Shutdown não fecha conexões sequestradas (WebSocket); Close fecha.
 		errs = append(errs, agentSrv.Close())
 	}
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		errs = append(errs, err)
+	for _, srv := range servers {
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	for _, err := range errs {
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err
 		}
-	}
-	return nil
-}
-
-// healthURL converte o endereço de escuta em uma URL de loopback para /healthz.
-func healthURL(addr string) (string, error) {
-	host, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		return "", fmt.Errorf("ASM_HTTP_ADDR inválido %q: %w", addr, err)
-	}
-	switch host {
-	case "", "0.0.0.0", "::":
-		host = "127.0.0.1"
-	}
-	return "http://" + net.JoinHostPort(host, port) + "/healthz", nil
-}
-
-func healthcheck(addr string) error {
-	url, err := healthURL(addr)
-	if err != nil {
-		return err
-	}
-	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get(url) //nolint:noctx // timeout do client basta para um healthcheck de processo curto
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s devolveu %d", url, resp.StatusCode)
 	}
 	return nil
 }

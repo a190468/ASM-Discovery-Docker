@@ -25,5 +25,8 @@ else
   "${COMPOSE[@]}" exec asm-server /asm-server admin create --username "$USERNAME"
 fi
 
-port="${ASM_HTTP_PORT:-8080}"
-echo "Pronto. Entre em http://localhost:${port} com o usuário \"${USERNAME}\"."
+port="${ASM_HTTPS_PORT:-443}"
+addr="https://<IP deste host>"
+[[ "$port" != "443" ]] && addr="${addr}:${port}"
+echo "Pronto. Entre em ${addr} com o usuário \"${USERNAME}\"."
+echo "Na primeira vez o navegador avisa que o certificado não é confiável: veja no README como aceitar."

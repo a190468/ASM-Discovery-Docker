@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -17,6 +18,8 @@ import (
 const (
 	defaultAgentAddr = ":8443"
 	defaultDataDir   = "/var/lib/asm-server"
+	defaultHTTPSAddr = ":9443"
+	defaultWebTLSDir = "/etc/asm-server/tls"
 )
 
 // agentConfig vem das variáveis de ambiente do servidor.
@@ -39,6 +42,14 @@ type agentConfig struct {
 	TrustProxy bool
 	// SupportEmail: contato em Relatar problema (ASM_SUPPORT_EMAIL).
 	SupportEmail string
+	// HTTPSAddr: listener HTTPS da interface (ASM_HTTPS_ADDR); "off" serve a
+	// interface em HTTP puro no ASM_HTTP_ADDR (desenvolvimento ou proxy TLS).
+	HTTPSAddr string
+	// HTTPSPublicPort: porta HTTPS vista pelo navegador, usada no
+	// redirecionamento (ASM_HTTPS_PUBLIC_PORT). Padrão: a de HTTPSAddr.
+	HTTPSPublicPort string
+	// WebTLSDir: pasta do certificado próprio do cliente (ASM_WEB_TLS_DIR).
+	WebTLSDir string
 }
 
 func agentConfigFromEnv(getenv func(string) string) agentConfig {
@@ -50,6 +61,20 @@ func agentConfigFromEnv(getenv func(string) string) agentConfig {
 		CookieSecure:   getenv("ASM_COOKIE_SECURE"),
 		TrustProxy:     getenv("ASM_TRUST_PROXY") == "1" || getenv("ASM_TRUST_PROXY") == "true",
 		SupportEmail:   getenv("ASM_SUPPORT_EMAIL"),
+		HTTPSAddr:      getenv("ASM_HTTPS_ADDR"),
+		WebTLSDir:      getenv("ASM_WEB_TLS_DIR"),
+	}
+	if c.HTTPSAddr == "" {
+		c.HTTPSAddr = defaultHTTPSAddr
+	}
+	if c.WebTLSDir == "" {
+		c.WebTLSDir = defaultWebTLSDir
+	}
+	c.HTTPSPublicPort = strings.TrimSpace(getenv("ASM_HTTPS_PUBLIC_PORT"))
+	if c.HTTPSPublicPort == "" && c.HTTPSAddr != "off" {
+		if _, port, err := net.SplitHostPort(c.HTTPSAddr); err == nil {
+			c.HTTPSPublicPort = port
+		}
 	}
 	if c.Addr == "" {
 		c.Addr = defaultAgentAddr

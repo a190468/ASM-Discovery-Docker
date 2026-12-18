@@ -28,6 +28,18 @@ type Network struct {
 	Name string `json:"name"`
 }
 
+// RenameNetwork troca o nome da rede. Devolve o nome anterior.
+func (e *Engine) RenameNetwork(ctx context.Context, id, name string) (string, error) {
+	var old string
+	if err := e.db.QueryRowContext(ctx, `SELECT name FROM networks WHERE id = ?`, id).Scan(&old); err != nil {
+		return "", err
+	}
+	if _, err := e.db.ExecContext(ctx, `UPDATE networks SET name = ? WHERE id = ?`, name, id); err != nil {
+		return "", err
+	}
+	return old, nil
+}
+
 // Networks devolve as redes não arquivadas entre ids, em ordem de nome.
 func (e *Engine) Networks(ctx context.Context, ids []string) ([]Network, error) {
 	out := []Network{}

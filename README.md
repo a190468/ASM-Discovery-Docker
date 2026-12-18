@@ -75,7 +75,14 @@ registrar o IP real do cliente; `ASM_COOKIE_SECURE=true` força o `Secure`. Em H
 o login trafega sem criptografia: fora da rede de gestão, ponha um proxy TLS na frente.
 
 `ASM_SUPPORT_EMAIL` define o e-mail que aparece em "Relatar um problema" (botão do inseto
-na barra superior). Sem ele, a janela só mostra a versão.
+na barra superior). Sem ele, a janela só mostra a versão. No compose, ponha no arquivo `.env`
+ao lado do `docker-compose.yml` (modelo em `.env.example`) e rode `make up`:
+
+```bash
+cp .env.example .env
+sed -i 's/^ASM_SUPPORT_EMAIL=.*/ASM_SUPPORT_EMAIL=suporte@exemplo.com.br/' .env
+make up
+```
 
 Para ver a interface sem uma LAN de verdade, `make dev-demo` sobe o servidor com uma rede
 de demonstração (usuário `admin`, senha `senha-demo-123`).

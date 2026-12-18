@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/a190468/asm-discovery-docker/server/internal/authz"
 )
@@ -262,4 +264,34 @@ func (a *app) setAutoScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"enabled": *body.Enabled})
+}
+
+// renameNetwork: PUT /api/networks/{id} {"name": "..."}. Só admin da rede;
+// nome de 1 a 64 caracteres, sem espaços nas pontas.
+func (a *app) renameNetwork(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	net := r.PathValue("id")
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	if name == "" || utf8.RuneCountInString(name) > 64 {
+		writeError(w, http.StatusBadRequest, "bad_name")
+		return
+	}
+	old, err := a.o.Inventory.RenameNetwork(r.Context(), net, name)
+	if err != nil {
+		a.internal(w, "renomear rede", err)
+		return
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: net, Action: "network.rename",
+		TargetType: "network", TargetID: net, SourceIP: a.clientIP(r), Detail: map[string]any{"from": old, "to": name}}); err != nil {
+		a.internal(w, "auditoria", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": net, "name": name})
 }

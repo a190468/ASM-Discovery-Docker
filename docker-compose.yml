@@ -39,6 +39,8 @@ services:
       ASM_LOG_LEVEL: ${ASM_LOG_LEVEL:-info}
       ASM_BOOTSTRAP_DIR: /var/lib/asm-bootstrap
       ASM_TLS_SANS: ${ASM_TLS_SANS:-}
+      # Contato do "Relatar um problema". Defina no arquivo .env ao lado deste.
+      ASM_SUPPORT_EMAIL: ${ASM_SUPPORT_EMAIL:-}
     volumes:
       # CA interna (pki/) e chave de comando (keys/). Faça backup: perder este
       # volume obriga a parear os agentes de novo.

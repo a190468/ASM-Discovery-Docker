@@ -62,4 +62,9 @@ export const extra: Record<string, string> = {
   portas: 'ports',
   tipo: 'type',
   IP: 'IP',
+  // Tipo do host do agente ("Este Mac" no original) e rede criada pelo servidor.
+  'Host do agente': 'Agent host',
+  'Rede padrão': 'Default network',
+  Filtro: 'Filter',
+  Resumo: 'Summary',
 };

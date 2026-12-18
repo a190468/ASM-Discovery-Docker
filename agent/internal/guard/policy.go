@@ -88,12 +88,29 @@ func ConnectedSubnets() ([]netip.Prefix, error) {
 }
 
 // HostAddrs lista os endereços das interfaces ativas do host com o tamanho da
-// sub-rede (ex.: 192.168.1.10/24), sem loopback, link-local nem multicast.
+// sub-rede (ex.: 192.168.1.10/24), sem loopback, link-local, multicast nem
+// interfaces de container e virtualização local (proto.IsVirtualInterface):
+// as pontes do Docker não são a LAN do cliente.
 func HostAddrs() ([]netip.Prefix, error) {
-	addrs, err := net.InterfaceAddrs()
+	ifs, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
+	var out []netip.Prefix
+	for _, ifi := range ifs {
+		if ifi.Flags&net.FlagUp == 0 || proto.IsVirtualInterface(ifi.Name) {
+			continue
+		}
+		addrs, err := ifi.Addrs()
+		if err != nil {
+			continue
+		}
+		out = append(out, usableAddrs(addrs)...)
+	}
+	return out, nil
+}
+
+func usableAddrs(addrs []net.Addr) []netip.Prefix {
 	var out []netip.Prefix
 	for _, a := range addrs {
 		ipn, ok := a.(*net.IPNet)
@@ -110,7 +127,7 @@ func HostAddrs() ([]netip.Prefix, error) {
 		}
 		out = append(out, p)
 	}
-	return out, nil
+	return out
 }
 
 // MaxDefaultBits: numa varredura sem alvos, sub-rede maior que /22 vira só a

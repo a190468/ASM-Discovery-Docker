@@ -121,6 +121,11 @@ func (c *Collector) Scan(ctx context.Context, scanID string, cidrs []string) (*p
 
 	covered := make([]bool, len(targets))
 	for _, ifc := range ifaces {
+		// Pontes de container (docker0, br-<id> do compose) não são a LAN, mesmo
+		// que o alvo pedido as cruze: nelas só há o próprio host e containers.
+		if proto.IsVirtualInterface(ifc.Name) {
+			continue
+		}
 		var scopeTargets []netip.Prefix
 		for i, t := range targets {
 			if p, ok := intersect(t, ifc.Prefix); ok {

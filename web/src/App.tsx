@@ -9,7 +9,7 @@ import { SummaryCards } from './components/SummaryCards';
 import { TopBar } from './components/TopBar';
 import { LangProvider, useLang } from './i18n/i18n';
 import { useLiveEvents } from './live';
-import { matchesFilter, matchesSearch, type Filter } from './model';
+import { matchesFilter, matchesSearch, networkLabel, type Filter } from './model';
 
 type Auth = { kind: 'loading' } | { kind: 'setup' } | { kind: 'login' } | { kind: 'in'; me: Me } | { kind: 'error' };
 
@@ -218,7 +218,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             <AuthorizedView
               api={api}
               networkId={networkId}
-              networkName={network.name}
+              networkName={networkLabel(network, lang)}
               devices={devices}
               canApprove={network.can.includes('devices.approve')}
               refreshKey={refreshKey}

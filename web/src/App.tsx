@@ -188,6 +188,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         agents={agents}
         syncing={scanning}
         approvalBadge={approvalBadge}
+        lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar

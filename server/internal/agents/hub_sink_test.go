@@ -23,6 +23,13 @@ type fakeSink struct {
 	connected []string
 	offline   []string
 	progress  []proto.ProbeProgress
+	activity  int
+}
+
+func (s *fakeSink) AgentActivity(context.Context, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.activity++
 }
 
 func (s *fakeSink) ProbeProgress(_ context.Context, _ string, p proto.ProbeProgress) {
@@ -181,4 +188,37 @@ func TestProbeProgressReachesSink(t *testing.T) {
 	if p.Done != 10 || p.Total != 208 || p.ProbeID != "prb_1" || ing != 0 {
 		t.Fatalf("progresso = %+v, ingests = %d", p, ing)
 	}
+}
+
+// HEARTBEAT com atividade: o hub guarda e avisa o Sink só quando muda.
+func TestHeartbeatActivity(t *testing.T) {
+	sink := newFakeSink()
+	e := newEnv(t, func(o *Options) { o.Sink = sink })
+	id, conn := connect(t, e)
+	next := time.Now().Add(6 * time.Minute).UnixMilli()
+	hb := proto.Heartbeat{Activity: proto.ActivityProbing, NextScanAt: next, ScanIntervalSeconds: 600}
+	send(t, conn, proto.TypeHeartbeat, hb)
+	send(t, conn, proto.TypeHeartbeat, hb) // igual: sem aviso
+	hb.Activity = proto.ActivityIdle
+	send(t, conn, proto.TypeHeartbeat, hb)
+	waitUntil := time.Now().Add(2 * time.Second)
+	for sink.get(func(s *fakeSink) int { return s.activity }) < 2 {
+		if time.Now().After(waitUntil) {
+			t.Fatal("atividade não chegou ao Sink")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if n := sink.get(func(s *fakeSink) int { return s.activity }); n != 2 {
+		t.Fatalf("avisos = %d, quero 2", n)
+	}
+	for _, a := range e.hub.List() {
+		if a.ID == id {
+			if a.Activity != proto.ActivityIdle || a.NextScanAt == nil || a.NextScanAt.UnixMilli() != next || a.ScanIntervalSeconds != 600 {
+				t.Fatalf("info = %+v", a)
+			}
+			return
+		}
+	}
+	t.Fatal("agente fora da lista")
 }

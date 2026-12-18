@@ -48,9 +48,12 @@ type Options struct {
 	Buffer       *buffer.Store
 	Exec         Executor
 	Logger       *slog.Logger
-	BackoffMin   time.Duration
-	BackoffMax   time.Duration
-	Now          func() time.Time
+	// Status, se não for nil, entra em cada HEARTBEAT (atividade e próxima
+	// varredura do scheduler local).
+	Status     func() (activity string, nextScanAt time.Time, interval time.Duration)
+	BackoffMin time.Duration
+	BackoffMax time.Duration
+	Now        func() time.Time
 }
 
 // Client mantém a sessão com o servidor. Run bloqueia até o contexto acabar.
@@ -208,6 +211,8 @@ func (c *Client) session(ctx context.Context) (established bool, err error) {
 	c.conn, c.proto = conn, ack.Proto
 	c.mu.Unlock()
 	c.sendMu.Unlock()
+	// Atividade e próxima varredura já na conexão, sem esperar o heartbeat.
+	c.SendStatus(ctx)
 	defer func() {
 		c.mu.Lock()
 		c.conn = nil
@@ -220,6 +225,29 @@ func (c *Client) session(ctx context.Context) (established bool, err error) {
 	go func() { errCh <- c.readLoop(ctx, conn) }()
 	err = <-errCh
 	return true, err
+}
+
+func (c *Client) heartbeatPayload() proto.Heartbeat {
+	hb := proto.Heartbeat{
+		UptimeSeconds: int64(c.o.Now().Sub(c.started).Seconds()),
+		Buffered:      c.o.Buffer.Len(),
+		Dropped:       c.o.Buffer.Dropped(),
+	}
+	if c.o.Status != nil {
+		a, next, iv := c.o.Status()
+		hb.Activity = a
+		if !next.IsZero() {
+			hb.NextScanAt = next.UnixMilli()
+		}
+		hb.ScanIntervalSeconds = int(iv / time.Second)
+	}
+	return hb
+}
+
+// SendStatus manda um HEARTBEAT fora de hora, quando a atividade muda, para a
+// UI não esperar o próximo heartbeat. Sem sessão, não faz nada.
+func (c *Client) SendStatus(ctx context.Context) {
+	c.Notify(ctx, proto.TypeHeartbeat, c.heartbeatPayload())
 }
 
 func (c *Client) handshake(ctx context.Context, conn *websocket.Conn) (*proto.HelloAck, error) {
@@ -272,11 +300,7 @@ func (c *Client) heartbeat(ctx context.Context, conn *websocket.Conn, every time
 			return ctx.Err()
 		case <-t.C:
 		}
-		hb, err := proto.New(proto.TypeHeartbeat, c.currentProto(), c.o.Now(), proto.Heartbeat{
-			UptimeSeconds: int64(c.o.Now().Sub(c.started).Seconds()),
-			Buffered:      c.o.Buffer.Len(),
-			Dropped:       c.o.Buffer.Dropped(),
-		})
+		hb, err := proto.New(proto.TypeHeartbeat, c.currentProto(), c.o.Now(), c.heartbeatPayload())
 		if err != nil {
 			return err
 		}

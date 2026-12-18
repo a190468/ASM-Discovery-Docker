@@ -143,3 +143,63 @@ func TestRunScanThenProbe(t *testing.T) {
 		t.Fatalf("CIDRs = %v", reqs[0].CIDRs)
 	}
 }
+
+// Varredura automática do scheduler do agente (não pedida pela UI) também
+// dispara a sondagem; rodada antiga vinda do buffer não.
+func TestScheduledScanProbesOnlyWhenFresh(t *testing.T) {
+	ctx := context.Background()
+	c, e, b := setup(t)
+	hub := &fakeHub{connected: []string{devseed.AgentID}, ch: make(chan sent, 4)}
+	c.SetHub(hub)
+	if err := e.AgentEnrolled(ctx, devseed.AgentID, "pi", "t", ""); err != nil {
+		t.Fatal(err)
+	}
+	sub := b.Subscribe([]string{"net_default"})
+	defer sub.Close()
+	ingest := func(id string, at time.Time, ip, mac string) {
+		t.Helper()
+		sr := proto.ScanResult{ScanID: "scan_auto_" + id, Scopes: []proto.ScanScope{{Interface: "eth0", Subnet: "192.168.9.0/24",
+			AgentIP: "192.168.9.2", GatewayIP: "192.168.9.1", GatewayMAC: "00:11:22:33:44:55", Swept: true,
+			Devices: []proto.ScanDevice{{IP: ip, MAC: mac, Sources: []string{proto.SourceARPSweep}}}}}}
+		data, _ := json.Marshal(sr)
+		if _, err := c.Ingest(ctx, devseed.AgentID, &proto.Result{ResultID: id, Kind: proto.KindScan,
+			ObservedAt: at.UnixMilli(), Data: data}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ingest("res_old", time.Now().Add(-2*time.Hour), "192.168.9.7", "00:11:22:33:44:77")
+	select {
+	case s := <-hub.ch:
+		t.Fatalf("rodada antiga disparou %s", s.typ)
+	case <-time.After(200 * time.Millisecond):
+	}
+	ingest("res_new", time.Now(), "192.168.9.8", "00:11:22:33:44:88")
+	select {
+	case s := <-hub.ch:
+		if s.typ != proto.TypeProbePorts {
+			t.Fatalf("enviado %s", s.typ)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("varredura automática não disparou a sondagem")
+	}
+}
+
+// Mudança de atividade do agente vira agent_status para a UI.
+func TestAgentActivityPublishesStatus(t *testing.T) {
+	ctx := context.Background()
+	c, e, b := setup(t)
+	if err := e.AgentEnrolled(ctx, devseed.AgentID, "pi", "t", ""); err != nil {
+		t.Fatal(err)
+	}
+	sub := b.Subscribe([]string{"net_default"})
+	defer sub.Close()
+	c.AgentActivity(ctx, devseed.AgentID)
+	select {
+	case ev := <-sub.C:
+		if ev.Type != EventAgentStatus || ev.AgentID != devseed.AgentID {
+			t.Fatalf("evento = %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("sem agent_status")
+	}
+}

@@ -33,7 +33,23 @@ type Heartbeat struct {
 	Buffered      int   `json:"buffered"`
 	// Dropped conta resultados descartados pelo limite do buffer desde o início.
 	Dropped int64 `json:"dropped"`
+	// Activity é o que o agente está fazendo agora (ActivityIdle,
+	// ActivityScanning, ActivityProbing), para o cartão de Monitoramento da UI.
+	// O agente manda um HEARTBEAT extra sempre que a atividade muda.
+	// Vazio = agente antigo.
+	Activity string `json:"activity,omitempty"`
+	// NextScanAt é quando a varredura automática do scheduler local roda de novo
+	// (ms Unix); ScanIntervalSeconds, o intervalo dela. 0 = sem agendamento.
+	NextScanAt          int64 `json:"next_scan_at,omitempty"`
+	ScanIntervalSeconds int   `json:"scan_interval_seconds,omitempty"`
 }
+
+// Atividades do agente (Heartbeat.Activity).
+const (
+	ActivityIdle     = "idle"
+	ActivityScanning = "scanning"
+	ActivityProbing  = "probing"
+)
 
 // Tipos de resultado (Result.Kind).
 const (

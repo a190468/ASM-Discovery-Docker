@@ -72,6 +72,10 @@ type AgentView struct {
 	inventory.AgentStatus
 	Connected bool `json:"connected"`
 	Buffered  int  `json:"buffered"`
+	// Atividade e próxima varredura automática (cartão de Monitoramento).
+	Activity            string     `json:"activity,omitempty"`
+	NextScanAt          *time.Time `json:"next_scan_at,omitempty"`
+	ScanIntervalSeconds int        `json:"scan_interval_seconds,omitempty"`
 }
 
 func (a *app) networkAgents(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +95,9 @@ func (a *app) networkAgents(w http.ResponseWriter, r *http.Request) {
 		v := AgentView{AgentStatus: ag}
 		if l, ok := live[ag.ID]; ok {
 			v.Connected, v.Buffered = l.Connected, l.Buffered
+			if l.Connected {
+				v.Activity, v.NextScanAt, v.ScanIntervalSeconds = l.Activity, l.NextScanAt, l.ScanIntervalSeconds
+			}
 		}
 		out = append(out, v)
 	}

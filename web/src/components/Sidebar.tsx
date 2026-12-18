@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import type { AgentView } from '../api';
 import { sidebarLabel, useLang } from '../i18n/i18n';
+import { monitorState } from '../monitor';
 
 export type View = 'aparelhos' | 'historico' | 'autorizados';
 
@@ -37,9 +39,11 @@ interface Props {
   syncing: boolean;
   /** Selo laranja de Aparelhos autorizados: pendentes + não reconhecidos (0 = sem selo). */
   approvalBadge?: number;
+  /** Hora da última varredura aplicada (nota embaixo do cartão). */
+  lastScanAt?: string;
 }
 
-export function Sidebar({ view, onView, total, newCount, agents, syncing, approvalBadge = 0 }: Props) {
+export function Sidebar({ view, onView, total, newCount, agents, syncing, approvalBadge = 0, lastScanAt }: Props) {
   const { t, lang } = useLang();
   return (
     <nav aria-label="Menu" className="flex w-60 shrink-0 flex-col border-r border-[#DCDCE1] bg-[#F5F5F7]">
@@ -101,34 +105,73 @@ export function Sidebar({ view, onView, total, newCount, agents, syncing, approv
           );
         })}
       </ul>
-      <AgentCard agents={agents} syncing={syncing} />
+      <AgentCard agents={agents} syncing={syncing} lastScanAt={lastScanAt} />
     </nav>
   );
 }
 
-/** Card inferior de Monitoramento: estado do agente da rede (ARCHITECTURE.md §3.3). */
-function AgentCard({ agents, syncing }: { agents: AgentView[]; syncing: boolean }) {
+/**
+ * Cartão inferior de Monitoramento (rodapé do SidebarView da v0.8.5): a etapa
+ * atual do agente e a barra até a próxima varredura automática, com a nota
+ * "agente · última: HH:MM" embaixo.
+ */
+function AgentCard({ agents, syncing, lastScanAt }: { agents: AgentView[]; syncing: boolean; lastScanAt?: string }) {
   const { t, lang } = useLang();
-  const online = agents.find((a) => a.connected);
-  const buffered = agents.reduce((n, a) => n + (a.buffered || 0), 0);
-  let dot = 'bg-[#C7C7CC]';
-  let text = t('Sem agente nesta rede');
-  if (online) {
-    dot = 'bg-[#30D158]';
-    text = buffered > 0 ? `${t('sincronizando ')}${buffered}${t(' varreduras')}` : t('Agente online');
-  } else if (agents.length > 0) {
-    dot = 'bg-[#FF9F0A]';
-    const since = agents[0]?.offline_since || agents[0]?.last_seen_at;
-    const hhmm = since ? new Date(since).toLocaleTimeString(lang === 'pt' ? 'pt-BR' : 'en', { hour: '2-digit', minute: '2-digit' }) : '—';
-    text = t('Agente offline desde ') + hhmm;
-  }
+  const now = useNow(15_000);
+  const st = monitorState(agents, syncing, now, lang);
+  const host = agents.find((a) => a.connected)?.hostname;
+  const last = lastScanAt
+    ? new Date(lastScanAt).toLocaleTimeString(lang === 'pt' ? 'pt-BR' : 'en', { hour: '2-digit', minute: '2-digit' })
+    : '';
+  const dot = st.dot === 'green' ? 'bg-[#30D158]' : st.dot === 'orange' ? 'bg-[#FF9F0A]' : 'bg-[#8E8E93]';
+  const halo = st.dot === 'green' ? 'bg-[#30D158]/30' : st.dot === 'orange' ? 'bg-[#FF9F0A]/30' : 'bg-[#8E8E93]/30';
   return (
-    <div className="m-3 rounded-xl border border-[#E5E5EA] bg-white p-3" data-testid="agent-card">
-      <div className="flex items-center gap-2 text-[12px] font-medium text-[#1D1D1F]">
-        <span className={`h-2 w-2 rounded-full ${dot} ${syncing ? 'animate-pulse' : ''}`} />
-        {text}
+    <div className="px-3 pb-2">
+      <div className="rounded-[10px] border border-[#E0E0E5] bg-white px-3 py-2.5" data-testid="agent-card">
+        <div className="flex items-start gap-2.5">
+          <span className={`relative mt-0.5 flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-full ${halo}`}>
+            <span className={`h-2 w-2 rounded-full ${dot} ${st.busy ? 'animate-pulse' : ''}`} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-[12.5px] font-semibold text-[#1D1D1F]" data-testid="agent-card-title">
+              {st.title}
+            </div>
+            {st.detail && (
+              <div className="truncate text-[11px] text-[#6E6E73]" data-testid="agent-card-detail">
+                {st.detail}
+              </div>
+            )}
+            {st.progress != null && (
+              <div
+                className="mt-1.5 h-1 overflow-hidden rounded-full bg-[#E5E5EA]"
+                role="progressbar"
+                aria-label={t('Próxima varredura')}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(st.progress * 100)}
+              >
+                <div className="h-1 rounded-full bg-[#1E7BFF]" style={{ width: `${Math.max(4, st.progress * 100)}%` }} />
+              </div>
+            )}
+          </div>
+        </div>
       </div>
-      {online?.hostname && <div className="mt-1 truncate text-[11px] text-[#86868B]">{online.hostname}</div>}
+      {(host || last) && (
+        <div className="mt-1.5 truncate px-1 text-[10.5px] text-[#A1A1A6]">
+          {host}
+          {last && `${t(' · última: ')}${last}`}
+        </div>
+      )}
     </div>
   );
+}
+
+/** Relógio que avança a cada `every` ms, para a contagem até a próxima varredura. */
+function useNow(every: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(id);
+  }, [every]);
+  return now;
 }

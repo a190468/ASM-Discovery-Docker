@@ -25,5 +25,11 @@ allowed_ports: []
 # sondagem de portas, que são a coleta de base.
 active_scan_enabled: false
 
+# Consulta do IP público na internet (https://api.ipify.org), feita na verificação
+# do roteador quando o servidor pede. Só o pedido HTTPS sai do host; nenhum dado
+# da rede vai junto. Com false, o agente responde "disabled" e a verificação do
+# roteador segue só com a LAN (UPnP e DNS). O servidor não liga isto.
+internet_lookup_enabled: false
+
 # Auto-update remoto (ainda não implementado no protocolo v1).
 allow_remote_update: false

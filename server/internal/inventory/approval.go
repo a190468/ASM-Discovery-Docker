@@ -413,6 +413,7 @@ type Finding struct {
 	ID         int64          `json:"id"`
 	DeviceID   string         `json:"device_id,omitempty"`
 	RuleKey    string         `json:"rule_key"`
+	Target     string         `json:"target,omitempty"`
 	Severity   string         `json:"severity"`
 	Confidence string         `json:"confidence"`
 	Source     string         `json:"source"`
@@ -424,7 +425,7 @@ type Finding struct {
 
 // Findings lista os achados da rede, abertos primeiro.
 func (e *Engine) Findings(ctx context.Context, networkID string) ([]Finding, error) {
-	rows, err := e.db.QueryContext(ctx, `SELECT id, COALESCE(device_id,''), rule_key, severity, confidence, source, status,
+	rows, err := e.db.QueryContext(ctx, `SELECT id, COALESCE(device_id,''), rule_key, target, severity, confidence, source, status,
 		COALESCE(detail_json,''), first_seen_at, COALESCE(resolved_at,'')
 		FROM findings WHERE network_id = ? ORDER BY status = 'resolved', id`, networkID)
 	if err != nil {
@@ -435,7 +436,7 @@ func (e *Engine) Findings(ctx context.Context, networkID string) ([]Finding, err
 	for rows.Next() {
 		var f Finding
 		var detail string
-		if err := rows.Scan(&f.ID, &f.DeviceID, &f.RuleKey, &f.Severity, &f.Confidence, &f.Source, &f.Status, &detail,
+		if err := rows.Scan(&f.ID, &f.DeviceID, &f.RuleKey, &f.Target, &f.Severity, &f.Confidence, &f.Source, &f.Status, &detail,
 			&f.FirstSeen, &f.ResolvedAt); err != nil {
 			return nil, err
 		}

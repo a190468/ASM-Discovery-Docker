@@ -23,8 +23,8 @@ func TestLoadLocalPolicyMissingUsesSafeDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.ActiveScanEnabled || p.AllowRemoteUpdate {
-		t.Error("padrão deve manter Scan Ativo e auto-update desligados")
+	if p.ActiveScanEnabled || p.AllowRemoteUpdate || p.InternetLookupEnabled {
+		t.Error("padrão deve manter Scan Ativo, auto-update e consulta à internet desligados")
 	}
 	if p.MaxTargetsPerCmd != DefaultMaxTargetsPerCmd || p.MaxConcurrentConns != DefaultMaxConcurrentConns {
 		t.Errorf("limites padrão: %+v", p)
@@ -52,6 +52,7 @@ max_targets_per_cmd: 256
 max_concurrent_conns: 4
 allowed_ports: [22, 80]
 active_scan_enabled: true
+internet_lookup_enabled: true
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +61,7 @@ active_scan_enabled: true
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !eff.ActiveScanEnabled || eff.MaxTargetsPerCmd != 256 || len(eff.AllowedPorts) != 2 {
+	if !eff.ActiveScanEnabled || !eff.InternetLookupEnabled || eff.MaxTargetsPerCmd != 256 || len(eff.AllowedPorts) != 2 {
 		t.Fatalf("eff = %+v", eff)
 	}
 	if err := eff.CheckTargets([]string{"192.168.1.8/29"}); err == nil {

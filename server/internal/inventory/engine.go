@@ -138,6 +138,13 @@ func (e *Engine) Ingest(ctx context.Context, agentID string, r *proto.Result) (d
 				return nil
 			}
 			return e.applyProbe(ctx, tx, agentID, r.ResultID, observed, &pr)
+		case proto.KindRouter:
+			var rr proto.RouterResult
+			if err := json.Unmarshal(r.Data, &rr); err != nil {
+				e.log.Warn("ROUTER_RESULT ilegível; registrado sem aplicar", "result_id", r.ResultID, "err", err)
+				return nil
+			}
+			return e.applyRouter(ctx, tx, agentID, r.ResultID, observed, &rr)
 		}
 		return nil
 	})

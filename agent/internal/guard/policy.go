@@ -36,6 +36,10 @@ type LocalPolicy struct {
 	AllowedPorts []int `yaml:"allowed_ports"`
 	// ActiveScanEnabled é o kill-switch do Scan Ativo. Padrão: desligado.
 	ActiveScanEnabled bool `yaml:"active_scan_enabled"`
+	// InternetLookupEnabled: se o agente pode consultar o IP público na
+	// internet (api.ipify.org) quando o ROUTER_CHECK pedir. Padrão: desligado.
+	// O servidor não liga isto.
+	InternetLookupEnabled bool `yaml:"internet_lookup_enabled"`
 	// AllowRemoteUpdate: se o agente aceita UPDATE (ainda não implementado no v1).
 	AllowRemoteUpdate bool `yaml:"allow_remote_update"`
 }
@@ -74,6 +78,8 @@ type Effective struct {
 	ScanIntervalSeconds int
 	// AutoScanPaused: o servidor desligou a varredura automática.
 	AutoScanPaused bool
+	// InternetLookupEnabled só vem da política local.
+	InternetLookupEnabled bool
 }
 
 // ConnectedSubnets lista as sub-redes das interfaces ativas do host, sem
@@ -188,6 +194,7 @@ func (l LocalPolicy) Resolve(connected func() ([]netip.Prefix, error)) (Effectiv
 	e.MaxTargetsPerCmd = cmp.Or(max(l.MaxTargetsPerCmd, 0), DefaultMaxTargetsPerCmd)
 	e.MaxConcurrentConns = cmp.Or(max(l.MaxConcurrentConns, 0), DefaultMaxConcurrentConns)
 	e.ActiveScanEnabled = l.ActiveScanEnabled
+	e.InternetLookupEnabled = l.InternetLookupEnabled
 	return e, nil
 }
 
@@ -319,6 +326,26 @@ func (e Effective) CheckProbe(p proto.ProbePorts) error {
 		}
 	}
 	return nil
+}
+
+// CheckRouter valida um ROUTER_CHECK: gateway IPv4 dentro de allowed_cidrs e
+// fora de denied_cidrs. O kill-switch do Scan Ativo não se aplica: a
+// verificação só lê (SSDP, descrição e consultas SOAP de leitura), como a
+// sondagem de portas. allowed_ports vale para as portas que o checker toca.
+func (e Effective) CheckRouter(r proto.RouterCheck) error {
+	if r.CheckID == "" {
+		return errors.New("check_id vazio")
+	}
+	ip, err := netip.ParseAddr(r.GatewayIP)
+	if err != nil || !ip.Unmap().Is4() {
+		return fmt.Errorf("gateway inválido %q (só IPv4)", r.GatewayIP)
+	}
+	return e.checkPrefix(netip.PrefixFrom(ip.Unmap(), 32))
+}
+
+// PortAllowed diz se a política deixa tocar a porta (allowed_ports vazio = todas).
+func (e Effective) PortAllowed(port int) bool {
+	return e.AllowedPorts == nil || e.AllowedPorts[port]
 }
 
 func (e Effective) checkPrefix(p netip.Prefix) error {

@@ -120,6 +120,64 @@ func (c *Control) RunScan(ctx context.Context, networkID string) ([]ScanRequest,
 	return out, nil
 }
 
+// RouterRequest é uma verificação de roteador enviada a um agente.
+type RouterRequest struct {
+	AgentID   string `json:"agent_id"`
+	RouterID  string `json:"router_id"`
+	CheckID   string `json:"check_id"`
+	GatewayIP string `json:"gateway_ip"`
+	PublicIP  bool   `json:"public_ip"`
+}
+
+// ErrNoRouter indica que a rede não tem roteador com gateway conhecido (ainda
+// não houve varredura) ou que routerID não é dela.
+var ErrNoRouter = errors.New("nenhum roteador com gateway conhecido nesta rede")
+
+// CheckRouter manda ROUTER_CHECK para cada roteador da rede (ou só routerID),
+// pelo agente conectado que o varreu por último. publicIP pede a consulta do
+// IP público; o agente só faz se a política local dele permitir.
+func (c *Control) CheckRouter(ctx context.Context, networkID, routerID string, publicIP bool) ([]RouterRequest, error) {
+	h := c.sender()
+	if h == nil {
+		return nil, ErrNoAgent
+	}
+	targets, err := c.engine.RouterTargets(ctx, networkID, routerID)
+	if err != nil {
+		return nil, err
+	}
+	if len(targets) == 0 {
+		return nil, ErrNoRouter
+	}
+	connected := map[string]bool{}
+	for _, a := range h.List() {
+		if a.Connected {
+			connected[a.ID] = true
+		}
+	}
+	var out []RouterRequest
+	for _, t := range targets {
+		for _, agentID := range t.AgentIDs {
+			if !connected[agentID] {
+				continue
+			}
+			req := RouterRequest{AgentID: agentID, RouterID: t.RouterID, CheckID: proto.NewID("rtr"), GatewayIP: t.GatewayIP, PublicIP: publicIP}
+			if _, err := h.Send(ctx, agentID, proto.TypeRouterCheck,
+				proto.RouterCheck{CheckID: req.CheckID, GatewayIP: t.GatewayIP, PublicIP: publicIP}); err != nil {
+				c.log.Warn("ROUTER_CHECK não enviado", "agent_id", agentID, "err", err)
+				continue
+			}
+			out = append(out, req)
+			c.broker.Publish(Event{Type: EventRouterStarted, NetworkID: networkID, AgentID: agentID, CheckID: req.CheckID,
+				RouterID: t.RouterID})
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil, ErrNoAgent
+	}
+	return out, nil
+}
+
 // takePending diz se scanID foi pedido pela UI (e esquece o pedido).
 func (c *Control) takePending(scanID string) bool {
 	c.mu.Lock()
@@ -143,7 +201,7 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 	if err != nil || dup {
 		return dup, err
 	}
-	if r.Kind != proto.KindScan && r.Kind != proto.KindProbe {
+	if r.Kind != proto.KindScan && r.Kind != proto.KindProbe && r.Kind != proto.KindRouter {
 		return false, nil
 	}
 	netID, err := c.engine.AgentNetwork(ctx, agentID)
@@ -154,8 +212,13 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 	var ids struct {
 		ScanID  string `json:"scan_id"`
 		ProbeID string `json:"probe_id"`
+		CheckID string `json:"check_id"`
 	}
 	_ = json.Unmarshal(r.Data, &ids)
+	if r.Kind == proto.KindRouter {
+		c.broker.Publish(Event{Type: EventRouterFinished, NetworkID: netID, AgentID: agentID, CheckID: ids.CheckID})
+		return false, nil
+	}
 	if r.Kind == proto.KindProbe {
 		c.broker.Publish(Event{Type: EventProbeFinished, NetworkID: netID, AgentID: agentID, ProbeID: ids.ProbeID})
 		return false, nil

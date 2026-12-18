@@ -75,7 +75,7 @@ um campo ou mudar seu significado exige nova versão maior.
 | :--- | :--- | :--- | :--- |
 | `HELLO` | agente → servidor | não | `agent_version`, `proto_min`, `proto_max`, `active_scan_enabled`, `buffered` |
 | `HEARTBEAT` | agente → servidor | não | `uptime_seconds`, `buffered`, `dropped` e, opcionais, `activity` (`idle`, `scanning`, `probing`), `next_scan_at` (ms Unix), `scan_interval_seconds` e `auto_scan_paused` do scheduler local. O agente manda um extra quando a atividade muda |
-| `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `probe`, `active_check`), `observed_at`, `data` |
+| `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `probe`, `router`, `active_check`), `observed_at`, `data` |
 | `PROBE_PROGRESS` | agente → servidor | não | `probe_id`, `cmd_id`, `done`, `total`, `open` (efêmero: sem buffer e sem `ACK`; o servidor repassa à UI como `probe_progress`) |
 | `CMD_ACK` | agente → servidor | não | `cmd_id`, `status` (`accepted`/`rejected`), `code`, `reason` |
 | `HELLO_ACK` | servidor → agente | não | `proto`, `agent_id`, `heartbeat_seconds` |
@@ -86,6 +86,7 @@ um campo ou mudar seu significado exige nova versão maior.
 | `RUN_SCAN` | servidor → agente | **sim** | `scan_id`, `cidrs` |
 | `EXEC_ACTIVE_CHECK` | servidor → agente | **sim** | `check` (`tcp_connect`, `banner_grab`, `http_get`), `target`, `port`, `timeout_ms` |
 | `PROBE_PORTS` | servidor → agente | **sim** | `probe_id`, `targets` (IPs), `tcp_ports?`, `udp_ports?` (subconjunto do catálogo; vazio = catálogo inteiro) |
+| `ROUTER_CHECK` | servidor → agente | **sim** | `check_id`, `gateway_ip`, `public_ip?` (pede o IP público; só vale com `internet_lookup_enabled: true` na política local) |
 
 Mensagens agente → servidor dispensam assinatura porque o canal já é autenticado pelo
 certificado mTLS do agente. Mensagens servidor → agente sem assinatura não mandam o
@@ -99,7 +100,8 @@ cortando em /24 (a do host) as maiores que /22, e só usa as que a política loc
 inteiras; sem nenhuma, recusa com `policy_denied`. O `SCAN_RESULT` traz em `cidrs` as
 sub-redes escolhidas. Agentes anteriores recusam `cidrs` vazio. `PROBE_PORTS` roda o Controlled Port Prober, manda `PROBE_PROGRESS`
 durante a sondagem e devolve um `RESULT` com `kind: probe` (o `PROBE_RESULT`).
-`EXEC_ACTIVE_CHECK` ainda executa um stub (`"stub": true`, sem tocar a rede) até o marco do
+`ROUTER_CHECK` verifica o roteador (só leitura) e devolve um `RESULT` com `kind: router` (o
+`ROUTER_RESULT`, abaixo). `EXEC_ACTIVE_CHECK` ainda executa um stub (`"stub": true`, sem tocar a rede) até o marco do
 Scan Ativo.
 
 ### `SCAN_RESULT` (`RESULT.data` de `kind: scan`)
@@ -201,3 +203,22 @@ reenvia o buffer em ordem, em páginas de 64, antes de liberar os envios ao vivo
 é *at-least-once*: o servidor deduplica por `result_id` e confirma inclusive os
 duplicados. Limites: 7 dias ou 200 MB, descartando os mais antigos na mesma transação da
 gravação e contando a perda em `HEARTBEAT.dropped` (persistido no banco).
+
+### `ROUTER_RESULT` (`RESULT.data` de `kind: router`)
+
+Tipos em [`messages.go`](messages.go) (`RouterResult`, `UPnPMapping`, `RouterDNS`, `PublicIPInfo`). Exemplo
+completo em [`testdata/v1/router_result.json`](testdata/v1/router_result.json). Regras do RouterChecker da
+v0.8.5. O agente só lê: nunca manda `AddPortMapping` nem `DeletePortMapping`.
+
+| Campo | Descrição |
+| :--- | :--- |
+| `check_id`, `gateway_ip` | Os do `ROUTER_CHECK` |
+| `gateway_is_default` | `gateway_ip` é a rota padrão de alguma interface do host. Com `false` o agente não fala com ele |
+| `upnp` | `yes` (o gateway respondeu ao M-SEARCH IGD unicast em `:1900`), `no` (sem resposta em 3 s) ou `skipped` (não testado: 1900 fora de `allowed_ports` ou gateway que não é a rota padrão) |
+| `server`, `location` | Da resposta SSDP, aceita só do IP do gateway |
+| `friendly_name`, `manufacturer`, `model_name`, `model_number` | Do XML de descrição, buscado só se o `LOCATION` aponta para o gateway |
+| `service_type`, `wan_ip` | Serviço WAN usado (`WANIPConnection` preferido, ou `WANPPPConnection`) e o `GetExternalIPAddress` dele (pode ser IP de CGNAT) |
+| `maps_done`, `maps[]` | Regras lidas com `GetGenericPortMappingEntry` de 0 a 63: `external_port`, `protocol`, `internal_port`, `internal_client`, `enabled`, `description`, `remote_host`, `lease_seconds`. `maps_done: true` só quando a lista foi até o fim (HTTP 500, erro 713, ou o teto de 64); com `false` o servidor não resolve achados de regras que não vieram |
+| `dns` | `source` (`resolv_conf`), `file` lido, `servers[]` (`ip` IPv4 e `ptr`) e `loopback_only` quando o arquivo só tinha resolvedor local (ex.: `127.0.0.53`). O agente tenta `/run/systemd/resolve/resolv.conf` (se montado) e depois `/etc/resolv.conf`. A classificação (roteador, rede local, conhecido, provedor, desconhecido) é do servidor |
+| `public_ip` | `status` `ok` (com `ip`), `error` (com `error`), `disabled` (política local) ou `not_requested` |
+| `notes[]` | Observações para o técnico (ex.: "descrição UPnP não abriu (HTTP 404)") |

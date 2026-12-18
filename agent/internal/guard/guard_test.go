@@ -170,6 +170,18 @@ func TestContractGuardRejects(t *testing.T) {
 		{"sondagem com porta inválida", func(t *testing.T) *proto.Envelope {
 			return command(t, proto.TypeProbePorts, proto.ProbePorts{ProbeID: "p1", Targets: []string{"192.168.0.10"}, TCPPorts: []int{0}}, cmdKey)
 		}, proto.RejectPolicyDenied},
+		{"roteador fora da allowlist", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeRouterCheck, proto.RouterCheck{CheckID: "r1", GatewayIP: "172.16.0.1"}, cmdKey)
+		}, proto.RejectPolicyDenied},
+		{"roteador em denied_cidrs", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeRouterCheck, proto.RouterCheck{CheckID: "r1", GatewayIP: "10.10.99.1"}, cmdKey)
+		}, proto.RejectPolicyDenied},
+		{"roteador sem check_id", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeRouterCheck, proto.RouterCheck{GatewayIP: "192.168.0.1"}, cmdKey)
+		}, proto.RejectPolicyDenied},
+		{"roteador IPv6", func(t *testing.T) *proto.Envelope {
+			return command(t, proto.TypeRouterCheck, proto.RouterCheck{CheckID: "r1", GatewayIP: "fe80::1"}, cmdKey)
+		}, proto.RejectPolicyDenied},
 		{"scan ativo com kill-switch local", func(t *testing.T) *proto.Envelope {
 			return command(t, proto.TypeExecActiveCheck,
 				proto.ActiveCheck{Check: proto.CheckBannerGrab, Target: "192.168.0.10", Port: 22}, cmdKey)
@@ -207,6 +219,18 @@ func TestContractGuardAcceptsProbePorts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if pp, ok := cmd.(*proto.ProbePorts); !ok || pp.ProbeID != "p1" || len(pp.Targets) != 2 {
+		t.Fatalf("payload = %#v", cmd)
+	}
+}
+
+// ROUTER_CHECK só lê: passa com o kill-switch do Scan Ativo desligado.
+func TestContractGuardAcceptsRouterCheck(t *testing.T) {
+	g, _ := newGuard(t, false)
+	cmd, err := g.Check(command(t, proto.TypeRouterCheck, proto.RouterCheck{CheckID: "r1", GatewayIP: "192.168.0.1", PublicIP: true}, cmdKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc, ok := cmd.(*proto.RouterCheck); !ok || rc.GatewayIP != "192.168.0.1" || !rc.PublicIP {
 		t.Fatalf("payload = %#v", cmd)
 	}
 }

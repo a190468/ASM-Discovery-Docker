@@ -1,0 +1,56 @@
+{
+  "check_id": "rtr_1",
+  "started_at": 1797508800000,
+  "finished_at": 1797508806000,
+  "gateway_ip": "192.168.1.1",
+  "gateway_is_default": true,
+  "upnp": "yes",
+  "server": "Linux/4.9 UPnP/1.0 MiniUPnPd/2.1",
+  "location": "http://192.168.1.1:5000/rootDesc.xml",
+  "friendly_name": "Roteador Wi-Fi",
+  "manufacturer": "TP-Link",
+  "model_name": "Archer C6",
+  "model_number": "2.0",
+  "service_type": "urn:schemas-upnp-org:service:WANIPConnection:1",
+  "wan_ip": "100.64.12.7",
+  "maps_done": true,
+  "maps": [
+    {
+      "external_port": 37777,
+      "protocol": "TCP",
+      "internal_port": 37777,
+      "internal_client": "192.168.1.50",
+      "enabled": true,
+      "description": "DVR"
+    },
+    {
+      "external_port": 3074,
+      "protocol": "UDP",
+      "internal_port": 3074,
+      "internal_client": "192.168.1.60",
+      "enabled": true,
+      "description": "Xbox",
+      "lease_seconds": 3600
+    }
+  ],
+  "dns": {
+    "source": "resolv_conf",
+    "file": "/etc/resolv.conf",
+    "servers": [
+      {
+        "ip": "192.168.1.1"
+      },
+      {
+        "ip": "200.204.0.10",
+        "ptr": "dns1.telesp.net.br"
+      }
+    ]
+  },
+  "public_ip": {
+    "status": "ok",
+    "ip": "189.45.120.12"
+  },
+  "notes": [
+    "exemplo de nota"
+  ]
+}

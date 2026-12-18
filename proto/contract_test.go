@@ -191,10 +191,11 @@ func TestContractMessageExamples(t *testing.T) {
 		TypeExecActiveCheck: ActiveCheck{Check: CheckBannerGrab, Target: "192.168.0.10", Port: 22, TimeoutMS: 3000},
 		TypeProbePorts:      ProbePorts{ProbeID: "probe_1", Targets: []string{"192.168.0.10", "192.168.0.20"}, TCPPorts: []int{22, 23}, UDPPorts: []int{161}},
 		TypeProbeProgress:   ProbeProgress{ProbeID: "probe_1", CmdID: "cmd_1", Done: 120, Total: 208, Open: 3},
+		TypeRouterCheck:     RouterCheck{CheckID: "rtr_1", GatewayIP: "192.168.1.1", PublicIP: true},
 	}
 	var buf bytes.Buffer
 	for _, typ := range []string{TypeHello, TypeHelloAck, TypeUpgradeRequired, TypeHeartbeat, TypeResult, TypeAck,
-		TypeCmdAck, TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck, TypeProbePorts, TypeProbeProgress} {
+		TypeCmdAck, TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck, TypeProbePorts, TypeProbeProgress, TypeRouterCheck} {
 		raw, err := json.Marshal(examples[typ])
 		if err != nil {
 			t.Fatal(err)
@@ -347,5 +348,36 @@ func TestContractProbeResultExample(t *testing.T) {
 func TestProbePortsIsCommand(t *testing.T) {
 	if !IsCommand(TypeProbePorts) || IsCommand(TypeProbeProgress) {
 		t.Fatal("PROBE_PORTS é comando assinado; PROBE_PROGRESS não")
+	}
+}
+
+// Exemplo de ROUTER_RESULT (Result.Data de kind=router).
+func TestContractRouterResultExample(t *testing.T) {
+	ex := RouterResult{
+		CheckID: "rtr_1", StartedAt: 1797508800000, FinishedAt: 1797508806000, GatewayIP: "192.168.1.1", GatewayIsDefault: true,
+		UPnP: UPnPYes, Server: "Linux/4.9 UPnP/1.0 MiniUPnPd/2.1", Location: "http://192.168.1.1:5000/rootDesc.xml",
+		FriendlyName: "Roteador Wi-Fi", Manufacturer: "TP-Link", ModelName: "Archer C6", ModelNumber: "2.0",
+		ServiceType: "urn:schemas-upnp-org:service:WANIPConnection:1", WANIP: "100.64.12.7", MapsDone: true,
+		Maps: []UPnPMapping{
+			{ExternalPort: 37777, Protocol: "TCP", InternalPort: 37777, InternalClient: "192.168.1.50", Enabled: true, Description: "DVR"},
+			{ExternalPort: 3074, Protocol: "UDP", InternalPort: 3074, InternalClient: "192.168.1.60", Enabled: true,
+				Description: "Xbox", LeaseSeconds: 3600},
+		},
+		DNS: &RouterDNS{Source: DNSSourceResolvConf, File: "/etc/resolv.conf", Servers: []DNSServer{
+			{IP: "192.168.1.1"}, {IP: "200.204.0.10", PTR: "dns1.telesp.net.br"},
+		}},
+		PublicIP: &PublicIPInfo{Status: PublicIPOK, IP: "189.45.120.12"},
+		Notes:    []string{"exemplo de nota"},
+	}
+	raw, err := json.MarshalIndent(ex, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "router_result.json", raw)
+}
+
+func TestRouterCheckIsCommand(t *testing.T) {
+	if !IsCommand(TypeRouterCheck) {
+		t.Fatal("ROUTER_CHECK é comando assinado")
 	}
 }

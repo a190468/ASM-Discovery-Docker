@@ -13,7 +13,8 @@ import {
 } from './api';
 import { AuthorizedView } from './components/AuthorizedView';
 import { RisksView } from './components/RisksView';
-import { AboutDialog, applyFont, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
+import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
+import { applyFont } from './fonts';
 import { DeviceList } from './components/DeviceList';
 import { EventsPanel } from './components/EventsPanel';
 import { HistoryView } from './components/HistoryView';
@@ -249,7 +250,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     setOpen(null);
     try {
       await api.setPref('ui.font', family);
-      await api.setPref('ui.zoom', size === '13' ? '' : size);
+      await api.setPref('ui.zoom', size === 'm' ? '' : size);
     } catch {
       setNotice(t('Não consegui falar com o servidor.'));
     }

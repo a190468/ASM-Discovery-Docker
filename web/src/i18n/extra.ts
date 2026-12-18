@@ -90,20 +90,25 @@ export const extra: Record<string, string> = {
   'Não foi possível renomear a rede.': 'Could not rename the network.',
   // Centro de Riscos (Marco 3).
   informativa: 'informational',
-  'O agente usa ':
-    'The agent uses ',
+  'O agente usa ': 'The agent uses ',
   'Descubra qual aparelho atende essas portas (Encaminhamento de portas no roteador) e atualize-o, ou feche a porta.':
     'Find out which device serves those ports (Port Forwarding on the router) and update it, or close the port.',
-  'Seu papel nesta rede não permite mudar a consulta à internet.':
-    'Your role on this network does not allow changing the internet lookup.',
-  'desligada no agente':
-    'disabled on the agent',
+  'Seu papel nesta rede não permite mudar a consulta à internet.': 'Your role on this network does not allow changing the internet lookup.',
+  'desligada no agente': 'disabled on the agent',
   'Checagens sem senha e sem exploit, nas portas que a sondagem já encontrou. Textos fixos, sem custo de API. Clique num achado para ver o resumo.':
     'Checks with no password and no exploit, on the ports the probe already found. Fixed texts, no API cost. Click a finding to see the summary.',
-  'Consultar a exposição na internet':
-    'Look up exposure on the internet',
+  'Consultar a exposição na internet': 'Look up exposure on the internet',
   'Envia só o IP público da rede ao Shodan InternetDB (gratuito, sem chave). Só o admin da rede muda isto; o agente também precisa permitir na política local.':
-    'Sends only the network\'s public IP to Shodan InternetDB (free, no key). Only the network admin changes this; the agent\'s local policy must also allow it.',
+    "Sends only the network's public IP to Shodan InternetDB (free, no key). Only the network admin changes this; the agent's local policy must also allow it.",
   'Para isso o agente descobre o IP público da conexão (api.ipify.org) e o servidor envia só esse IP para o Shodan InternetDB, um serviço gratuito que mostra as portas que o Shodan viu abertas nele. Nenhum outro dado sai da rede. Dá para mudar depois na caixa "Consultar a exposição na internet", no pé desta tela.':
     'To do this the agent finds the connection\'s public IP (api.ipify.org) and the server sends only that IP to Shodan InternetDB, a free service that shows the ports Shodan saw open on it. No other data leaves the network. You can change this later with the "Look up exposure on the internet" box at the bottom of this screen.',
+  // Seletor de fonte (fontes embutidas).
+  'A do próprio sistema: SF no Mac, Segoe no Windows.': "The system's own: SF on Mac, Segoe on Windows.",
+  'Feita para telas; números alinhados em IPs e contagens.': 'Made for screens; aligned digits in IPs and counts.',
+  'Cara técnica, boa para MAC e IP.': 'Technical look, good for MAC and IP.',
+  'Para baixa visão: diferencia 0/O e 1/l/I.': 'For low vision: tells 0/O and 1/l/I apart.',
+  'Neutra, com muitos acentos e símbolos.': 'Neutral, with wide accent and symbol coverage.',
+  Pequeno: 'Small',
+  Médio: 'Medium',
+  Grande: 'Large',
 };

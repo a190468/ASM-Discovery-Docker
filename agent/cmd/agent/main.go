@@ -45,6 +45,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
 	"github.com/a190468/asm-discovery-docker/agent/internal/identity"
 	"github.com/a190468/asm-discovery-docker/agent/internal/prober"
+	"github.com/a190468/asm-discovery-docker/agent/internal/scheduler"
 	"github.com/a190468/asm-discovery-docker/agent/internal/transport"
 	"github.com/a190468/asm-discovery-docker/proto"
 )
@@ -150,6 +151,9 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	}
 	logger.Info("catálogo de portas carregado", "version", catalog.Version, "tcp", len(catalog.TCP), "udp", len(catalog.UDP))
 	runner := &commands.Runner{Scanner: collector, Prober: portProber, Policy: g.Effective}
+	// O Tracker envolve o Runner: comandos do servidor e varreduras automáticas
+	// contam como atividade do agente.
+	tracker := &scheduler.Tracker{Exec: runner}
 
 	tlsCfg, err := transport.TLSConfig(cfg.ServerCAFile, cfg.ServerPin, &id.Cert)
 	if err != nil {
@@ -162,10 +166,31 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		AgentVersion: buildinfo.Version,
 		Guard:        g,
 		Buffer:       buf,
-		Exec:         runner,
+		Exec:         tracker,
 		Logger:       logger,
+		Status: func() (string, time.Time, time.Duration) {
+			st := tracker.Status()
+			return st.Activity, st.NextScanAt, st.Interval
+		},
 	})
 	runner.Progress = func(p proto.ProbeProgress) { client.Notify(ctx, proto.TypeProbeProgress, p) }
+	tracker.OnChange = func(scheduler.Status) { client.SendStatus(ctx) }
+	go scheduler.Run(ctx, scheduler.Options{
+		Tracker: tracker,
+		Interval: func() time.Duration {
+			return time.Duration(g.Effective().ScanIntervalSeconds) * time.Second
+		},
+		Targets: func() []string {
+			addrs, err := guard.HostAddrs()
+			if err != nil {
+				logger.Warn("varredura automática: listar interfaces", "err", err)
+				return nil
+			}
+			return g.Effective().DefaultTargets(addrs)
+		},
+		Emit:   client.Emit,
+		Logger: logger,
+	})
 	return client.Run(ctx)
 }
 

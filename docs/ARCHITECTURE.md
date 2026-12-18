@@ -103,6 +103,7 @@ Contém a API REST, o servidor da SPA estática (`embed.FS`), o hub WebSocket de
 Container leve (`scratch`/`distroless`, multi-arch `linux/amd64` e `linux/arm64`) com **apenas `CAP_NET_RAW`**:
 - **Local Scheduler & Buffer:**
   - Executa varreduras e sondagens conforme a última política válida recebida, **mesmo sem conexão** com o servidor.
+  - **Implementação:** `agent/internal/scheduler/`. Varre ao iniciar e depois a cada `scan_interval_seconds` da política (padrão 600 s, o "10 min" da v0.8.5), com as sub-redes das interfaces que a política local permite. O relógio recomeça a cada varredura, inclusive a pedida pelo "Varrer agora". A atividade (`idle`, `scanning`, `probing`) e a próxima varredura vão no `HEARTBEAT`, e um extra sai a cada mudança, para o cartão de Monitoramento. O servidor dispara a sondagem de portas depois de qualquer varredura recente (até 15 min), pedida ou automática. Entram os aparelhos novos, os com IP novo e os sem sondagem há 24 h.
   - Grava cada resultado num buffer local SQLite em volume dedicado (`modernc.org/sqlite`, WAL com `synchronous=FULL`), com `result_id` único e `observed_at`. Limite configurável (padrão: 7 dias ou 200 MB, descartando os mais antigos primeiro e registrando a perda).
   - Ao reconectar, envia o buffer em ordem, lendo em páginas (sem carregar tudo na memória), e só apaga após ACK do servidor. O contador de descartes fica no próprio banco e sobrevive a reinícios.
   - Envia heartbeat a cada 30 s quando conectado.

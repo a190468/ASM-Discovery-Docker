@@ -71,6 +71,7 @@ export const extra: Record<string, string> = {
   ' Tabela ARP do kernel: ': ' Kernel ARP table: ',
   ', ARP ativo: ': ', active ARP: ',
   'Aviso do agente: ': 'Agent warning: ',
+  'Próxima varredura': 'Next scan',
   novos: 'new',
   diária: 'daily',
   Resumo: 'Summary',

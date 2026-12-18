@@ -79,6 +79,10 @@ export interface AgentView {
   offline_since?: string;
   connected: boolean;
   buffered: number;
+  /** Atividade do agente (scheduler local); ausente com agente antigo. */
+  activity?: 'idle' | 'scanning' | 'probing';
+  next_scan_at?: string;
+  scan_interval_seconds?: number;
 }
 
 export interface HistoryLine {

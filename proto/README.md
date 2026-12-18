@@ -74,7 +74,7 @@ um campo ou mudar seu significado exige nova versão maior.
 | Tipo | Sentido | Assinada | Payload |
 | :--- | :--- | :--- | :--- |
 | `HELLO` | agente → servidor | não | `agent_version`, `proto_min`, `proto_max`, `active_scan_enabled`, `buffered` |
-| `HEARTBEAT` | agente → servidor | não | `uptime_seconds`, `buffered`, `dropped` |
+| `HEARTBEAT` | agente → servidor | não | `uptime_seconds`, `buffered`, `dropped` e, opcionais, `activity` (`idle`, `scanning`, `probing`), `next_scan_at` (ms Unix) e `scan_interval_seconds` do scheduler local. O agente manda um extra quando a atividade muda |
 | `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `probe`, `active_check`), `observed_at`, `data` |
 | `PROBE_PROGRESS` | agente → servidor | não | `probe_id`, `cmd_id`, `done`, `total`, `open` (efêmero: sem buffer e sem `ACK`; o servidor repassa à UI como `probe_progress`) |
 | `CMD_ACK` | agente → servidor | não | `cmd_id`, `status` (`accepted`/`rejected`), `code`, `reason` |

@@ -75,6 +75,13 @@ type ProgressSink interface {
 	ProbeProgress(ctx context.Context, agentID string, p proto.ProbeProgress)
 }
 
+// ActivitySink, se o Sink também o implementar, é avisado quando a atividade
+// do agente (varrendo, sondando, ocioso) ou a próxima varredura automática
+// muda, para a UI atualizar o cartão de Monitoramento.
+type ActivitySink interface {
+	AgentActivity(ctx context.Context, agentID string)
+}
+
 // AgentInfo é o estado de um agente exposto pela API.
 type AgentInfo struct {
 	ID                string     `json:"id"`
@@ -88,6 +95,11 @@ type AgentInfo struct {
 	Buffered          int        `json:"buffered"`
 	Dropped           int64      `json:"dropped"`
 	LastRejection     string     `json:"last_rejection,omitempty"`
+	// Activity, NextScanAt e ScanIntervalSeconds vêm do último HEARTBEAT
+	// (scheduler local do agente). Vazios com agente antigo.
+	Activity            string     `json:"activity,omitempty"`
+	NextScanAt          *time.Time `json:"next_scan_at,omitempty"`
+	ScanIntervalSeconds int        `json:"scan_interval_seconds,omitempty"`
 }
 
 type agentState struct {
@@ -324,11 +336,23 @@ func (h *Hub) handle(ctx context.Context, conn *websocket.Conn, id string, e *pr
 	case proto.TypeHeartbeat:
 		var hb proto.Heartbeat
 		if e.DecodePayload(&hb) == nil {
+			var next *time.Time
+			if hb.NextScanAt > 0 {
+				t := time.UnixMilli(hb.NextScanAt).UTC()
+				next = &t
+			}
+			changed := false
 			h.mu.Lock()
 			if st, ok := h.agents[id]; ok {
 				st.info.Buffered, st.info.Dropped = hb.Buffered, hb.Dropped
+				changed = st.info.Activity != hb.Activity || !sameTime(st.info.NextScanAt, next) ||
+					st.info.ScanIntervalSeconds != hb.ScanIntervalSeconds
+				st.info.Activity, st.info.NextScanAt, st.info.ScanIntervalSeconds = hb.Activity, next, hb.ScanIntervalSeconds
 			}
 			h.mu.Unlock()
+			if as, ok := h.o.Sink.(ActivitySink); ok && changed {
+				as.AgentActivity(ctx, id)
+			}
 		}
 	case proto.TypeProbeProgress:
 		var p proto.ProbeProgress
@@ -534,4 +558,11 @@ func (h *Hub) checkOffline(ctx context.Context) {
 		}
 		h.mu.Unlock()
 	}
+}
+
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }

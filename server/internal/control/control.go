@@ -17,6 +17,10 @@ import (
 // na sondagem que segue o "Varrer agora" (a sondagem diária do original).
 const ProbeMaxAge = 24 * time.Hour
 
+// freshScan: varredura automática mais velha que isto (veio do buffer) não
+// dispara sondagem de portas.
+const freshScan = 15 * time.Minute
+
 // pendingTTL é por quanto tempo uma varredura pedida pela UI espera o resultado.
 const pendingTTL = 30 * time.Minute
 
@@ -156,7 +160,13 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 		return false, nil
 	}
 	c.broker.Publish(Event{Type: EventScanFinished, NetworkID: netID, AgentID: agentID, ScanID: ids.ScanID})
-	if ids.ScanID != "" && c.takePending(ids.ScanID) {
+	// Sondagem depois da varredura pedida pela UI e também da automática do
+	// scheduler do agente (como a v0.8.5: aparelho novo ou com IP novo na hora,
+	// rodada completa uma vez por dia). Rodada antiga que chega do buffer depois
+	// de uma queda não dispara sondagem.
+	pending := ids.ScanID != "" && c.takePending(ids.ScanID)
+	fresh := c.now().Sub(time.UnixMilli(r.ObservedAt)) < freshScan
+	if pending || fresh {
 		// Fora da leitura do WebSocket do agente: o ACK deste resultado não
 		// espera a sondagem ser enviada.
 		go c.probeAfterScan(context.WithoutCancel(ctx), netID, agentID)
@@ -197,6 +207,11 @@ func (c *Control) ProbeProgress(ctx context.Context, agentID string, p proto.Pro
 	}
 	c.broker.Publish(Event{Type: EventProbeProgress, NetworkID: netID, AgentID: agentID, ProbeID: p.ProbeID,
 		Done: p.Done, Total: p.Total, Open: p.Open})
+}
+
+// AgentActivity implementa agents.ActivitySink: a UI relê o estado do agente.
+func (c *Control) AgentActivity(ctx context.Context, agentID string) {
+	c.agentStatus(ctx, agentID)
 }
 
 // AgentEnrolled implementa agents.Sink.

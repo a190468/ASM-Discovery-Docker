@@ -620,13 +620,17 @@ flowchart LR
 > O schema, o protocolo versionado, a assinatura de comandos e a política local entram **já no Marco 1**, mesmo rodando num host só. Adiá-los obrigaria a mudar o contrato quando os agentes remotos chegarem.
 
 ### Marco 1 — Fatia vertical standalone
-- [ ] **Descoberta & Inventário:** ARP, mDNS, SSDP, NetBIOS, WS-Discovery, lookup OUI (atualizável via `oui.txt`/`oui.csv`), agrupamento por categoria, favoritos, edição protegida contra sobrescrita por scan, aparelho lógico com vários MACs.
-- [ ] **Sondagem de Portas:** Lista exata das 94 portas TCP e 10 serviços UDP (Apêndice A), limite de ~6 conexões por aparelho, regra de 2 falhas consecutivas para UDP.
-- [ ] **Eventos & Alertas:** Ausência após 2 scans executados, estado *Desconhecido* com agente offline, histórico *append-only*, avisos empilhados (máx. 2 visíveis), sino 24h/7 dias, detecção de flapping e MAC trocado.
-- [ ] **Agente autônomo:** scheduler local, buffer offline, reenvio idempotente, heartbeat.
-- [ ] **Base de segurança:** protocolo v1 com negociação, mTLS local automático, comandos assinados, política local com allowlist e kill-switch, `NET_RAW` apenas.
-- [ ] **UI básica:** Aparelhos, Histórico, Sondar portas, cartões de resumo, seletor PT/EN, login com um usuário `owner`. *(Login, RBAC, Aparelhos, Histórico, cartões e PT/EN entregues; tela própria de Sondar portas pendente.)*
+> **Fechado em 2026-12-18 (decisão do André).** Validado numa VM Linux em *bridge*: a varredura achou 25 aparelhos, o mesmo número da v0.8.5 na mesma LAN; a diferença de 1 celular com MAC privado numa rodada isolada veio da tabela ARP da VM enchendo aos poucos, não de fonte de descoberta quebrada. Os itens ainda não entregues passam para os próximos marcos (lista abaixo).
+
+- [x] **Descoberta & Inventário:** ARP, mDNS, SSDP, NetBIOS, WS-Discovery, lookup OUI (atualizável via `oui.txt`/`oui.csv`), agrupamento por categoria, aparelho lógico com vários MACs. *(Favoritos e edição pela UI ainda não; o banco já protege os campos do usuário.)*
+- [x] **Sondagem de Portas:** Lista exata das 94 portas TCP e 10 serviços UDP (Apêndice A), limite de ~6 conexões por aparelho, regra de 2 falhas consecutivas para UDP.
+- [x] **Eventos & Alertas:** Ausência após 2 scans executados, estado *Desconhecido* com agente offline, histórico *append-only*, detecção de flapping e MAC trocado. *(Avisos empilhados e sino 24h/7 dias ainda não.)*
+- [x] **Agente autônomo:** scheduler local, buffer offline, reenvio idempotente, heartbeat.
+- [x] **Base de segurança:** protocolo v1 com negociação, mTLS local automático, comandos assinados, política local com allowlist e kill-switch, `NET_RAW` apenas.
+- [x] **UI básica:** Aparelhos, Histórico, cartões de resumo, log da sessão, seletor PT/EN, login com RBAC por rede. *(Tela própria de Sondar portas ainda não.)*
 - [ ] **Ferramentas mínimas:** Exportar CSV.
+
+**Pendências levadas adiante:** tela Sondar portas, Exportar CSV, avisos empilhados e sino, favoritos e edição de aparelho pela UI.
 
 ### Marco 2 — Multi-site e multi-agente
 - [ ] Central + agentes remotos (`docker-compose.server.yml` / `.agent.yml`), pareamento por token de uso único, pinning do servidor.
@@ -657,7 +661,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Há demanda real de MSP com vários clientes | Suposição | Contar clientes multi-site interessados antes do Marco 2 | Se a maioria for LAN única, o Marco 2 pode ser adiado e o produto ficar como binário único com agente embutido |
 | Todo cliente terá um host Linux com acesso L2 | Suposição | Levantar o parque dos primeiros clientes | Sem Linux, é preciso appliance (Raspberry Pi) ou agente nativo fora do Docker |
-| `NET_RAW` basta para todas as funções do agente | A validar no Marco 1 | Teste em Debian, Ubuntu e Raspberry Pi OS | Reintroduzir `NET_ADMIN` em perfil opcional |
+| `NET_RAW` basta para todas as funções do agente | Validada em parte (VM Linux amd64, 2026-12-18) | Falta Raspberry Pi OS (arm64) | Reintroduzir `NET_ADMIN` em perfil opcional |
 | SQLite aguenta o volume de um servidor MSP | Suposição | Teste de carga com 50 agentes simulados | Antecipar o PostgreSQL |
 
 ---
@@ -723,3 +727,4 @@ flowchart LR
 | 2.8 | 2026-12-17 | Interface web básica (Marco 1, PR 6): §3.1 troca o JWT por sessão no banco; §3.3 descreve login, primeiro acesso pela linha de comando, RBAC nas rotas, auditoria, tela, histórico, "Varrer agora" (RUN_SCAN sem alvos = sub-redes do agente, seguido de PROBE_PORTS) e o WebSocket de UI; §5 lista a migration `0002_auth_rbac`; §6.3 detalha os parâmetros do Argon2id e o bloqueio. |
 | 2.9 | 2026-12-17 | Aparelhos autorizados (Marco 3, PR 1): §3.1 descreve aprovação da lista, sincronização depois da varredura, sugestão e execução de mesclagem e a ação `devices.approve` (só admin); §5 lista a migration `0003_autorizados` (`BASELINES`, `DEVICE_APPROVALS`, `MERGE_REJECTS`, `FINDINGS` com `detail_json`); §8 marca o item no Marco 3. |
 | 2.10 | 2026-12-18 | Interruptor "Repetir a cada 10 min" (paridade com a v0.8.5): §3.2 descreve a pausa da varredura automática por rede, gravada no servidor e levada ao agente por `auto_scan_paused` na `POLICY`. |
+| 2.11 | 2026-12-18 | Fecha o Marco 1 (§8): validação numa VM Linux em *bridge* com o mesmo número de aparelhos da v0.8.5; itens entregues marcados e pendências (Sondar portas, Exportar CSV, avisos/sino, favoritos e edição) levadas adiante; §9 registra a premissa de `NET_RAW` como validada em amd64. |

@@ -51,6 +51,10 @@ type Action string
 const (
 	ActionViewNetwork Action = "network.view" // aparelhos, resumo, histórico, agentes
 	ActionRunScan     Action = "scan.run"     // "Varrer agora"
+	// ActionApproveDevices: aprovar a lista, autorizar, "não reconheço",
+	// retirar e mesclar aparelhos (Aparelhos autorizados). Só admin da rede
+	// (ARCHITECTURE.md §5, ROLE_BINDINGS).
+	ActionApproveDevices Action = "devices.approve"
 )
 
 // Allows diz se o papel permite a ação.
@@ -60,6 +64,8 @@ func (r Role) Allows(a Action) bool {
 		return r.Valid()
 	case ActionRunScan:
 		return r == RoleAdmin || r == RoleTechnician
+	case ActionApproveDevices:
+		return r == RoleAdmin
 	}
 	return false
 }

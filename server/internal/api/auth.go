@@ -229,7 +229,7 @@ func (a *app) writeMe(w http.ResponseWriter, r *http.Request, p *authz.Principal
 	for _, n := range nets {
 		role := p.Roles[n.ID]
 		nr := NetworkRole{ID: n.ID, Name: n.Name, Role: role, Can: []authz.Action{}}
-		for _, act := range []authz.Action{authz.ActionViewNetwork, authz.ActionRunScan} {
+		for _, act := range []authz.Action{authz.ActionViewNetwork, authz.ActionRunScan, authz.ActionApproveDevices} {
 			if role.Allows(act) {
 				nr.Can = append(nr.Can, act)
 			}

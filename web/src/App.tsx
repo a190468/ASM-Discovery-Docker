@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api as makeApi, ApiError, type AgentView, type Api, type Device, type LiveEvent, type Me, type Summary } from './api';
+import { AuthorizedView } from './components/AuthorizedView';
 import { DeviceList } from './components/DeviceList';
 import { HistoryView } from './components/HistoryView';
 import { Login, SetupNeeded } from './components/Login';
@@ -80,6 +81,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [scanning, setScanning] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [approvalBadge, setApprovalBadge] = useState(0);
 
   const load = useCallback(async () => {
     if (!networkId) return;
@@ -89,6 +91,11 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
       setSummary(s);
       setAgents(a);
       setRefreshKey((k) => k + 1);
+      // Selo de Aparelhos autorizados; falha aqui não derruba a lista.
+      api
+        .approvals(networkId)
+        .then((ap) => setApprovalBadge(ap.counts.pending + ap.counts.unrecognized))
+        .catch(() => setApprovalBadge(0));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onLogout();
     }
@@ -159,7 +166,15 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
 
   return (
     <div className="flex h-screen bg-[#F5F5F7] text-[#1D1D1F]">
-      <Sidebar view={view} onView={setView} total={total} newCount={newCount} agents={agents} syncing={scanning} />
+      <Sidebar
+        view={view}
+        onView={setView}
+        total={total}
+        newCount={newCount}
+        agents={agents}
+        syncing={scanning}
+        approvalBadge={approvalBadge}
+      />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
           networks={me.networks}
@@ -199,6 +214,16 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
                 emptyText={devices.length === 0 ? t('Nenhum aparelho ainda. Clique em Varrer agora.') : t('Nenhum aparelho bate com a busca.')}
               />
             </div>
+          ) : view === 'autorizados' ? (
+            <AuthorizedView
+              api={api}
+              networkId={networkId}
+              networkName={network.name}
+              devices={devices}
+              canApprove={network.can.includes('devices.approve')}
+              refreshKey={refreshKey}
+              onChanged={() => void load()}
+            />
           ) : (
             <HistoryView api={api} devices={devices} deviceId={selected} onDevice={setSelected} refreshKey={refreshKey} />
           )}

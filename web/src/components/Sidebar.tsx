@@ -1,9 +1,9 @@
 import type { AgentView } from '../api';
 import { sidebarLabel, useLang } from '../i18n/i18n';
 
-export type View = 'aparelhos' | 'historico';
+export type View = 'aparelhos' | 'historico' | 'autorizados';
 
-/** Itens do SidebarView.Layout do v0.8.5. Só Aparelhos e Histórico existem no Marco 1. */
+/** Itens do SidebarView.Layout do v0.8.5. Os demais chegam nos próximos PRs. */
 const layout: string[] = [
   'S|VISÃO GERAL|',
   'I|aparelhos|Aparelhos',
@@ -26,7 +26,7 @@ const layout: string[] = [
   'S|CONSUMO|',
   'I|consumo|Consumo API',
 ];
-const enabled = new Set<string>(['aparelhos', 'historico']);
+const enabled = new Set<string>(['aparelhos', 'historico', 'autorizados']);
 
 interface Props {
   view: View;
@@ -35,9 +35,11 @@ interface Props {
   newCount: number;
   agents: AgentView[];
   syncing: boolean;
+  /** Selo laranja de Aparelhos autorizados: pendentes + não reconhecidos (0 = sem selo). */
+  approvalBadge?: number;
 }
 
-export function Sidebar({ view, onView, total, newCount, agents, syncing }: Props) {
+export function Sidebar({ view, onView, total, newCount, agents, syncing, approvalBadge = 0 }: Props) {
   const { t, lang } = useLang();
   return (
     <nav aria-label="Menu" className="flex w-60 shrink-0 flex-col border-r border-[#DCDCE1] bg-[#F5F5F7]">
@@ -83,6 +85,14 @@ export function Sidebar({ view, onView, total, newCount, agents, syncing }: Prop
                   ) : (
                     <span className={`text-[11px] ${selected ? 'text-white/80' : 'text-[#86868B]'}`}>{total}</span>
                   ))}
+                {key === 'autorizados' && approvalBadge > 0 && (
+                  <span
+                    aria-label={t('Aparelhos a decidir')}
+                    className="rounded-full bg-[#FFF2DF] px-1.5 text-[10.5px] font-semibold text-[#C46A00]"
+                  >
+                    {approvalBadge}
+                  </span>
+                )}
                 {key === 'scan' && (
                   <span className="rounded-full bg-[#FFF2DF] px-1.5 text-[10px] font-semibold text-[#C46A00]">{t('intrusivo')}</span>
                 )}

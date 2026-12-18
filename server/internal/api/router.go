@@ -93,6 +93,12 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("GET /api/networks/{id}/agents", a.authed(a.onNetwork(authz.ActionViewNetwork, a.networkAgents)))
 	mux.HandleFunc("POST /api/networks/{id}/scan", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.runScan))))
 	mux.HandleFunc("GET /api/devices/{id}/history", a.authed(a.history))
+	// Aparelhos autorizados (Marco 3).
+	mux.HandleFunc("GET /api/networks/{id}/approvals", a.authed(a.onNetwork(authz.ActionViewNetwork, a.approvals)))
+	mux.HandleFunc("POST /api/networks/{id}/approvals/baseline", a.sameOrigin(a.authed(a.onNetwork(authz.ActionApproveDevices, a.approveAll))))
+	mux.HandleFunc("POST /api/networks/{id}/merges", a.sameOrigin(a.authed(a.onNetwork(authz.ActionApproveDevices, a.merge))))
+	mux.HandleFunc("POST /api/networks/{id}/merge-rejects", a.sameOrigin(a.authed(a.onNetwork(authz.ActionApproveDevices, a.rejectMerge))))
+	mux.HandleFunc("POST /api/devices/{id}/approval", a.sameOrigin(a.authed(a.setApproval)))
 	mux.HandleFunc("GET /api/ws", a.authed(a.uiWebSocket))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found")

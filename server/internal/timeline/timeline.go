@@ -30,10 +30,11 @@ const (
 // Event é uma linha de device_history.
 type Event struct {
 	At    time.Time // observed_at
-	Kind  string    // new | returned | absent | changed | mac_changed | port_opened | port_closed
+	Kind  string    // new | returned | absent | changed | mac_changed | port_opened | port_closed | approval | merged | edited
 	Field string
 	Old   string
 	New   string
+	Ref   string // approval: quem decidiu ou a data da aprovação; merged: motivos
 }
 
 // Tipos de linha (Line.Kind) além dos tipos de evento.
@@ -95,6 +96,16 @@ func Build(events []Event) []Line {
 		case e.Kind == "mac_changed":
 			lines = append(lines, Line{At: e.At, Kind: e.Kind,
 				Text: fmt.Sprintf("MAC mudou: %s → %s", orEmpty(e.Old), orEmpty(e.New))})
+		case e.Kind == "approval":
+			if l, ok := approvalLine(e); ok {
+				lines = append(lines, l)
+			}
+		case e.Kind == "merged" && e.Field == "merged_from":
+			text := "Registros juntados"
+			if why := mergeWhyText(e.Ref); why != "" {
+				text += " (MAC privado: " + why + ")"
+			}
+			lines = append(lines, Line{At: e.At, Kind: e.Kind, Text: text})
 		}
 	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].At.Before(lines[j].At) })
@@ -238,4 +249,45 @@ func presenceLines(evs []Event) []Line {
 		out = append(out, Line{At: e.At, Kind: e.Kind, Text: text})
 	}
 	return out
+}
+
+// approvalLine: linhas de Aparelhos autorizados, com os textos do
+// EventTimelineView do original.
+func approvalLine(e Event) (Line, bool) {
+	l := Line{At: e.At, Kind: "approval_" + e.New}
+	switch e.New {
+	case "pending":
+		l.Text = "Fora da lista aprovada"
+		l.Hint = "Abra Aparelhos autorizados para autorizar, mesclar ou marcar como não reconhecido."
+	case "authorized":
+		l.Text = "Autorizado"
+		if e.Ref != "" {
+			l.Text += " por " + e.Ref
+		}
+	case "unrecognized":
+		l.Text = "Marcado como não reconhecido"
+		l.Hint = "Bloqueie o MAC no roteador e troque a senha do Wi-Fi."
+	case "removed":
+		l.Text = "Retirado da lista aprovada"
+	default:
+		return l, false
+	}
+	return l, true
+}
+
+// MergeWhy são os textos dos motivos de uma sugestão de mesclagem (Tr do
+// MergeSuggestions do original).
+var MergeWhy = map[string]string{
+	"mdns": "nome mDNS", "hostname": "hostname", "name": "nome detectado", "vendor": "fabricante",
+	"model": "modelo", "type": "tipo", "ports": "portas", "ip": "IP",
+}
+
+func mergeWhyText(ref string) string {
+	var parts []string
+	for _, k := range strings.Split(ref, ",") {
+		if t, ok := MergeWhy[k]; ok {
+			parts = append(parts, t)
+		}
+	}
+	return strings.Join(parts, ", ")
 }

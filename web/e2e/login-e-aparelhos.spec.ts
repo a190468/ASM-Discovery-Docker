@@ -47,6 +47,13 @@ test('login e lista de aparelhos agrupada', async ({ page, context }) => {
   await expect(online.getByTestId('card-value')).toHaveText('7 / 8');
   await expect(online.getByTestId('sparkline')).toBeVisible();
 
+  // Log da sessão no rodapé: última rodada e a sondagem que veio depois.
+  const log = page.getByTestId('session-log');
+  await expect(log).toContainText('Log da sessão');
+  await expect(log).toContainText('7 aparelhos responderam');
+  await expect(log).toContainText('Banco: ');
+  await expect(log).toContainText('Portas (');
+
   // Filtro e busca.
   await page.getByRole('button', { name: /^Offline/ }).click();
   await expect(page.getByTestId('device-row')).toHaveCount(1);

@@ -31,6 +31,8 @@ type fakeNet struct {
 	fetched []string              // URLs de descrição UPnP buscadas
 	exTTL   map[uint16]int
 	arpPkts []ARPEntry
+	// failSend: porta de destino cujo 1º envio falha (erro de socket).
+	failSend uint16
 }
 
 func newFakeNet(t *testing.T) *fakeNet {
@@ -93,6 +95,9 @@ func (f *fakeNet) UDPExchange(_ context.Context, ifc Iface, ex Exchange) ([]Pack
 		f.t.Fatal("troca UDP sem envio")
 	}
 	port := ex.Out[0].Dst.Port()
+	if f.failSend == port && ex.OnSendError != nil {
+		ex.OnSendError(0, errors.New("sendto: no route to host"))
+	}
 	if port == 5353 && ex.Out[0].Dst != mdnsGroup {
 		// mDNS direto (unicast): o cenário dos pcaps não tem respostas para ele.
 		f.mu.Lock()
@@ -352,6 +357,33 @@ func TestCollectorDuasInterfaces(t *testing.T) {
 	}
 	if !slices.Equal(ips, []string{"10.20.0.2", "10.20.0.5"}) {
 		t.Fatalf("eth1: %v", ips)
+	}
+}
+
+func TestCollectorStatsParaOLogDaSessao(t *testing.T) {
+	fn := newFakeNet(t)
+	fn.failSend = nbPort
+	c := newTestCollector(t, fn)
+	res, err := c.Scan(context.Background(), "s", []string{"192.168.1.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := res.Scopes[0].Stats
+	if st == nil || st.PacketsMDNS == 0 || st.PacketsSSDP == 0 || st.PacketsWSD == 0 || st.PacketsNetBIOS == 0 {
+		t.Fatalf("pacotes: %+v", st)
+	}
+	if st.ARPSweep == 0 || st.ARPTable == 0 {
+		t.Fatalf("ARP: %+v", st)
+	}
+	if st.SocketErrors != 1 || st.LastSocketError != "sendto: no route to host" {
+		t.Fatalf("erros de socket: %+v", st)
+	}
+	if res.SessionSeq != 1 {
+		t.Fatalf("session_seq = %d", res.SessionSeq)
+	}
+	res, err = c.Scan(context.Background(), "s2", []string{"192.168.1.0/24"})
+	if err != nil || res.SessionSeq != 2 {
+		t.Fatalf("2ª varredura: seq %d, %v", res.SessionSeq, err)
 	}
 }
 

@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"sort"
@@ -388,4 +389,127 @@ func anys(ss []string) []any {
 		out[i] = s
 	}
 	return out
+}
+
+// SessionLog alimenta o rodapé "Log da sessão" (v0.8.5): a última rodada da
+// rede e, se veio depois dela, a última sondagem de portas.
+type SessionLog struct {
+	Scan  *SessionScan  `json:"scan"`
+	Probe *SessionProbe `json:"probe"`
+}
+
+// SessionScan é uma rodada (um SCAN_RESULT), com os escopos somados.
+type SessionScan struct {
+	ObservedAt string `json:"observed_at"`
+	Total      int    `json:"total"` // aparelhos no inventário
+	ScanLog
+}
+
+// SessionProbe é uma sondagem de portas.
+type SessionProbe struct {
+	ObservedAt string `json:"observed_at"`
+	ProbeLog
+}
+
+// SessionLog devolve o log da sessão da rede. Rodada sem log_json (gravada
+// antes da migration 0005) volta só com os totais.
+func (e *Engine) SessionLog(ctx context.Context, networkID string) (*SessionLog, error) {
+	out := &SessionLog{}
+	rows, err := e.db.QueryContext(ctx, `SELECT s.observed_at, s.total_count, s.new_count, s.device_count, COALESCE(s.log_json, ''), s.agent_id
+		FROM scans s JOIN routers r ON r.id = s.router_id
+		WHERE r.network_id = ? AND s.applied = 1 AND s.result_id = (
+			SELECT s2.result_id FROM scans s2 JOIN routers r2 ON r2.id = s2.router_id
+			WHERE r2.network_id = ? AND s2.applied = 1 ORDER BY s2.observed_at DESC, s2.id DESC LIMIT 1)
+		ORDER BY s.id`, networkID, networkID)
+	if err != nil {
+		return nil, err
+	}
+	var agentID string
+	for rows.Next() {
+		var at, raw, agent string
+		var total, newCount, devices int
+		if err := rows.Scan(&at, &total, &newCount, &devices, &raw, &agent); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		var l ScanLog
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &l); err != nil {
+				e.log.Warn("log_json inválido em scans", "err", err)
+			}
+		} else {
+			l.New, l.Responded = newCount, devices
+		}
+		if out.Scan == nil {
+			out.Scan = &SessionScan{ObservedAt: at}
+			agentID = agent
+		}
+		out.Scan.Total += total
+		out.Scan.add(&l)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if out.Scan == nil {
+		return out, nil
+	}
+
+	var at, raw string
+	err = e.db.QueryRowContext(ctx, `SELECT observed_at, COALESCE(log_json, '') FROM probe_runs
+		WHERE agent_id = ? AND observed_at >= ? ORDER BY observed_at DESC, id DESC LIMIT 1`, agentID, out.Scan.ObservedAt).Scan(&at, &raw)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return nil, err
+	case raw != "":
+		p := &SessionProbe{ObservedAt: at}
+		if err := json.Unmarshal([]byte(raw), &p.ProbeLog); err == nil {
+			out.Probe = p
+		}
+	}
+	return out, nil
+}
+
+// add soma um escopo à rodada. A duração e a ordem na sessão são da rodada
+// inteira (iguais em todos os escopos).
+func (s *SessionScan) add(l *ScanLog) {
+	s.SessionSeq = max(s.SessionSeq, l.SessionSeq)
+	s.DurationMS = max(s.DurationMS, l.DurationMS)
+	s.Responded += l.Responded
+	s.SourceARP += l.SourceARP
+	s.SourceMDNS += l.SourceMDNS
+	s.SourceSSDP += l.SourceSSDP
+	s.SourceNetBIOS += l.SourceNetBIOS
+	s.SourceWSD += l.SourceWSD
+	s.Named += l.Named
+	s.WithVendor += l.WithVendor
+	s.PrivateMAC += l.PrivateMAC
+	s.Unknown += l.Unknown
+	s.New += l.New
+	s.Returned += l.Returned
+	s.Absent += l.Absent
+	s.Changed += l.Changed
+	for _, w := range l.Warnings {
+		if !slices.Contains(s.Warnings, w) {
+			s.Warnings = append(s.Warnings, w)
+		}
+	}
+	if l.Stats == nil {
+		return
+	}
+	if s.Stats == nil {
+		s.Stats = &proto.ScanStats{}
+	}
+	st := s.Stats
+	st.PacketsMDNS += l.Stats.PacketsMDNS
+	st.PacketsSSDP += l.Stats.PacketsSSDP
+	st.PacketsNetBIOS += l.Stats.PacketsNetBIOS
+	st.PacketsWSD += l.Stats.PacketsWSD
+	st.SocketErrors += l.Stats.SocketErrors
+	if l.Stats.LastSocketError != "" {
+		st.LastSocketError = l.Stats.LastSocketError
+	}
+	st.ARPTable += l.Stats.ARPTable
+	st.ARPSweep += l.Stats.ARPSweep
 }

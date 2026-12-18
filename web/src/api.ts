@@ -90,11 +90,70 @@ export interface HistoryLine {
 }
 
 export interface LiveEvent {
-  type: 'scan_started' | 'scan_finished' | 'probe_started' | 'probe_finished' | 'agent_status';
+  type: 'scan_started' | 'scan_finished' | 'probe_started' | 'probe_finished' | 'probe_progress' | 'agent_status';
   network_id: string;
   agent_id?: string;
   scan_id?: string;
   probe_id?: string;
+  /** Só em probe_progress. */
+  done?: number;
+  total?: number;
+  open?: number;
+}
+
+/** Números de diagnóstico do agente num escopo (pacotes, erros de socket, ARP). */
+export interface ScanStats {
+  packets_mdns: number;
+  packets_ssdp: number;
+  packets_netbios: number;
+  packets_wsd: number;
+  socket_errors: number;
+  last_socket_error?: string;
+  arp_table: number;
+  arp_sweep: number;
+}
+
+/** Última rodada da rede, para o Log da sessão (RecordScan + OnScanFinished do v0.8.5). */
+export interface SessionScan {
+  observed_at: string;
+  total: number;
+  session_seq?: number;
+  duration_ms: number;
+  responded: number;
+  source_arp: number;
+  source_mdns: number;
+  source_ssdp: number;
+  source_netbios: number;
+  source_wsd: number;
+  named: number;
+  with_vendor: number;
+  private_mac: number;
+  unknown: number;
+  new: number;
+  returned: number;
+  absent: number;
+  changed: number;
+  stats?: ScanStats;
+  warnings?: string[];
+}
+
+/** Sondagem de portas depois da rodada (RecordPortRun do v0.8.5). */
+export interface SessionProbe {
+  observed_at: string;
+  kind: 'new' | 'daily';
+  checked: number;
+  duration_ms: number;
+  open: number;
+  udp_open: number;
+  opened: number;
+  closed: number;
+  silent: number;
+  skipped: number;
+}
+
+export interface SessionLog {
+  scan: SessionScan | null;
+  probe: SessionProbe | null;
 }
 
 export type ApprovalStatus = 'authorized' | 'pending' | 'unrecognized' | 'removed';
@@ -175,6 +234,7 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     devices: (net: string) =>
       call<{ devices: Device[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/devices`).then((r) => r.devices),
     summary: (net: string) => call<Summary>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/summary`),
+    sessionLog: (net: string) => call<SessionLog>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/session-log`),
     agents: (net: string) =>
       call<{ agents: AgentView[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agents`).then((r) => r.agents),
     scan: (net: string) => call<{ scans: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/scan`, {}),

@@ -66,5 +66,12 @@ export const extra: Record<string, string> = {
   'Host do agente': 'Agent host',
   'Rede padrão': 'Default network',
   Filtro: 'Filter',
+  // Log da sessão: linhas que o original não tinha (agente Linux, avisos).
+  'Última varredura (': 'Last scan (',
+  ' Tabela ARP do kernel: ': ' Kernel ARP table: ',
+  ', ARP ativo: ': ', active ARP: ',
+  'Aviso do agente: ': 'Agent warning: ',
+  novos: 'new',
+  diária: 'daily',
   Resumo: 'Summary',
 };

@@ -76,7 +76,7 @@ um campo ou mudar seu significado exige nova versão maior.
 | `HELLO` | agente → servidor | não | `agent_version`, `proto_min`, `proto_max`, `active_scan_enabled`, `buffered` |
 | `HEARTBEAT` | agente → servidor | não | `uptime_seconds`, `buffered`, `dropped` |
 | `RESULT` | agente → servidor | não | `result_id`, `cmd_id?`, `kind` (`pong`, `scan`, `probe`, `active_check`), `observed_at`, `data` |
-| `PROBE_PROGRESS` | agente → servidor | não | `probe_id`, `cmd_id`, `done`, `total`, `open` (efêmero: sem buffer e sem `ACK`) |
+| `PROBE_PROGRESS` | agente → servidor | não | `probe_id`, `cmd_id`, `done`, `total`, `open` (efêmero: sem buffer e sem `ACK`; o servidor repassa à UI como `probe_progress`) |
 | `CMD_ACK` | agente → servidor | não | `cmd_id`, `status` (`accepted`/`rejected`), `code`, `reason` |
 | `HELLO_ACK` | servidor → agente | não | `proto`, `agent_id`, `heartbeat_seconds` |
 | `UPGRADE_REQUIRED` | servidor → agente | não | `server_proto_min`, `server_proto_max` |
@@ -111,8 +111,9 @@ completo em [`testdata/v1/scan_result.json`](testdata/v1/scan_result.json).
 | :--- | :--- |
 | `scan_id`, `cidrs` | Os do `RUN_SCAN` |
 | `started_at`, `finished_at` | ms Unix, relógio do agente |
-| `scopes[]` | Um por interface do host que cruza os alvos: `interface`, `subnet`, `agent_ip`, `agent_mac`, `gateway_ip`, `gateway_mac`, `swept` (o ARP ativo rodou) e `devices[]` |
+| `scopes[]` | Um por interface do host que cruza os alvos: `interface`, `subnet`, `agent_ip`, `agent_mac`, `gateway_ip`, `gateway_mac`, `swept` (o ARP ativo rodou), `devices[]` e, opcional, `stats` (diagnóstico para o log da sessão: `packets_mdns`, `packets_ssdp`, `packets_netbios`, `packets_wsd`, `socket_errors`, `last_socket_error`, `arp_table`, `arp_sweep`). Interfaces de container e virtualização do host (`docker0`, `br-<id>`, `veth*`… ver `IsVirtualInterface`) nunca viram escopo |
 | `devices[]` | `ip`, `mac`, `vendor` (OUI), `private_mac` (bit LAA), `is_gateway`, `sources` (`self`, `arp_table`, `arp_sweep`, `mdns`, `ssdp`, `netbios`, `wsd`) e, quando houver, `mdns`, `ssdp`, `netbios`, `wsd` com os sinais de identidade. Em `ssdp`, `friendly_name`, `manufacturer`, `model_name`, `model_number` e `device_type` vêm do XML de descrição UPnP (só buscado no próprio IP que respondeu). `rtt_ms` é o tempo de resposta medido na descoberta (primeira resposta a NBSTAT ou mDNS direto, em ms com 1 casa); ausente se o aparelho não respondeu a nenhuma das duas |
+| `session_seq` | Opcional: ordem da varredura desde que o processo do agente começou (o "Varredura N desta sessão" do log) |
 | `warnings[]` | Falhas parciais. Uma varredura com avisos vale para o que foi coletado; se falhou inteira, `scopes` vem vazio e o motivo fica aqui |
 
 Só aparecem aparelhos dentro dos `cidrs` pedidos. O servidor não deve tratar como

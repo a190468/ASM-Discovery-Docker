@@ -208,7 +208,11 @@ func (SystemNet) UDPExchange(ctx context.Context, ifc Iface, ex Exchange) ([]Pac
 				case <-time.After(ex.Gap):
 				}
 			}
-			if _, err := conn.WriteToUDPAddrPort(d.Payload, d.Dst); err == nil && ex.OnSent != nil {
+			_, err := conn.WriteToUDPAddrPort(d.Payload, d.Dst)
+			switch {
+			case err != nil && ex.OnSendError != nil:
+				ex.OnSendError(i, err)
+			case err == nil && ex.OnSent != nil:
 				ex.OnSent(i, time.Now())
 			}
 		}

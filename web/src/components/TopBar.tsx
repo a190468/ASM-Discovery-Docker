@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import type { NetworkRole } from '../api';
 import icAjustes from '../assets/topbar/ajustes.png';
 import icBug from '../assets/topbar/bug.png';
@@ -17,6 +18,8 @@ interface Props {
   networks: NetworkRole[];
   networkId: string;
   onNetwork: (id: string) => void;
+  /** Abre "Renomear rede" (só quem tem network.manage vê a opção). */
+  onRenameNetwork: () => void;
   canScan: boolean;
   scanning: boolean;
   onScan: () => void;
@@ -84,33 +87,7 @@ export function TopBar(p: Props) {
     <header className="flex min-h-14 items-center gap-4 *:shrink-0 border-b border-[#DCDCE1] bg-[#FBFBFD] px-[22px] py-[13px]">
       <h1 className="text-[17px] font-bold text-[#1D1D1F]">{p.title}</h1>
 
-      <label
-        className="relative flex h-[30px] items-center gap-2 rounded-[5px] border border-[#D0D0D6] bg-white pr-7 pl-[6px] text-[12.5px] text-[#1D1D1F] hover:bg-[#F0F0F3]"
-        title={t('Rede aberta')}
-      >
-        <span className="flex h-5 w-5 items-center justify-center rounded-[3px] bg-[#1E7BFF] text-[11px] font-bold text-white">
-          {netName.slice(0, 1).toUpperCase()}
-        </span>
-        {p.networks.length > 1 ? (
-          <select
-            aria-label={t('Rede')}
-            value={p.networkId}
-            onChange={(e) => p.onNetwork(e.target.value)}
-            className="max-w-48 appearance-none bg-transparent outline-none"
-          >
-            {p.networks.map((n) => (
-              <option key={n.id} value={n.id}>
-                {networkLabel(n, lang)}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="max-w-48 truncate">{netName}</span>
-        )}
-        <svg aria-hidden viewBox="0 0 10 6" className="pointer-events-none absolute right-2.5 h-[6px] w-[10px] text-[#86868B]">
-          <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.2" />
-        </svg>
-      </label>
+      <NetworkMenu networks={p.networks} current={current} netName={netName} onNetwork={p.onNetwork} onRename={p.onRenameNetwork} />
 
       <button
         type="button"
@@ -251,5 +228,103 @@ export function TopBar(p: Props) {
         </button>
       </div>
     </header>
+  );
+}
+
+/**
+ * Seletor de rede ("local" da TopBarView): o botão abre um menu com as redes
+ * e, para o admin da rede aberta, "Renomear esta rede…".
+ */
+function NetworkMenu({
+  networks,
+  current,
+  netName,
+  onNetwork,
+  onRename,
+}: {
+  networks: NetworkRole[];
+  current: NetworkRole | undefined;
+  netName: string;
+  onNetwork: (id: string) => void;
+  onRename: () => void;
+}) {
+  const { t, lang } = useLang();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const canRename = !!current?.can.includes('network.manage');
+  const item =
+    'flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-[12.5px] text-[#1D1D1F] hover:bg-[#1E7BFF] hover:text-white';
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${t('Rede')}: ${netName}`}
+        title={t('Rede aberta')}
+        onClick={() => setOpen((o) => !o)}
+        className="relative flex h-[30px] items-center gap-2 rounded-[5px] border border-[#D0D0D6] bg-white pr-7 pl-[6px] text-[12.5px] text-[#1D1D1F] hover:bg-[#F0F0F3]"
+      >
+        <span className="flex h-5 w-5 items-center justify-center rounded-[3px] bg-[#1E7BFF] text-[11px] font-bold text-white">
+          {netName.slice(0, 1).toUpperCase()}
+        </span>
+        <span className="max-w-48 truncate">{netName}</span>
+        <svg aria-hidden viewBox="0 0 10 6" className="pointer-events-none absolute right-2.5 h-[6px] w-[10px] text-[#86868B]">
+          <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.2" />
+        </svg>
+      </button>
+      {open && (
+        <div
+          role="menu"
+          aria-label={t('Rede')}
+          className="absolute top-[34px] left-0 z-30 min-w-56 rounded-[10px] border border-[#D2D2D7] bg-white/95 p-1 shadow-xl backdrop-blur"
+        >
+          {networks.map((n) => (
+            <button
+              key={n.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={n.id === current?.id}
+              className={item}
+              onClick={() => {
+                setOpen(false);
+                onNetwork(n.id);
+              }}
+            >
+              <span className="w-3 text-center">{n.id === current?.id ? '✓' : ''}</span>
+              <span className="truncate">{networkLabel(n, lang)}</span>
+            </button>
+          ))}
+          {canRename && (
+            <>
+              <div className="mx-2 my-1 h-px bg-[#E5E5EA]" />
+              <button
+                type="button"
+                role="menuitem"
+                className={item}
+                onClick={() => {
+                  setOpen(false);
+                  onRename();
+                }}
+              >
+                <span className="w-3" />
+                {t('Renomear esta rede…')}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

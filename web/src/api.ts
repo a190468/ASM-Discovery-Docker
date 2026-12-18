@@ -1,7 +1,7 @@
 /** Cliente da API do asm-server. A sessão vai no cookie HttpOnly (same-origin). */
 
 export type Role = 'admin' | 'technician' | 'viewer';
-export type Action = 'network.view' | 'scan.run' | 'devices.approve' | 'internet.consent';
+export type Action = 'network.view' | 'scan.run' | 'devices.approve' | 'network.manage' | 'internet.consent';
 
 export interface User {
   id: string;
@@ -336,6 +336,8 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
       call<{ lines: HistoryLine[] }>(fetchFn, 'GET', `/api/devices/${encodeURIComponent(device)}/history?period=${period}`).then(
         (r) => r.lines,
       ),
+    renameNetwork: (net: string, name: string) =>
+      call<{ id: string; name: string }>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}`, { name }),
     autoScan: (net: string) =>
       call<{ enabled: boolean }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/auto-scan`).then((r) => r.enabled),
     setAutoScan: (net: string, enabled: boolean) =>

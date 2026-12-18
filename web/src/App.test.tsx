@@ -10,7 +10,7 @@ function json(body: unknown, status = 200): Response {
 
 const me: Me = {
   user: { id: 'usr_1', username: 'andre', is_owner: true },
-  networks: [{ id: 'net_default', name: 'Rede padrão', role: 'admin', can: ['network.view', 'scan.run'] }],
+  networks: [{ id: 'net_default', name: 'Rede padrão', role: 'admin', can: ['network.view', 'scan.run', 'network.manage'] }],
 };
 
 const devices: Device[] = [
@@ -62,6 +62,10 @@ function server(opts: { needsAdmin?: boolean } = {}) {
     if (url.endsWith('/agents')) return json({ agents: [{ id: 'agt_1', status: 'online', connected: true, buffered: 0 }] });
     if (url.endsWith('/scan')) return json({ error: 'no_agent' }, 409);
     if (url === '/api/me/prefs') return json({ prefs: {} });
+    if (url === '/api/networks/net_default' && init?.method === 'PUT') {
+      const { name } = JSON.parse(String(init.body)) as { name: string };
+      return json({ id: 'net_default', name });
+    }
     if (url.endsWith('/auto-scan')) {
       if (init?.method === 'PUT') autoScan = (JSON.parse(String(init.body)) as { enabled: boolean }).enabled;
       return json({ enabled: autoScan });
@@ -175,5 +179,19 @@ describe('App', () => {
     await waitFor(() => expect(sw).toHaveTextContent('Repetição desligada'));
     expect(screen.getByTestId('agent-card-title')).toHaveTextContent('Pausado');
     expect(fetchFn).toHaveBeenCalledWith('/api/networks/net_default/auto-scan', expect.objectContaining({ method: 'PUT' }));
+  });
+
+  it('renomeia a rede pelo menu do seletor', async () => {
+    render(<App fetchFn={server()} />);
+    fireEvent.change(await screen.findByLabelText('Usuário'), { target: { value: 'andre' } });
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'senha-certa-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Rede: Rede padrão' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Renomear esta rede…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Renomear rede' });
+    fireEvent.change(within(dialog).getByLabelText('Nome da rede'), { target: { value: 'Casa Curitiba' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByRole('button', { name: 'Rede: Casa Curitiba' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Renomear rede' })).not.toBeInTheDocument();
   });
 });

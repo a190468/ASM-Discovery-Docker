@@ -42,6 +42,9 @@ type Heartbeat struct {
 	// (ms Unix); ScanIntervalSeconds, o intervalo dela. 0 = sem agendamento.
 	NextScanAt          int64 `json:"next_scan_at,omitempty"`
 	ScanIntervalSeconds int   `json:"scan_interval_seconds,omitempty"`
+	// AutoScanPaused: a varredura automática está desligada pela política do
+	// servidor (interruptor "Repetir a cada 10 min" da UI).
+	AutoScanPaused bool `json:"auto_scan_paused,omitempty"`
 }
 
 // Atividades do agente (Heartbeat.Activity).
@@ -114,6 +117,10 @@ type Policy struct {
 	MaxConcurrentConns  int      `json:"max_concurrent_conns,omitempty"`
 	AllowedPorts        []int    `json:"allowed_ports,omitempty"`
 	ActiveScanEnabled   bool     `json:"active_scan_enabled"`
+	// AutoScanPaused desliga a varredura automática do scheduler local (o
+	// interruptor de repetição da v0.8.5). Só restringe: "Varrer agora"
+	// continua valendo.
+	AutoScanPaused bool `json:"auto_scan_paused,omitempty"`
 }
 
 // Ping pede um RESULT kind=pong. Serve para provar o caminho assinado de ponta a ponta.

@@ -126,6 +126,7 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 		Broker:       broker,
 		CookieSecure: ac.CookieSecure,
 		TrustProxy:   ac.TrustProxy,
+		SupportEmail: ac.SupportEmail,
 	}
 	if hub != nil {
 		opts.Agents = hub

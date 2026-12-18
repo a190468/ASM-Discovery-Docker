@@ -1,7 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { AgentView } from '../api';
 import { sidebarLabel, useLang } from '../i18n/i18n';
 import { monitorState } from '../monitor';
+import ic_aparelhos from '../assets/sidebar/aparelhos.png';
+import ic_indicadores from '../assets/sidebar/indicadores.png';
+import ic_historico from '../assets/sidebar/historico.png';
+import ic_probe from '../assets/sidebar/probe.png';
+import ic_analisar from '../assets/sidebar/analisar.png';
+import ic_scan from '../assets/sidebar/scan.png';
+import ic_comparar from '../assets/sidebar/comparar.png';
+import ic_exportar from '../assets/sidebar/exportar.png';
+import ic_oui from '../assets/sidebar/oui.png';
+import ic_riscos from '../assets/sidebar/riscos.png';
+import ic_autorizados from '../assets/sidebar/autorizados.png';
+import ic_roteador from '../assets/sidebar/roteador.png';
+import ic_isolamento from '../assets/sidebar/isolamento.png';
+import ic_guia from '../assets/sidebar/guia.png';
+import ic_consumo from '../assets/sidebar/consumo.png';
+import appIcon from '../assets/sidebar/app.png';
+import sparkle from '../assets/sidebar/sparkle.png';
 
 export type View = 'aparelhos' | 'historico' | 'autorizados';
 
@@ -30,6 +47,25 @@ const layout: string[] = [
 ];
 const enabled = new Set<string>(['aparelhos', 'historico', 'autorizados']);
 
+/** Ícones da SidebarView.IconData do original (PNG 2x, desenhados a 18 px). */
+const icons: Record<string, string> = {
+  aparelhos: ic_aparelhos,
+  indicadores: ic_indicadores,
+  historico: ic_historico,
+  probe: ic_probe,
+  analisar: ic_analisar,
+  scan: ic_scan,
+  comparar: ic_comparar,
+  exportar: ic_exportar,
+  oui: ic_oui,
+  riscos: ic_riscos,
+  autorizados: ic_autorizados,
+  roteador: ic_roteador,
+  isolamento: ic_isolamento,
+  guia: ic_guia,
+  consumo: ic_consumo,
+};
+
 interface Props {
   view: View;
   onView: (v: View) => void;
@@ -41,72 +77,97 @@ interface Props {
   approvalBadge?: number;
   /** Hora da última varredura aplicada (nota embaixo do cartão). */
   lastScanAt?: string;
+  /** Interruptor de repetição da rede; false mostra "Pausado". */
+  autoScan?: boolean;
 }
 
-export function Sidebar({ view, onView, total, newCount, agents, syncing, approvalBadge = 0, lastScanAt }: Props) {
+/**
+ * Barra lateral no desenho da SidebarView da v0.8.5: cabeçalho com o ícone do
+ * app, seções em cinza, itens com ícone azul e o selecionado num azul claro
+ * (RGB 30,123,255 a 14%; o Xojo guarda o alfa como transparência, 219 = 86%
+ * transparente).
+ */
+export function Sidebar({ view, onView, total, newCount, agents, syncing, approvalBadge = 0, lastScanAt, autoScan = true }: Props) {
   const { t, lang } = useLang();
+  const monitoring = agents.some((a) => a.connected);
   return (
-    <nav aria-label="Menu" className="flex w-60 shrink-0 flex-col border-r border-[#DCDCE1] bg-[#F5F5F7]">
-      <div className="flex items-center gap-2 px-4 pt-5 pb-3 text-[12px] text-[#6E6E73]">
-        <span className={`h-2 w-2 rounded-full ${total > 0 ? 'bg-[#30D158]' : 'bg-[#C7C7CC]'}`} />
-        {total > 0 ? `${total}${t(' aparelhos na rede')}` : t('Rede local')}
+    <nav aria-label="Menu" className="flex w-[228px] shrink-0 flex-col border-r border-[#D2D2D7] bg-[#EDEDF0]">
+      <div className="flex items-center gap-2.5 px-4 pt-3.5 pb-2">
+        <img src={appIcon} alt="" width={40} height={40} className="h-10 w-10 shrink-0" />
+        <div className="min-w-0">
+          <div className="truncate text-[15px] leading-5 font-bold text-[#1D1D1F]">ASM - Discovery</div>
+          <div className="flex items-center gap-1.5 text-[11.5px] text-[#86868B]">
+            <span className={`h-[6.5px] w-[6.5px] shrink-0 rounded-full ${monitoring ? 'bg-[#30D158]' : 'bg-[#8E8E93]'}`} />
+            <span className="truncate">{total > 0 ? `${total}${t(' aparelhos na rede')}` : t('Rede local')}</span>
+          </div>
+        </div>
       </div>
-      <ul className="flex-1 overflow-y-auto px-2 pb-3">
-        {layout.map((entry) => {
-          const [kind, key] = entry.split('|');
+      <ul className="flex-1 overflow-y-auto pb-3">
+        {layout.map((entry, i) => {
+          const [kind, key, mark] = entry.split('|');
           if (kind === 'S') {
             return (
-              <li key={entry} className="px-2 pt-4 pb-1 text-[10.5px] font-semibold tracking-wide text-[#86868B]">
+              <li
+                key={entry}
+                className={`flex items-center gap-1.5 px-5 pb-1.5 text-[10.5px] font-bold tracking-wide text-[#8A8A8E] ${i === 0 ? 'pt-2' : 'pt-4'}`}
+              >
                 {sidebarLabel(lang, entry)}
+                {mark === 'ia' && <img src={sparkle} alt="" width={12} height={12} className="h-3 w-3" />}
               </li>
             );
           }
           const on = enabled.has(key ?? '');
           const selected = on && view === key;
           return (
-            <li key={entry}>
+            <li key={entry} className="px-2.5 pb-0.5">
               <button
                 type="button"
                 disabled={!on}
                 aria-current={selected ? 'page' : undefined}
                 title={on ? undefined : t('Chega num próximo marco')}
                 onClick={() => on && onView(key as View)}
-                className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[13px] ${
+                className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[13px] ${
                   selected
-                    ? 'bg-[rgba(30,123,255,0.86)] font-medium text-white'
+                    ? 'bg-[rgba(30,123,255,0.14)] font-semibold text-[#1E7BFF]'
                     : on
-                      ? 'text-[#1D1D1F] hover:bg-[#E8E8ED]'
-                      : 'cursor-default text-[#C7C7CC]'
+                      ? 'text-[#1D1D1F] hover:bg-black/5 active:bg-[rgba(30,123,255,0.22)]'
+                      : 'cursor-default text-[#1D1D1F] opacity-60'
                 }`}
               >
-                <span>{sidebarLabel(lang, entry)}</span>
+                {icons[key ?? ''] && <img src={icons[key ?? '']} alt="" width={18} height={18} className="h-[18px] w-[18px] shrink-0" />}
+                <span className="min-w-0 flex-1 truncate">{sidebarLabel(lang, entry)}</span>
                 {key === 'aparelhos' &&
                   (newCount > 0 ? (
-                    <span className="rounded-full bg-[#E3F7E8] px-1.5 text-[10.5px] font-semibold text-[#1F8A3B]">
+                    <Chip tone="green">
                       {newCount}
                       {t(newCount === 1 ? ' novo' : ' novos')}
-                    </span>
+                    </Chip>
                   ) : (
-                    <span className={`text-[11px] ${selected ? 'text-white/80' : 'text-[#86868B]'}`}>{total}</span>
+                    <span className="text-[12px] font-normal text-[#86868B]">{total}</span>
                   ))}
                 {key === 'autorizados' && approvalBadge > 0 && (
-                  <span
-                    aria-label={t('Aparelhos a decidir')}
-                    className="rounded-full bg-[#FFF2DF] px-1.5 text-[10.5px] font-semibold text-[#C46A00]"
-                  >
+                  <Chip tone="orange" label={t('Aparelhos a decidir')}>
                     {approvalBadge}
-                  </span>
+                  </Chip>
                 )}
-                {key === 'scan' && (
-                  <span className="rounded-full bg-[#FFF2DF] px-1.5 text-[10px] font-semibold text-[#C46A00]">{t('intrusivo')}</span>
-                )}
+                {key === 'scan' && <Chip tone="orange">{t('intrusivo')}</Chip>}
               </button>
             </li>
           );
         })}
       </ul>
-      <AgentCard agents={agents} syncing={syncing} lastScanAt={lastScanAt} />
+      <AgentCard agents={agents} syncing={syncing} lastScanAt={lastScanAt} autoScan={autoScan} />
     </nav>
+  );
+}
+
+/** Selo arredondado (DrawChip do original): 10 px em negrito, 18 px de altura. */
+function Chip({ tone, label, children }: { tone: 'green' | 'orange'; label?: string; children: ReactNode }) {
+  const c = tone === 'green' ? 'bg-[#E3F7E8] text-[#1F8A3B]' : 'bg-[#FFF2DF] text-[#C46A00]';
+  return (
+    <span aria-label={label} className={`inline-flex h-[18px] shrink-0 items-center rounded-full px-[7px] text-[10px] font-bold ${c}`}>
+      {children}
+    </span>
   );
 }
 
@@ -115,10 +176,20 @@ export function Sidebar({ view, onView, total, newCount, agents, syncing, approv
  * atual do agente e a barra até a próxima varredura automática, com a nota
  * "agente · última: HH:MM" embaixo.
  */
-function AgentCard({ agents, syncing, lastScanAt }: { agents: AgentView[]; syncing: boolean; lastScanAt?: string }) {
+function AgentCard({
+  agents,
+  syncing,
+  lastScanAt,
+  autoScan,
+}: {
+  agents: AgentView[];
+  syncing: boolean;
+  lastScanAt?: string;
+  autoScan: boolean;
+}) {
   const { t, lang } = useLang();
   const now = useNow(15_000);
-  const st = monitorState(agents, syncing, now, lang);
+  const st = monitorState(agents, syncing, now, lang, autoScan);
   const host = agents.find((a) => a.connected)?.hostname;
   const last = lastScanAt
     ? new Date(lastScanAt).toLocaleTimeString(lang === 'pt' ? 'pt-BR' : 'en', { hour: '2-digit', minute: '2-digit' })
@@ -159,7 +230,7 @@ function AgentCard({ agents, syncing, lastScanAt }: { agents: AgentView[]; synci
       {(host || last) && (
         <div className="mt-1.5 truncate px-1 text-[10.5px] text-[#A1A1A6]">
           {host}
-          {last && `${t(' · última: ')}${last}`}
+          {last && `${host ? t(' · última: ') : t(' · última: ').replace(/^ · /, '')}${last}`}
         </div>
       )}
     </div>

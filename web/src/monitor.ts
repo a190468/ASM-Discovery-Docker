@@ -16,9 +16,9 @@ export interface MonitorState {
  * Regras do MainWindow.UpdateSidebarStatus da v0.8.5, com o agente remoto no
  * lugar do app: varrendo, sondando portas, ou monitorando com a barra até a
  * próxima varredura automática. Agente offline e buffer sincronizando são da
- * versão web.
+ * versão web. Com a repetição desligada (autoScan false), fica "Pausado".
  */
-export function monitorState(agents: AgentView[], uiScanning: boolean, now: number, lang: Lang): MonitorState {
+export function monitorState(agents: AgentView[], uiScanning: boolean, now: number, lang: Lang, autoScan = true): MonitorState {
   const t = (s: string) => translate(lang, s);
   const online = agents.find((a) => a.connected);
   if (!online) {
@@ -35,7 +35,17 @@ export function monitorState(agents: AgentView[], uiScanning: boolean, now: numb
   }
   const buffered = agents.reduce((n, a) => n + (a.buffered || 0), 0);
   if (buffered > 0) {
-    return { title: t('Agente online'), detail: `${t('sincronizando ')}${buffered}${t(' varreduras')}`, dot: 'green', progress: null, busy: true };
+    return {
+      title: t('Agente online'),
+      detail: `${t('sincronizando ')}${buffered}${t(' varreduras')}`,
+      dot: 'green',
+      progress: null,
+      busy: true,
+    };
+  }
+  // Interruptor "Repetição desligada" (MainWindow da v0.8.5: "Pausado").
+  if (!autoScan || online.auto_scan_paused) {
+    return { title: t('Pausado'), detail: t('Varredura automática desligada'), dot: 'grey', progress: null, busy: false };
   }
   if (!online.next_scan_at || !online.scan_interval_seconds) {
     // Agente antigo, sem scheduler: só diz que está online.

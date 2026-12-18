@@ -1,13 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api as makeApi, ApiError, type AgentView, type Api, type Device, type LiveEvent, type Me, type SessionLog as SessionLogData, type Summary } from './api';
+import {
+  api as makeApi,
+  ApiError,
+  type About,
+  type AgentView,
+  type Api,
+  type Device,
+  type LiveEvent,
+  type Me,
+  type SessionLog as SessionLogData,
+  type Summary,
+} from './api';
 import { AuthorizedView } from './components/AuthorizedView';
+import { AboutDialog, applyFont, BugDialog, FontDialog } from './components/Dialogs';
 import { DeviceList } from './components/DeviceList';
+import { EventsPanel } from './components/EventsPanel';
 import { HistoryView } from './components/HistoryView';
 import { SessionLog } from './components/SessionLog';
 import { Login, SetupNeeded } from './components/Login';
 import { Sidebar, type View } from './components/Sidebar';
 import { SummaryCards } from './components/SummaryCards';
-import { TopBar } from './components/TopBar';
+import { TopBar, type TopBarItem } from './components/TopBar';
 import { LangProvider, useLang } from './i18n/i18n';
 import { useLiveEvents } from './live';
 import { matchesFilter, matchesSearch, networkLabel, type Filter } from './model';
@@ -86,6 +99,51 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [approvalBadge, setApprovalBadge] = useState(0);
   const [sessionLog, setSessionLog] = useState<SessionLogData | null>(null);
   const [probeProgress, setProbeProgress] = useState<ProbeProgress | null>(null);
+  const [open, setOpen] = useState<TopBarItem | null>(null);
+  const [eventCount, setEventCount] = useState(0);
+  const [about, setAbout] = useState<About | null>(null);
+  const [font, setFont] = useState({ family: '', size: '' });
+  const [autoScan, setAutoScanState] = useState<boolean | null>(null);
+
+  // Fonte e tamanho do texto: preferência do usuário, gravada no servidor.
+  useEffect(() => {
+    api
+      .prefs()
+      .then((p) => {
+        const f = { family: p['ui.font'] ?? '', size: p['ui.zoom'] ?? '' };
+        setFont(f);
+        applyFont(f.family, f.size);
+      })
+      .catch(() => undefined);
+    return () => applyFont('', '');
+  }, [api]);
+
+  // Interruptor "Repetir a cada 10 min": escolha gravada no servidor, por rede.
+  useEffect(() => {
+    if (!networkId) return;
+    let alive = true;
+    setAutoScanState(null);
+    api
+      .autoScan(networkId)
+      .then((on) => alive && setAutoScanState(on))
+      .catch(() => alive && setAutoScanState(true));
+    return () => {
+      alive = false;
+    };
+  }, [api, networkId]);
+
+  const toggleAutoScan = async (on: boolean) => {
+    const before = autoScan;
+    setAutoScanState(on);
+    try {
+      setAutoScanState(await api.setAutoScan(networkId, on));
+    } catch (err) {
+      setAutoScanState(before);
+      if (err instanceof ApiError && err.status === 401) onLogout();
+      else if (err instanceof ApiError && err.status === 403) setNotice(t('Seu papel nesta rede não permite varrer.'));
+      else setNotice(t('Não foi possível mudar a repetição.'));
+    }
+  };
 
   const load = useCallback(async () => {
     if (!networkId) return;
@@ -100,6 +158,11 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         .approvals(networkId)
         .then((ap) => setApprovalBadge(ap.counts.pending + ap.counts.unrecognized))
         .catch(() => setApprovalBadge(0));
+      // Número de eventos não lidos sobre o sino; idem.
+      api
+        .events(networkId, '24h')
+        .then((ev) => setEventCount(ev.unread))
+        .catch(() => setEventCount(0));
       // Log da sessão no rodapé; idem.
       api
         .sessionLog(networkId)
@@ -149,6 +212,38 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     }
   }
 
+  function openItem(item: TopBarItem) {
+    if (item === open) {
+      setOpen(null);
+      return;
+    }
+    setOpen(item);
+    if ((item === 'sobre' || item === 'bug') && !about) {
+      api
+        .about()
+        .then(setAbout)
+        .catch(() => undefined);
+    }
+  }
+
+  async function saveFont(family: string, size: string) {
+    setFont({ family, size });
+    applyFont(family, size);
+    setOpen(null);
+    try {
+      await api.setPref('ui.font', family);
+      await api.setPref('ui.zoom', size === '13' ? '' : size);
+    } catch {
+      setNotice(t('Não consegui falar com o servidor.'));
+    }
+  }
+
+  const titles: Record<View, string> = {
+    aparelhos: t('Aparelhos'),
+    historico: t('Histórico'),
+    autorizados: t('Aparelhos autorizados'),
+  };
+
   async function logout() {
     try {
       await api.logout();
@@ -189,26 +284,54 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         syncing={scanning}
         approvalBadge={approvalBadge}
         lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at}
+        autoScan={autoScan !== false}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar
-          networks={me.networks}
-          networkId={networkId}
-          onNetwork={(id) => {
-            setNetworkId(id);
-            setSelected(null);
-          }}
-          canScan={network.can.includes('scan.run')}
-          scanning={scanning}
-          onScan={() => void scan()}
-          query={query}
-          onQuery={setQuery}
-          filter={filter}
-          onFilter={setFilter}
-          counts={counts}
-          username={me.user.username}
-          onLogout={() => void logout()}
-        />
+        <div className="relative">
+          <TopBar
+            title={titles[view]}
+            eventCount={eventCount}
+            eventsOpen={open === 'eventos'}
+            onItem={openItem}
+            networks={me.networks}
+            networkId={networkId}
+            onNetwork={(id) => {
+              setNetworkId(id);
+              setSelected(null);
+            }}
+            canScan={network.can.includes('scan.run')}
+            scanning={scanning}
+            onScan={() => void scan()}
+            autoScan={autoScan}
+            onAutoScan={(on) => void toggleAutoScan(on)}
+            query={query}
+            onQuery={setQuery}
+            filter={filter}
+            onFilter={setFilter}
+            counts={counts}
+            username={me.user.username}
+            onLogout={() => void logout()}
+          />
+          {open === 'eventos' && (
+            <EventsPanel
+              api={api}
+              networkId={networkId}
+              refreshKey={refreshKey}
+              onClose={() => setOpen(null)}
+              onUnread={setEventCount}
+              onDevice={(id) => {
+                setSelected(id);
+                setView('historico');
+                setOpen(null);
+              }}
+            />
+          )}
+        </div>
+        {open === 'fonte' && (
+          <FontDialog font={font.family} size={font.size} onSave={(f, z) => void saveFont(f, z)} onClose={() => setOpen(null)} />
+        )}
+        {open === 'sobre' && <AboutDialog about={about} onClose={() => setOpen(null)} />}
+        {open === 'bug' && <BugDialog about={about} onClose={() => setOpen(null)} />}
         <main className="flex-1 overflow-y-auto p-5">
           {notice && (
             <p role="status" className="mb-4 rounded-lg bg-[#FFF2DF] px-3 py-2 text-[13px] text-[#C46A00]">
@@ -226,7 +349,9 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
                   setSelected(id);
                   setView('historico');
                 }}
-                emptyText={devices.length === 0 ? t('Nenhum aparelho ainda. Clique em Varrer agora.') : t('Nenhum aparelho bate com a busca.')}
+                emptyText={
+                  devices.length === 0 ? t('Nenhum aparelho ainda. Clique em Varrer agora.') : t('Nenhum aparelho bate com a busca.')
+                }
               />
             </div>
           ) : view === 'autorizados' ? (

@@ -1,7 +1,13 @@
 # Atalhos locais. O CI (.github/workflows/ci.yml) roda os mesmos passos.
-.PHONY: test test-contract test-go test-web lint lint-go lint-web web-embed dev-web dev-demo test-e2e smoke images up down
+.PHONY: test test-contract test-go test-web lint lint-go lint-web web-embed dev-web dev-demo test-e2e smoke images up down version
 
 GO_MODULES := proto server agent
+
+# Versão e commit gravados nas imagens (scripts/versao.sh). Dá para forçar:
+# make up ASM_VERSION=v1.0.0 ASM_COMMIT=abc1234
+ASM_VERSION ?= $(shell scripts/versao.sh | sed -n 's/^ASM_VERSION=//p')
+ASM_COMMIT ?= $(shell scripts/versao.sh | sed -n 's/^ASM_COMMIT=//p')
+export ASM_VERSION ASM_COMMIT
 
 test: test-go test-web
 
@@ -49,8 +55,14 @@ smoke:
 	scripts/compose-smoke.sh
 
 images:
-	docker buildx build -f server/Dockerfile --platform linux/amd64,linux/arm64 .
-	docker buildx build -f agent/Dockerfile --platform linux/amd64,linux/arm64 .
+	docker buildx build -f server/Dockerfile --platform linux/amd64,linux/arm64 \
+	  --build-arg VERSION=$(ASM_VERSION) --build-arg COMMIT=$(ASM_COMMIT) .
+	docker buildx build -f agent/Dockerfile --platform linux/amd64,linux/arm64 \
+	  --build-arg VERSION=$(ASM_VERSION) --build-arg COMMIT=$(ASM_COMMIT) .
+
+# Mostra a versão e o commit que o próximo build vai gravar.
+version:
+	@echo "ASM_VERSION=$(ASM_VERSION)"; echo "ASM_COMMIT=$(ASM_COMMIT)"
 
 up:
 	docker compose up -d --build

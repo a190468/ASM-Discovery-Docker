@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -36,6 +37,8 @@ type agentConfig struct {
 	CookieSecure string
 	// TrustProxy: IP de origem pelo X-Forwarded-For (ASM_TRUST_PROXY=1).
 	TrustProxy bool
+	// SupportEmail: contato em Relatar problema (ASM_SUPPORT_EMAIL).
+	SupportEmail string
 }
 
 func agentConfigFromEnv(getenv func(string) string) agentConfig {
@@ -46,6 +49,7 @@ func agentConfigFromEnv(getenv func(string) string) agentConfig {
 		BootstrapDir:   getenv("ASM_BOOTSTRAP_DIR"),
 		CookieSecure:   getenv("ASM_COOKIE_SECURE"),
 		TrustProxy:     getenv("ASM_TRUST_PROXY") == "1" || getenv("ASM_TRUST_PROXY") == "true",
+		SupportEmail:   getenv("ASM_SUPPORT_EMAIL"),
 	}
 	if c.Addr == "" {
 		c.Addr = defaultAgentAddr
@@ -65,6 +69,12 @@ func agentConfigFromEnv(getenv func(string) string) agentConfig {
 }
 
 // setupAgents prepara CA, chave de comando, hub e o listener TLS de agentes.
+// policySource é a parte do Control que monta a política de cada agente.
+type policySource interface {
+	SetBasePolicy(p proto.Policy)
+	AgentPolicy(ctx context.Context, agentID string, base proto.Policy) proto.Policy
+}
+
 func setupAgents(c agentConfig, sink agents.Sink, logger *slog.Logger) (*agents.Hub, *http.Server, error) {
 	pkiDir := filepath.Join(c.DataDir, "pki")
 	ca, err := crypto.LoadOrCreateCA(pkiDir)
@@ -81,10 +91,17 @@ func setupAgents(c agentConfig, sink agents.Sink, logger *slog.Logger) (*agents.
 		return nil, nil, fmt.Errorf("certificado do servidor: %w", err)
 	}
 	tokens := agents.NewTokens(nil)
-	hub, err := agents.New(agents.Options{
+	opts := agents.Options{
 		CA: ca, Signer: signer, Tokens: tokens, Logger: logger, Sink: sink,
 		Policy: proto.Policy{ScanIntervalSeconds: 600, ActiveScanEnabled: false},
-	})
+	}
+	// A pausa da varredura automática é por rede: o Control ajusta a política
+	// de cada agente e a reenvia quando o interruptor muda.
+	if ps, ok := sink.(policySource); ok {
+		ps.SetBasePolicy(opts.Policy)
+		opts.PolicyFor = ps.AgentPolicy
+	}
+	hub, err := agents.New(opts)
 	if err != nil {
 		return nil, nil, err
 	}

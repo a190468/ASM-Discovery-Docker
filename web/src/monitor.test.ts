@@ -19,8 +19,21 @@ describe('cartão de Monitoramento (UpdateSidebarStatus do v0.8.5)', () => {
   });
 
   it('menos de 1 min: "em instantes"', () => {
-    const s = monitorState([agent({ activity: 'idle', scan_interval_seconds: 600, next_scan_at: '2026-12-18T10:00:30Z' })], false, now, 'pt');
+    const s = monitorState(
+      [agent({ activity: 'idle', scan_interval_seconds: 600, next_scan_at: '2026-12-18T10:00:30Z' })],
+      false,
+      now,
+      'pt',
+    );
     expect(s.detail).toBe('Próxima varredura em instantes');
+  });
+
+  it('repetição desligada: "Pausado" sem barra, mas a etapa atual ainda vence', () => {
+    const idle = agent({ activity: 'idle', scan_interval_seconds: 600, next_scan_at: '2026-12-18T10:06:00Z' });
+    const s = monitorState([idle], false, now, 'pt', false);
+    expect([s.title, s.detail, s.dot, s.progress]).toEqual(['Pausado', 'Varredura automática desligada', 'grey', null]);
+    expect(monitorState([{ ...idle, auto_scan_paused: true }], false, now, 'en').title).toBe('Paused');
+    expect(monitorState([agent({ activity: 'scanning' })], false, now, 'pt', false).title).toBe('Varrendo…');
   });
 
   it('etapa atual: varrendo e sondando portas', () => {

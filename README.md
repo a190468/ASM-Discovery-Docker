@@ -27,11 +27,18 @@ Raspberry Pi). No Docker Desktop (macOS/Windows) os containers sobem, mas o agen
 enxerga a LAN.
 
 ```bash
-docker compose up -d --build
+make up                               # docker compose up -d --build, com versão e commit
 curl http://localhost:8080/healthz
-# {"status":"ok","version":"dev","commit":"unknown","time":"..."}
+# {"status":"ok","version":"0.0.0-dev.18","commit":"1d8a47d","time":"..."}
 scripts/primeiro-acesso.sh            # cria o administrador (pede a senha sem eco)
 ```
+
+O `make up` grava nas imagens a versão e o commit do checkout (`scripts/versao.sh`):
+`git describe` quando há tag, senão `0.0.0-dev.<nº de commits>`, com `-dirty` se houver
+alteração não commitada. Elas aparecem em **Sobre**, no `/healthz` e nos logs. Um
+`docker compose up -d --build` direto continua funcionando, mas grava `dev`/`unknown`; para
+usá-lo com a versão, rode antes `export $(scripts/versao.sh)`. `make version` mostra o que
+será gravado. Cada versão vira uma tag de imagem nova; `docker image prune` limpa as antigas.
 
 Depois abra `http://<host>:8080` e entre com o usuário criado. O primeiro acesso é pela
 linha de comando, de propósito: a interface web nunca aceita criar o primeiro administrador,
@@ -66,6 +73,9 @@ e `SameSite=Strict`, que sai `Secure` quando a requisição chega por HTTPS (pro
 com `X-Forwarded-Proto: https`). Atrás de proxy, use `ASM_TRUST_PROXY=1` para a auditoria
 registrar o IP real do cliente; `ASM_COOKIE_SECURE=true` força o `Secure`. Em HTTP puro
 o login trafega sem criptografia: fora da rede de gestão, ponha um proxy TLS na frente.
+
+`ASM_SUPPORT_EMAIL` define o e-mail que aparece em "Relatar um problema" (botão do inseto
+na barra superior). Sem ele, a janela só mostra a versão.
 
 Para ver a interface sem uma LAN de verdade, `make dev-demo` sobe o servidor com uma rede
 de demonstração (usuário `admin`, senha `senha-demo-123`).

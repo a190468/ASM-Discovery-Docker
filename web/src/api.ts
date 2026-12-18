@@ -83,6 +83,39 @@ export interface AgentView {
   activity?: 'idle' | 'scanning' | 'probing';
   next_scan_at?: string;
   scan_interval_seconds?: number;
+  /** O agente confirmou a pausa da varredura automática. */
+  auto_scan_paused?: boolean;
+}
+
+/** Linha do painel de eventos (sino da barra superior). */
+export interface EventLine extends HistoryLine {
+  unread: boolean;
+}
+
+/** Eventos de um aparelho no painel do sino (EventTimelineView do original). */
+export interface EventGroup {
+  device_id: string;
+  name: string;
+  ip: string;
+  mac: string;
+  absent: boolean;
+  unread: number;
+  lines: EventLine[];
+}
+
+export interface EventsResponse {
+  groups: EventGroup[];
+  unread: number;
+  read_until: string;
+  newest?: string;
+}
+
+/** GET /api/about: janelas Sobre e Relatar problema. */
+export interface About {
+  version: string;
+  commit: string;
+  schema_version: number;
+  support_email?: string;
 }
 
 export interface HistoryLine {
@@ -246,6 +279,17 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
       call<{ lines: HistoryLine[] }>(fetchFn, 'GET', `/api/devices/${encodeURIComponent(device)}/history?period=${period}`).then(
         (r) => r.lines,
       ),
+    autoScan: (net: string) =>
+      call<{ enabled: boolean }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/auto-scan`).then((r) => r.enabled),
+    setAutoScan: (net: string, enabled: boolean) =>
+      call<{ enabled: boolean }>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/auto-scan`, { enabled }).then((r) => r.enabled),
+    about: () => call<About>(fetchFn, 'GET', '/api/about'),
+    prefs: () => call<{ prefs: Record<string, string> }>(fetchFn, 'GET', '/api/me/prefs').then((r) => r.prefs),
+    setPref: (key: string, value: string) => call<void>(fetchFn, 'PUT', '/api/me/prefs', { key, value }),
+    events: (net: string, period: '24h' | '7d') =>
+      call<EventsResponse>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/events?period=${period}`),
+    markEventsRead: (net: string, until: string) =>
+      call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/events/read`, { until }),
     approvals: (net: string) => call<Approvals>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/approvals`),
     approveAll: (net: string, body: { approved_by: string; technician: string; note: string }) =>
       call<{ device_count: number }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/approvals/baseline`, body),

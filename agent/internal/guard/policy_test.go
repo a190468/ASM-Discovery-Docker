@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/a190468/asm-discovery-docker/proto"
 )
 
 func writeFile(t *testing.T, content string) string {
@@ -92,5 +94,17 @@ func TestResolveRejectsInvalid(t *testing.T) {
 		if _, err := p.Resolve(nil); err == nil {
 			t.Errorf("%+v deveria falhar", p)
 		}
+	}
+}
+
+func TestIntersectCarriesAutoScanPause(t *testing.T) {
+	var local Effective
+	eff, err := local.Intersect(proto.Policy{ScanIntervalSeconds: 600, AutoScanPaused: true})
+	if err != nil || !eff.AutoScanPaused {
+		t.Fatalf("pausa não passou: %+v, %v", eff, err)
+	}
+	eff, err = eff.Intersect(proto.Policy{ScanIntervalSeconds: 600})
+	if err != nil || eff.AutoScanPaused {
+		t.Fatalf("pausa não saiu: %+v, %v", eff, err)
 	}
 }

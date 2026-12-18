@@ -67,9 +67,29 @@ test('login e lista de aparelhos agrupada', async ({ page, context }) => {
   await page.getByRole('button', { name: 'Últimos 7 dias' }).click();
   await expect(page.getByTestId('history')).toContainText('Apareceu na rede pela primeira vez');
 
+  // Botões da barra superior: eventos e Sobre.
+  await page.getByTestId('topbar-eventos').click();
+  await expect(page.getByTestId('events-panel')).toBeVisible();
+  await page.getByTestId('events-panel').getByRole('button', { name: 'Últimos 7 dias →' }).click();
+  await expect(page.getByTestId('events-panel')).toContainText('Apareceu na rede pela primeira vez');
+  await page.keyboard.press('Escape');
+  await page.getByTestId('topbar-sobre').click();
+  await expect(page.getByTestId('about-rows')).toContainText('Versão do banco');
+  await page.keyboard.press('Escape');
+
+  // Interruptor de repetição: desliga, sobrevive ao recarregar e religa.
+  const sw = page.getByTestId('auto-scan');
+  await expect(sw).toHaveAttribute('aria-checked', 'true');
+  await sw.click();
+  await expect(sw).toHaveAccessibleName('Repetição desligada');
+  await page.reload();
+  await expect(page.getByTestId('auto-scan')).toHaveAttribute('aria-checked', 'false');
+  await page.getByTestId('auto-scan').click();
+  await expect(page.getByTestId('auto-scan')).toHaveAttribute('aria-checked', 'true');
+
   // PT/EN na hora e logout.
-  await page.getByRole('button', { name: 'EN' }).click();
-  await expect(page.getByRole('button', { name: 'Last 7 days' })).toBeVisible();
+  await page.getByRole('button', { name: 'Idioma: Português' }).click();
+  await expect(page.getByTestId('auto-scan')).toHaveAccessibleName('Repeat every 10 min');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   expect((await page.request.get('/api/me')).status()).toBe(401);

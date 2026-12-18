@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Api, Device, EventsResponse } from '../api';
+import { EVENT_HELP, eventHint } from '../eventHelp';
 import { eventTime, eventTone, toneColor } from '../events';
 import { translateLine, useLang } from '../i18n/i18n';
 import { displayName } from '../model';
@@ -16,6 +17,9 @@ interface Props {
   onUnread: (n: number) => void;
   /** Aparelhos da rede, para usar o mesmo nome da lista. */
   devices?: Device[];
+  /** Faixa de ajuda aberta (preferência ui.events_help do usuário). */
+  helpOpen?: boolean;
+  onHelpOpen?: (open: boolean) => void;
 }
 
 /**
@@ -23,11 +27,26 @@ interface Props {
  * aparelho, o mais recente primeiro, com os não lidos em negrito, "Marcar
  * tudo como lido" e a troca entre 24 h e 7 dias.
  */
-export function EventsPanel({ api, networkId, refreshKey, onClose, onDevice, onUnread, devices = [] }: Props) {
+export function EventsPanel({
+  api,
+  networkId,
+  refreshKey,
+  onClose,
+  onDevice,
+  onUnread,
+  devices = [],
+  helpOpen = false,
+  onHelpOpen,
+}: Props) {
   const { t, lang } = useLang();
   const [period, setPeriod] = useState<'24h' | '7d'>('24h');
   const [data, setData] = useState<EventsResponse | null>(null);
   const [failed, setFailed] = useState(false);
+  const [help, setHelpState] = useState(helpOpen);
+  const setHelp = (open: boolean) => {
+    setHelpState(open);
+    onHelpOpen?.(open);
+  };
 
   const byId = new Map(devices.map((d) => [d.id, d]));
   // Mesmo nome da lista (NameFor da v0.8.5). Sem nome, a lista mostra o tipo
@@ -83,14 +102,28 @@ export function EventsPanel({ api, networkId, refreshKey, onClose, onDevice, onU
         <span className="text-[11.5px] text-[#6E6E73]">{range}</span>
         <button
           type="button"
+          onClick={() => setHelp(!help)}
+          aria-pressed={help}
+          aria-label={t('Ajuda: o que significa cada evento')}
+          title={t('Ajuda: o que significa cada evento')}
+          data-testid="events-help-button"
+          className={`ml-auto flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-bold ${
+            help ? 'bg-[#1E7BFF] text-white' : 'bg-[#F0F0F3] text-[#6E6E73] hover:bg-[#E5E5EA]'
+          }`}
+        >
+          ?
+        </button>
+        <button
+          type="button"
           onClick={onClose}
           aria-label={t('Fechar')}
-          className="ml-auto flex h-6 w-6 items-center justify-center rounded-full bg-[#F0F0F3] text-[13px] text-[#6E6E73] hover:bg-[#E5E5EA]"
+          className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F0F0F3] text-[13px] text-[#6E6E73] hover:bg-[#E5E5EA]"
         >
           ×
         </button>
       </header>
       <div className="min-h-[70px] flex-1 overflow-y-auto py-2">
+        {help && <EventsHelp kinds={new Set(data?.groups.flatMap((g) => g.lines.map((l) => l.kind)) ?? [])} />}
         {failed && <p className="px-[18px] py-4 text-[12px] text-[#D70015]">{t('Não consegui falar com o servidor.')}</p>}
         {data && data.groups.length === 0 && (
           <p className="px-[18px] py-4 text-[12px] text-[#6E6E73]">{`${t('Nenhum evento ')}${range}.`}</p>
@@ -137,7 +170,11 @@ export function EventsPanel({ api, networkId, refreshKey, onClose, onDevice, onU
                 {g.lines.map((l, i) => {
                   const tone = eventTone(l);
                   return (
-                    <li key={i} className={`ml-[26px] rounded-[10px] py-[3px] pr-2 pl-2 ${tone === 3 ? 'bg-[#FFF4E0]' : ''}`}>
+                    <li
+                      key={i}
+                      title={eventHint(l.kind, lang)}
+                      className={`ml-[26px] rounded-[10px] py-[3px] pr-2 pl-2 ${tone === 3 ? 'bg-[#FFF4E0]' : ''}`}
+                    >
                       <div className={`flex items-start gap-1.5 text-[11.5px] ${l.unread ? 'font-bold text-[#1D1D1F]' : 'text-[#6E6E73]'}`}>
                         <span className="mt-[5px] h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: toneColor[tone] }} />
                         <span>
@@ -167,5 +204,67 @@ export function EventsPanel({ api, networkId, refreshKey, onClose, onDevice, onU
         </button>
       </footer>
     </section>
+  );
+}
+
+/**
+ * Faixa de ajuda no topo do painel (botão "?"): o que é a letra, o que as
+ * cores querem dizer e, para os tipos de evento que aparecem na lista agora,
+ * o que aconteceu e o que fazer. Para técnico de campo, sem jargão.
+ */
+function EventsHelp({ kinds }: { kinds: Set<string> }) {
+  const { t, lang } = useLang();
+  const present = EVENT_HELP.filter((h) => h.kinds.some((k) => kinds.has(k)));
+  return (
+    <div
+      className="mx-3 mb-2 rounded-[10px] bg-[#F2F7FF] px-3 py-2.5 text-[11.5px] leading-[1.45] text-[#1D1D1F]"
+      data-testid="events-help"
+    >
+      <ul className="space-y-1">
+        <li className="flex gap-2">
+          <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#EDEDF0] text-[10px] font-bold text-[#6E6E73]">
+            A
+          </span>
+          <span>{t('A letra é a inicial do nome do aparelho; sem nome, vem do tipo. Clique no aparelho para ver o histórico.')}</span>
+        </li>
+        <li className="flex gap-2">
+          <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#FFE5E3] text-[10px] font-bold text-[#D70015]">
+            A
+          </span>
+          <span>{t('Vermelho: algo novo que pede atenção. Cinza: aviso do dia a dia. Negrito: ainda não visto.')}</span>
+        </li>
+        <li className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-[26px] text-[#3A3A3C]">
+          {(
+            [
+              [1, t('atenção')],
+              [3, t('vaivém, quase sempre ruído')],
+              [2, t('boa notícia')],
+              [0, t('informação')],
+            ] as const
+          ).map(([tone, text]) => (
+            <span key={tone} className="flex items-center gap-1">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: toneColor[tone] }} />
+              {text}
+            </span>
+          ))}
+        </li>
+      </ul>
+      {present.length > 0 && (
+        <dl className="mt-2 space-y-1.5 border-t border-[#DCE6F5] pt-2">
+          {present.map((h) => (
+            <div key={h.kinds[0]}>
+              <dt className="flex items-center gap-1.5 font-bold">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: toneColor[h.tone] }} />
+                {h.title[lang]}
+              </dt>
+              <dd className="pl-3 text-[#3A3A3C]">
+                {h.what[lang]} <span className="font-semibold text-[#1D1D1F]">{t('O que fazer: ')}</span>
+                {h.todo[lang]}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
   );
 }

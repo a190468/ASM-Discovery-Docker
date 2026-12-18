@@ -107,6 +107,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [eventCount, setEventCount] = useState(0);
   const [about, setAbout] = useState<About | null>(null);
   const [font, setFont] = useState({ family: '', size: '' });
+  const [eventsHelp, setEventsHelp] = useState(false);
   const [autoScan, setAutoScanState] = useState<boolean | null>(null);
   const [riskKey, setRiskKey] = useState(0);
   const [riskChecking, setRiskChecking] = useState(false);
@@ -117,6 +118,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
       .prefs()
       .then((p) => {
         const f = { family: p['ui.font'] ?? '', size: p['ui.zoom'] ?? '' };
+        setEventsHelp(p['ui.events_help'] === '1');
         setFont(f);
         applyFont(f.family, f.size);
       })
@@ -338,6 +340,11 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               networkId={networkId}
               refreshKey={refreshKey}
               devices={devices}
+              helpOpen={eventsHelp}
+              onHelpOpen={(on) => {
+                setEventsHelp(on);
+                api.setPref('ui.events_help', on ? '1' : '').catch(() => undefined);
+              }}
               onClose={() => setOpen(null)}
               onUnread={setEventCount}
               onDevice={(id) => {

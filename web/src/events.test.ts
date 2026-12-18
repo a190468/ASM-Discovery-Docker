@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { EVENT_HELP } from './eventHelp';
 import { eventTime, eventTone } from './events';
 
 describe('eventTone', () => {
@@ -21,5 +22,16 @@ describe('eventTime', () => {
     const iso = new Date(2026, 10, 16, 19, 26).toISOString();
     expect(eventTime(iso, now, 'pt')).toBe('16/11 19:26');
     expect(eventTime(iso, now, 'en')).toBe('11/16 19:26');
+  });
+});
+
+describe('ajuda dos eventos', () => {
+  it('a cor de cada texto da ajuda é a mesma da bolinha no painel', () => {
+    for (const h of EVENT_HELP) {
+      for (const kind of h.kinds) {
+        const yellow = kind.endsWith('_flapping');
+        expect([kind, eventTone({ kind, yellow })]).toEqual([kind, h.tone]);
+      }
+    }
   });
 });

@@ -516,3 +516,27 @@ func (s *SessionScan) add(l *ScanLog) {
 
 // SchemaVersion é a versão do schema do banco (PRAGMA user_version).
 func (e *Engine) SchemaVersion(ctx context.Context) (int, error) { return e.db.Version(ctx) }
+
+func autoScanKey(networkID string) string { return "auto_scan." + networkID }
+
+// AutoScan diz se a varredura automática da rede está ligada (padrão: sim,
+// como o "repeat_scan" da v0.8.5 na primeira vez).
+func (e *Engine) AutoScan(ctx context.Context, networkID string) (bool, error) {
+	var v string
+	err := e.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, autoScanKey(networkID)).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	return v != "0", err
+}
+
+// SetAutoScan grava a escolha do interruptor de repetição da rede.
+func (e *Engine) SetAutoScan(ctx context.Context, networkID string, on bool) error {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	_, err := e.db.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, autoScanKey(networkID), v)
+	return err
+}

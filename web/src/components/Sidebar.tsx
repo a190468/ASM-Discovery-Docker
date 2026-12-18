@@ -77,6 +77,8 @@ interface Props {
   approvalBadge?: number;
   /** Hora da última varredura aplicada (nota embaixo do cartão). */
   lastScanAt?: string;
+  /** Interruptor de repetição da rede; false mostra "Pausado". */
+  autoScan?: boolean;
 }
 
 /**
@@ -85,7 +87,7 @@ interface Props {
  * (RGB 30,123,255 a 14%; o Xojo guarda o alfa como transparência, 219 = 86%
  * transparente).
  */
-export function Sidebar({ view, onView, total, newCount, agents, syncing, approvalBadge = 0, lastScanAt }: Props) {
+export function Sidebar({ view, onView, total, newCount, agents, syncing, approvalBadge = 0, lastScanAt, autoScan = true }: Props) {
   const { t, lang } = useLang();
   const monitoring = agents.some((a) => a.connected);
   return (
@@ -154,7 +156,7 @@ export function Sidebar({ view, onView, total, newCount, agents, syncing, approv
           );
         })}
       </ul>
-      <AgentCard agents={agents} syncing={syncing} lastScanAt={lastScanAt} />
+      <AgentCard agents={agents} syncing={syncing} lastScanAt={lastScanAt} autoScan={autoScan} />
     </nav>
   );
 }
@@ -174,10 +176,20 @@ function Chip({ tone, label, children }: { tone: 'green' | 'orange'; label?: str
  * atual do agente e a barra até a próxima varredura automática, com a nota
  * "agente · última: HH:MM" embaixo.
  */
-function AgentCard({ agents, syncing, lastScanAt }: { agents: AgentView[]; syncing: boolean; lastScanAt?: string }) {
+function AgentCard({
+  agents,
+  syncing,
+  lastScanAt,
+  autoScan,
+}: {
+  agents: AgentView[];
+  syncing: boolean;
+  lastScanAt?: string;
+  autoScan: boolean;
+}) {
   const { t, lang } = useLang();
   const now = useNow(15_000);
-  const st = monitorState(agents, syncing, now, lang);
+  const st = monitorState(agents, syncing, now, lang, autoScan);
   const host = agents.find((a) => a.connected)?.hostname;
   const last = lastScanAt
     ? new Date(lastScanAt).toLocaleTimeString(lang === 'pt' ? 'pt-BR' : 'en', { hour: '2-digit', minute: '2-digit' })

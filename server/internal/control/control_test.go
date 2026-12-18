@@ -203,3 +203,32 @@ func TestAgentActivityPublishesStatus(t *testing.T) {
 		t.Fatal("sem agent_status")
 	}
 }
+
+// Desligar a repetição reenvia a POLICY com a pausa ao agente conectado da rede.
+func TestSetAutoScanResendsPolicy(t *testing.T) {
+	ctx := context.Background()
+	c, e, _ := setup(t)
+	hub := &fakeHub{connected: []string{devseed.AgentID}, ch: make(chan sent, 4)}
+	c.SetHub(hub)
+	c.SetBasePolicy(proto.Policy{MaxConcurrentConns: 3})
+	if err := e.AgentEnrolled(ctx, devseed.AgentID, "pi", "t", ""); err != nil {
+		t.Fatal(err)
+	}
+	if p := c.AgentPolicy(ctx, devseed.AgentID, proto.Policy{}); p.AutoScanPaused {
+		t.Fatal("pausado por padrão")
+	}
+	if err := c.SetAutoScan(ctx, "net_default", false); err != nil {
+		t.Fatal(err)
+	}
+	s := <-hub.ch
+	p, ok := s.payload.(proto.Policy)
+	if s.typ != proto.TypePolicy || !ok || !p.AutoScanPaused || p.MaxConcurrentConns != 3 {
+		t.Fatalf("enviado %s %+v", s.typ, s.payload)
+	}
+	if err := c.SetAutoScan(ctx, "net_default", true); err != nil {
+		t.Fatal(err)
+	}
+	if s := <-hub.ch; s.payload.(proto.Policy).AutoScanPaused {
+		t.Fatal("religar não tirou a pausa")
+	}
+}

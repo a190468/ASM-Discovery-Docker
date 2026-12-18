@@ -50,7 +50,7 @@ type Options struct {
 	Logger       *slog.Logger
 	// Status, se não for nil, entra em cada HEARTBEAT (atividade e próxima
 	// varredura do scheduler local).
-	Status     func() (activity string, nextScanAt time.Time, interval time.Duration)
+	Status     func() (activity string, nextScanAt time.Time, interval time.Duration, paused bool)
 	BackoffMin time.Duration
 	BackoffMax time.Duration
 	Now        func() time.Time
@@ -234,8 +234,9 @@ func (c *Client) heartbeatPayload() proto.Heartbeat {
 		Dropped:       c.o.Buffer.Dropped(),
 	}
 	if c.o.Status != nil {
-		a, next, iv := c.o.Status()
+		a, next, iv, paused := c.o.Status()
 		hb.Activity = a
+		hb.AutoScanPaused = paused
 		if !next.IsZero() {
 			hb.NextScanAt = next.UnixMilli()
 		}

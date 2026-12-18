@@ -14,8 +14,19 @@ const me: Me = {
 };
 
 const devices: Device[] = [
-  device({ id: 'd1', ip: '192.168.0.1', name: 'Roteador Sala', type: 'Roteador', is_gateway: true, rtt_ms: 0.8, ports_checked_at: 'x',
-    ports: [{ port: 80, proto: 'tcp' }, { port: 53, proto: 'udp' }] }),
+  device({
+    id: 'd1',
+    ip: '192.168.0.1',
+    name: 'Roteador Sala',
+    type: 'Roteador',
+    is_gateway: true,
+    rtt_ms: 0.8,
+    ports_checked_at: 'x',
+    ports: [
+      { port: 80, proto: 'tcp' },
+      { port: 53, proto: 'udp' },
+    ],
+  }),
   device({ id: 'd2', ip: '192.168.0.10', type: 'Celular', private_mac: true }),
   device({ id: 'd3', ip: '192.168.0.40', name: 'Echo', type: 'Dispositivo IoT', state: 'absent' }),
 ];
@@ -25,13 +36,17 @@ const summary: Summary = {
     { observed_at: 'a', online: 3, total: 3, types: 2, open_ports: 1, avg_rtt_ms: 2, rtt_count: 1 },
     { observed_at: 'b', online: 2, total: 3, types: 2, open_ports: 2, avg_rtt_ms: 3, rtt_count: 1 },
   ],
-  types: [{ type: 'Roteador', count: 1 }, { type: 'Celular', count: 1 }],
+  types: [
+    { type: 'Roteador', count: 1 },
+    { type: 'Celular', count: 1 },
+  ],
 };
 
 /** Servidor falso: 401 até o login dar certo. */
 function server(opts: { needsAdmin?: boolean } = {}) {
   let logged = false;
   let readAll = false;
+  let autoScan = true;
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === '/api/me') return logged ? json(me) : json({ error: 'unauthenticated' }, 401);
@@ -47,6 +62,10 @@ function server(opts: { needsAdmin?: boolean } = {}) {
     if (url.endsWith('/agents')) return json({ agents: [{ id: 'agt_1', status: 'online', connected: true, buffered: 0 }] });
     if (url.endsWith('/scan')) return json({ error: 'no_agent' }, 409);
     if (url === '/api/me/prefs') return json({ prefs: {} });
+    if (url.endsWith('/auto-scan')) {
+      if (init?.method === 'PUT') autoScan = (JSON.parse(String(init.body)) as { enabled: boolean }).enabled;
+      return json({ enabled: autoScan });
+    }
     if (url.includes('/events/read')) {
       readAll = true;
       return new Response(null, { status: 204 });
@@ -141,5 +160,20 @@ describe('App', () => {
     expect(within(panel).getByText('2 novos')).toBeInTheDocument();
     fireEvent.click(within(panel).getByRole('button', { name: 'Marcar tudo como lido' }));
     await waitFor(() => expect(screen.queryByTestId('event-count')).not.toBeInTheDocument());
+  });
+
+  it('desliga a repetição a cada 10 min e mostra "Pausado" no cartão', async () => {
+    const fetchFn = server();
+    render(<App fetchFn={fetchFn} />);
+    fireEvent.change(await screen.findByLabelText('Usuário'), { target: { value: 'andre' } });
+    fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'senha-certa-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+    const sw = await screen.findByRole('switch');
+    await waitFor(() => expect(sw).toHaveAttribute('aria-checked', 'true'));
+    expect(sw).toHaveTextContent('Repetir a cada 10 min');
+    fireEvent.click(sw);
+    await waitFor(() => expect(sw).toHaveTextContent('Repetição desligada'));
+    expect(screen.getByTestId('agent-card-title')).toHaveTextContent('Pausado');
+    expect(fetchFn).toHaveBeenCalledWith('/api/networks/net_default/auto-scan', expect.objectContaining({ method: 'PUT' }));
   });
 });

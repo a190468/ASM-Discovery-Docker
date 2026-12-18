@@ -20,6 +20,9 @@ interface Props {
   canScan: boolean;
   scanning: boolean;
   onScan: () => void;
+  /** Interruptor "Repetir a cada 10 min"; null enquanto carrega. */
+  autoScan: boolean | null;
+  onAutoScan: (on: boolean) => void;
   query: string;
   onQuery: (q: string) => void;
   filter: Filter;
@@ -134,6 +137,36 @@ export function TopBar(p: Props) {
           p.canScan && <img src={icVarrer} alt="" width={18} height={18} className="h-[18px] w-[18px]" />
         )}
         {p.scanning ? t('Varrendo…') : p.canScan ? t('Varrer agora') : t('Modo leitura')}
+      </button>
+
+      <button
+        type="button"
+        role="switch"
+        aria-checked={p.autoScan === true}
+        data-testid="auto-scan"
+        aria-label={p.autoScan === false ? t('Repetição desligada') : t('Repetir a cada 10 min')}
+        disabled={!p.canScan || p.autoScan === null}
+        onClick={() => p.autoScan !== null && p.onAutoScan(!p.autoScan)}
+        title={p.canScan ? t('Liga ou desliga a varredura automática a cada 10 minutos') : t('Seu papel nesta rede não permite varrer.')}
+        className="group flex h-[30px] items-center gap-2 rounded-lg pr-1 text-[12.5px] disabled:cursor-default"
+      >
+        <span
+          aria-hidden
+          className={`relative h-5 w-[34px] rounded-full transition-colors ${p.autoScan ? 'bg-[#30D158]' : 'bg-[#D1D1D6]'} ${
+            p.canScan ? '' : 'opacity-60'
+          }`}
+        >
+          <span
+            className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-[0_0.5px_1.5px_rgba(0,0,0,0.25)] transition-[left] ${
+              p.autoScan ? 'left-4' : 'left-0.5'
+            }`}
+          />
+        </span>
+        {/* Como a TopBarView: em janela estreita o rótulo encurta antes da busca. */}
+        <span className={p.autoScan ? 'text-[#1D1D1F]' : 'text-[#86868B]'}>
+          <span className="hidden min-[1600px]:inline">{p.autoScan === false ? t('Repetição desligada') : t('Repetir a cada 10 min')}</span>
+          <span className="min-[1600px]:hidden">{p.autoScan === false ? t('Desligada') : '10 min'}</span>
+        </span>
       </button>
 
       <input

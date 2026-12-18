@@ -83,6 +83,8 @@ export interface AgentView {
   activity?: 'idle' | 'scanning' | 'probing';
   next_scan_at?: string;
   scan_interval_seconds?: number;
+  /** O agente confirmou a pausa da varredura automática. */
+  auto_scan_paused?: boolean;
 }
 
 /** Linha do painel de eventos (sino da barra superior). */
@@ -277,6 +279,10 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
       call<{ lines: HistoryLine[] }>(fetchFn, 'GET', `/api/devices/${encodeURIComponent(device)}/history?period=${period}`).then(
         (r) => r.lines,
       ),
+    autoScan: (net: string) =>
+      call<{ enabled: boolean }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/auto-scan`).then((r) => r.enabled),
+    setAutoScan: (net: string, enabled: boolean) =>
+      call<{ enabled: boolean }>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/auto-scan`, { enabled }).then((r) => r.enabled),
     about: () => call<About>(fetchFn, 'GET', '/api/about'),
     prefs: () => call<{ prefs: Record<string, string> }>(fetchFn, 'GET', '/api/me/prefs').then((r) => r.prefs),
     setPref: (key: string, value: string) => call<void>(fetchFn, 'PUT', '/api/me/prefs', { key, value }),

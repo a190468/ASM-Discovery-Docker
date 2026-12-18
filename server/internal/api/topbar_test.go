@@ -102,3 +102,31 @@ func TestAbout(t *testing.T) {
 		t.Fatalf("sem sessão: %d", rec.Code)
 	}
 }
+
+// Interruptor "Repetir a cada 10 min": por rede, padrão ligado, auditado.
+func TestAutoScanToggle(t *testing.T) {
+	env := newAPI(t, true)
+	c := env.login("admin", adminPass)
+	type resp struct{ Enabled bool }
+	if got := decode[resp](t, env.do(http.MethodGet, "/api/networks/net_default/auto-scan", "", withCookie(c))); !got.Enabled {
+		t.Fatal("padrão deveria ser ligado")
+	}
+	rec := env.do(http.MethodPut, "/api/networks/net_default/auto-scan", `{"enabled":false}`, withCookie(c))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("desligar: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := decode[resp](t, env.do(http.MethodGet, "/api/networks/net_default/auto-scan", "", withCookie(c))); got.Enabled {
+		t.Fatal("continua ligado depois de desligar")
+	}
+	var n int
+	if err := env.db.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM audit_log WHERE action = 'network.auto_scan' AND network_id = 'net_default'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("auditoria: %d %v", n, err)
+	}
+	if rec := env.do(http.MethodPut, "/api/networks/net_default/auto-scan", `{}`, withCookie(c)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("sem enabled: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodGet, "/api/networks/net_default/auto-scan", ""); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("sem sessão: %d", rec.Code)
+	}
+}

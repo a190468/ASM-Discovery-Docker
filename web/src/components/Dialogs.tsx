@@ -3,6 +3,7 @@ import type { About } from '../api';
 import appIcon from '../assets/sidebar/app.png';
 import icBug from '../assets/topbar/bug.png';
 import icFonte from '../assets/topbar/fonte.png';
+import { FONT_OPTIONS, fontOption, fontZoom, SIZE_OPTIONS, sizeOption } from '../fonts';
 import { useLang } from '../i18n/i18n';
 
 /** Fundo escurecido e cartão centralizado; Esc ou clique fora fecham. */
@@ -47,19 +48,6 @@ function Header({ icon, tint, title, sub }: { icon: string; tint: string; title:
 const btn = 'h-7 rounded-md border border-[#D2D2D7] bg-white px-3 text-[13px] text-[#1D1D1F] hover:bg-[#F2F2F7]';
 const btnPrimary = 'h-7 rounded-md bg-[#1E7BFF] px-3 text-[13px] font-semibold text-white hover:bg-[#1468E8] disabled:opacity-50';
 
-/** Fontes e tamanhos do ConfigurationWindow do original. '' = a do sistema. */
-export const FONTS = ['', 'SF Pro Display', 'SF Pro', 'Helvetica', 'Courier New', 'Arial', 'Calibri'];
-export const SIZES = ['11', '12', '13', '14'];
-export const DEFAULT_SIZE = '13';
-
-/** Aplica fonte e tamanho na página toda (o tamanho vira zoom sobre os 13 px da lista). */
-export function applyFont(font: string, size: string) {
-  const el = document.documentElement;
-  el.style.fontFamily = font ? `"${font}", system-ui, sans-serif` : '';
-  const n = Number(size) || Number(DEFAULT_SIZE);
-  el.style.zoom = n === Number(DEFAULT_SIZE) ? '' : String(n / Number(DEFAULT_SIZE));
-}
-
 export function FontDialog({
   font,
   size,
@@ -72,43 +60,58 @@ export function FontDialog({
   onClose: () => void;
 }) {
   const { t } = useLang();
-  const [f, setF] = useState(font);
-  const [s, setS] = useState(size || DEFAULT_SIZE);
-  const changed = f !== font || s !== (size || DEFAULT_SIZE);
+  const [f, setF] = useState(fontOption(font).id);
+  const [s, setS] = useState<string>(sizeOption(size).id);
+  const changed = f !== fontOption(font).id || s !== sizeOption(size).id;
+  const chosen = fontOption(f);
   return (
-    <Modal label={t('Fonte e tamanho do texto')} onClose={onClose}>
+    <Modal label={t('Fonte e tamanho do texto')} onClose={onClose} width={480}>
       <Header
         icon={icFonte}
         tint="#E8F1FF"
         title={t('Fonte e tamanho do texto')}
         sub={t('Vale para a lista, a barra e as janelas do app.')}
       />
-      <div className="mt-5 space-y-3 rounded-[10px] border border-[#E5E5EA] bg-white px-4 py-3 text-[12.5px]">
-        <label className="flex items-center justify-between gap-3">
-          <span className="text-[#6E6E73]">{t('Fonte')}</span>
-          <select
-            value={f}
-            onChange={(e) => setF(e.target.value)}
-            className="h-7 rounded-md border border-[#D2D2D7] bg-white px-2"
-            style={{ fontFamily: f || undefined }}
+      <div className="mt-5 rounded-[10px] border border-[#E5E5EA] bg-white p-1.5" role="radiogroup" aria-label={t('Fonte')}>
+        {FONT_OPTIONS.map((o) => (
+          <label
+            key={o.id}
+            className={`flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-1.5 ${f === o.id ? 'bg-[rgba(30,123,255,0.10)]' : 'hover:bg-[#F2F2F7]'}`}
           >
-            {FONTS.map((x) => (
-              <option key={x} value={x}>
-                {x || t('Fonte do sistema')}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex items-center justify-between gap-3">
-          <span className="text-[#6E6E73]">{t('Tamanho')}</span>
-          <select value={s} onChange={(e) => setS(e.target.value)} className="h-7 rounded-md border border-[#D2D2D7] bg-white px-2">
-            {SIZES.map((x) => (
-              <option key={x} value={x}>
-                {x}
-              </option>
-            ))}
-          </select>
-        </label>
+            <input type="radio" name="font" className="mt-1 accent-[#1E7BFF]" checked={f === o.id} onChange={() => setF(o.id)} />
+            <span className="min-w-0">
+              <span className="block text-[13.5px] text-[#1D1D1F]" style={{ fontFamily: o.family }}>
+                {t(o.label)}
+              </span>
+              <span className="block text-[11px] text-[#6E6E73]">{t(o.hint)}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-3 text-[12.5px]">
+        <span className="text-[#6E6E73]">{t('Tamanho')}</span>
+        <div className="flex h-[30px] items-center rounded-[10px] bg-[#EEEEF1] p-0.5" role="radiogroup" aria-label={t('Tamanho')}>
+          {SIZE_OPTIONS.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              role="radio"
+              aria-checked={s === o.id}
+              onClick={() => setS(o.id)}
+              className={`h-[26px] rounded-lg px-3 ${s === o.id ? 'bg-white font-semibold text-[#1D1D1F] shadow-sm' : 'text-[#6E6E73]'}`}
+            >
+              {t(o.label)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div
+        className="mt-3 rounded-[10px] border border-[#E5E5EA] bg-white px-3 py-2 text-[#1D1D1F] tabular-nums"
+        data-testid="font-preview"
+        style={{ fontFamily: chosen.family, fontSize: `${Math.round(13 * fontZoom(f, s) * 10) / 10}px` }}
+      >
+        iPhone de André · 192.168.68.110 · 8c:c8:4b:c9:f0:f8
+        <span className="block text-[#6E6E73]">0O 1lI · 10 aparelhos online</span>
       </div>
       <div className="mt-5 flex justify-end gap-2">
         <button type="button" className={btn} onClick={onClose}>

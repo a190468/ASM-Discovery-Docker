@@ -44,7 +44,8 @@ export function DeviceList({ devices, selected, onSelect, onOpen, emptyText }: P
     return <p className="rounded-xl border border-dashed border-[#D2D2D7] p-8 text-center text-[13px] text-[#6E6E73]">{emptyText}</p>;
   }
   return (
-    <div className="flex flex-col gap-4">
+    // Números tabulares: IPs, contagens e horários alinhados em qualquer fonte.
+    <div className="flex flex-col gap-4 tabular-nums">
       {gs.map((g) => {
         const open = !collapsed.has(g.key);
         return (
@@ -100,7 +101,19 @@ function Badge({ children, tone }: { children: string; tone: 'blue' | 'grey' | '
 
 const maxChips = 6;
 
-function Row({ d, first, selected, onSelect, onOpen }: { d: Device; first: boolean; selected: boolean; onSelect: () => void; onOpen: () => void }) {
+function Row({
+  d,
+  first,
+  selected,
+  onSelect,
+  onOpen,
+}: {
+  d: Device;
+  first: boolean;
+  selected: boolean;
+  onSelect: () => void;
+  onOpen: () => void;
+}) {
   const { t, lang } = useLang();
   const name = displayName(d, lang);
   const offline = isOffline(d);
@@ -135,10 +148,24 @@ function Row({ d, first, selected, onSelect, onOpen }: { d: Device; first: boole
         title={unknown ? t('Agente offline: estado desconhecido') : undefined}
         className={`h-2.5 w-2.5 rounded-full ${isOnline(d) ? 'bg-[#30D158] shadow-[0_0_0_3px_rgba(48,209,88,0.2)]' : 'bg-[#8E8E93]'}`}
       />
-      <span className={d.favorite ? 'text-[#FF9F0A]' : selected ? 'text-white/40' : 'text-[#D2D2D7]'} aria-label={d.favorite ? 'favorito' : undefined}>
+      <span
+        className={d.favorite ? 'text-[#FF9F0A]' : selected ? 'text-white/40' : 'text-[#D2D2D7]'}
+        aria-label={d.favorite ? 'favorito' : undefined}
+      >
         {d.favorite ? '★' : '☆'}
       </span>
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={muted} aria-hidden>
+      <svg
+        viewBox="0 0 24 24"
+        width="20"
+        height="20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={muted}
+        aria-hidden
+      >
         <path d={icons[grp]} />
       </svg>
       <span className="flex min-w-0 items-center gap-1.5">

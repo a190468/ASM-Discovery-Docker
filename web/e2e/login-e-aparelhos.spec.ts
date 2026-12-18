@@ -96,6 +96,20 @@ test('login e lista de aparelhos agrupada', async ({ page, context }) => {
   await page.reload();
   await expect(page.getByRole('button', { name: 'Rede: Casa Curitiba' })).toBeVisible();
 
+  // Fonte embutida: Atkinson grande, carregada do próprio servidor e gravada.
+  await page.getByTestId('topbar-fonte').click();
+  await page.getByRole('radio', { name: /Atkinson Hyperlegible/ }).check();
+  await page.getByRole('radio', { name: 'Grande' }).click();
+  await page.getByRole('button', { name: 'Salvar' }).click();
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.zoom)).toBe('1.232');
+  await page.reload();
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.fontFamily)).toContain('Atkinson Hyperlegible');
+  expect(await page.evaluate(async () => (await document.fonts.load('15px "Atkinson Hyperlegible"')).length)).toBeGreaterThan(0);
+  await page.getByTestId('topbar-fonte').click();
+  await page.getByRole('radio', { name: /Fonte do sistema/ }).check();
+  await page.getByRole('radio', { name: 'Médio' }).click();
+  await page.getByRole('button', { name: 'Salvar' }).click();
+
   // PT/EN na hora e logout.
   await page.getByRole('button', { name: 'Idioma: Português' }).click();
   await expect(page.getByTestId('auto-scan')).toHaveAccessibleName('Repeat every 10 min');

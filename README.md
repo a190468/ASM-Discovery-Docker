@@ -27,11 +27,18 @@ Raspberry Pi). No Docker Desktop (macOS/Windows) os containers sobem, mas o agen
 enxerga a LAN.
 
 ```bash
-docker compose up -d --build
+make up                               # docker compose up -d --build, com versão e commit
 curl http://localhost:8080/healthz
-# {"status":"ok","version":"dev","commit":"unknown","time":"..."}
+# {"status":"ok","version":"0.0.0-dev.18","commit":"1d8a47d","time":"..."}
 scripts/primeiro-acesso.sh            # cria o administrador (pede a senha sem eco)
 ```
+
+O `make up` grava nas imagens a versão e o commit do checkout (`scripts/versao.sh`):
+`git describe` quando há tag, senão `0.0.0-dev.<nº de commits>`, com `-dirty` se houver
+alteração não commitada. Elas aparecem em **Sobre**, no `/healthz` e nos logs. Um
+`docker compose up -d --build` direto continua funcionando, mas grava `dev`/`unknown`; para
+usá-lo com a versão, rode antes `export $(scripts/versao.sh)`. `make version` mostra o que
+será gravado. Cada versão vira uma tag de imagem nova; `docker image prune` limpa as antigas.
 
 Depois abra `http://<host>:8080` e entre com o usuário criado. O primeiro acesso é pela
 linha de comando, de propósito: a interface web nunca aceita criar o primeiro administrador,

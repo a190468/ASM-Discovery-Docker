@@ -157,4 +157,20 @@ export const extra: Record<string, string> = {
     'Run Network risks',
   'Confira a versão no painel (Sistema > Atualização) e no site do fabricante. Se o modelo não recebe atualização há anos, considere trocar.':
     'Check the version in the panel (System > Update) and on the maker\'s website. If the model has not been updated in years, consider replacing it.',
+  'Sem permissão nesta rede.':
+    'No permission on this network.',
+  'Carregando…':
+    'Loading…',
+  'Ajuda: o que significa cada indicador':
+    'Help: what each indicator means',
+  ' visitas (dias em que o agente olhou esta rede)':
+    ' visits (days when the agent looked at this network)',
+  'na meta':
+    'on target',
+  'quase lá ou igual à visita anterior':
+    'almost there or same as the previous visit',
+  'fora da meta, precisa agir':
+    'off target, needs action',
+  'sem dado ainda (primeira visita)':
+    'no data yet (first visit)',
 };

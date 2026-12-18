@@ -13,6 +13,7 @@ import {
 } from './api';
 import { AuthorizedView } from './components/AuthorizedView';
 import { RisksView } from './components/RisksView';
+import { IndicatorsView } from './components/IndicatorsView';
 import { RouterView } from './components/RouterView';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
 import { applyFont } from './fonts';
@@ -110,6 +111,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [font, setFont] = useState({ family: '', size: '' });
   const [eventsHelp, setEventsHelp] = useState(false);
   const [routerHelp, setRouterHelp] = useState(false);
+  const [indicatorsHelp, setIndicatorsHelp] = useState(false);
   const [routerChecking, setRouterChecking] = useState(false);
   const [autoScan, setAutoScanState] = useState<boolean | null>(null);
   const [riskKey, setRiskKey] = useState(0);
@@ -123,6 +125,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         const f = { family: p['ui.font'] ?? '', size: p['ui.zoom'] ?? '' };
         setEventsHelp(p['ui.events_help'] === '1');
         setRouterHelp(p['ui.router_help'] === '1');
+        setIndicatorsHelp(p['ui.indicators_help'] === '1');
         setFont(f);
         applyFont(f.family, f.size);
       })
@@ -268,6 +271,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
 
   const titles: Record<View, string> = {
     aparelhos: t('Aparelhos'),
+    indicadores: t('Indicadores'),
     historico: t('Histórico'),
     autorizados: t('Aparelhos autorizados'),
     riscos: t('Riscos da rede'),
@@ -411,6 +415,22 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               canApprove={network.can.includes('devices.approve')}
               refreshKey={refreshKey}
               onChanged={() => void load()}
+            />
+          ) : view === 'indicadores' ? (
+            <IndicatorsView
+              api={api}
+              networkId={networkId}
+              networkName={networkLabel(network, lang)}
+              refreshKey={riskKey + refreshKey}
+              canScan={network.can.includes('scan.run')}
+              scanning={scanning}
+              onScan={() => void scan()}
+              onOpenRisks={() => setView('riscos')}
+              helpOpen={indicatorsHelp}
+              onHelpOpen={(on) => {
+                setIndicatorsHelp(on);
+                api.setPref('ui.indicators_help', on ? '1' : '').catch(() => undefined);
+              }}
             />
           ) : view === 'roteador' ? (
             <RouterView

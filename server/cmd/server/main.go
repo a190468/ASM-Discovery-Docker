@@ -23,6 +23,10 @@ import (
 	"syscall"
 	"time"
 
+	// Base de fusos embutida: a imagem distroless pode não ter /usr/share/zoneinfo
+	// e o "dia" dos indicadores vem da variável TZ (ex.: America/Sao_Paulo).
+	_ "time/tzdata"
+
 	"github.com/a190468/asm-discovery-docker/server/internal/agents"
 	"github.com/a190468/asm-discovery-docker/server/internal/api"
 	"github.com/a190468/asm-discovery-docker/server/internal/authz"

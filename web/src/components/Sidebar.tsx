@@ -20,7 +20,7 @@ import ic_consumo from '../assets/sidebar/consumo.png';
 import appIcon from '../assets/sidebar/app.png';
 import sparkle from '../assets/sidebar/sparkle.png';
 
-export type View = 'aparelhos' | 'historico' | 'autorizados' | 'riscos' | 'roteador';
+export type View = 'aparelhos' | 'indicadores' | 'historico' | 'autorizados' | 'riscos' | 'roteador';
 
 /** Itens do SidebarView.Layout do v0.8.5. Os demais chegam nos próximos PRs. */
 const layout: string[] = [
@@ -45,7 +45,7 @@ const layout: string[] = [
   'S|CONSUMO|',
   'I|consumo|Consumo API',
 ];
-const enabled = new Set<string>(['aparelhos', 'historico', 'autorizados', 'riscos', 'roteador']);
+const enabled = new Set<string>(['aparelhos', 'indicadores', 'historico', 'autorizados', 'riscos', 'roteador']);
 
 /** Ícones da SidebarView.IconData do original (PNG 2x, desenhados a 18 px). */
 const icons: Record<string, string> = {

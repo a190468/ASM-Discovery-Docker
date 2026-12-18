@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/a190468/asm-discovery-docker/proto"
+	"github.com/a190468/asm-discovery-docker/server/internal/buildinfo"
 	"github.com/a190468/asm-discovery-docker/server/internal/store"
 )
 
@@ -77,15 +78,22 @@ const (
 
 // Engine aplica resultados ao banco.
 type Engine struct {
-	db  *store.DB
-	log *slog.Logger
-	now func() time.Time
+	db      *store.DB
+	log     *slog.Logger
+	now     func() time.Time
+	loc     *time.Location
+	version string
 }
 
 // Options configura o Engine.
 type Options struct {
 	Logger *slog.Logger
 	Now    func() time.Time
+	// Location é o fuso que define o "dia" dos indicadores (padrão time.Local,
+	// que vem da variável TZ).
+	Location *time.Location
+	// Version vai na foto dos indicadores (padrão buildinfo.Version).
+	Version string
 }
 
 // New cria o Engine sobre um banco já migrado.
@@ -96,7 +104,13 @@ func New(db *store.DB, o Options) *Engine {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Engine{db: db, log: o.Logger, now: o.Now}
+	if o.Location == nil {
+		o.Location = time.Local
+	}
+	if o.Version == "" {
+		o.Version = buildinfo.Version
+	}
+	return &Engine{db: db, log: o.Logger, now: o.Now, loc: o.Location, version: o.Version}
 }
 
 func (e *Engine) nowStr() string { return store.FormatTime(e.now()) }
@@ -137,21 +151,33 @@ func (e *Engine) Ingest(ctx context.Context, agentID string, r *proto.Result) (d
 				e.log.Warn("PROBE_RESULT ilegível; registrado sem aplicar", "result_id", r.ResultID, "err", err)
 				return nil
 			}
-			return e.applyProbe(ctx, tx, agentID, r.ResultID, observed, &pr)
+			if err := e.applyProbe(ctx, tx, agentID, r.ResultID, observed, &pr); err != nil {
+				return err
+			}
+			// Foto do dia para os indicadores (SaveKpiSnapshot do original).
+			return e.saveKPIForAgent(ctx, tx, agentID)
 		case proto.KindRouter:
 			var rr proto.RouterResult
 			if err := json.Unmarshal(r.Data, &rr); err != nil {
 				e.log.Warn("ROUTER_RESULT ilegível; registrado sem aplicar", "result_id", r.ResultID, "err", err)
 				return nil
 			}
-			return e.applyRouter(ctx, tx, agentID, r.ResultID, observed, &rr)
+			if err := e.applyRouter(ctx, tx, agentID, r.ResultID, observed, &rr); err != nil {
+				return err
+			}
+			// Foto do dia para os indicadores (SaveKpiSnapshot do original).
+			return e.saveKPIForAgent(ctx, tx, agentID)
 		case proto.KindRisk:
 			var rr proto.RiskResult
 			if err := json.Unmarshal(r.Data, &rr); err != nil {
 				e.log.Warn("RISK_RESULT ilegível; registrado sem aplicar", "result_id", r.ResultID, "err", err)
 				return nil
 			}
-			return e.applyRisk(ctx, tx, agentID, observed, &rr)
+			if err := e.applyRisk(ctx, tx, agentID, observed, &rr); err != nil {
+				return err
+			}
+			// Foto do dia para os indicadores (SaveKpiSnapshot do original).
+			return e.saveKPIForAgent(ctx, tx, agentID)
 		}
 		return nil
 	})

@@ -205,7 +205,8 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 	if err != nil || dup {
 		return dup, err
 	}
-	if r.Kind != proto.KindScan && r.Kind != proto.KindProbe && r.Kind != proto.KindRouter && r.Kind != proto.KindRisk {
+	if r.Kind != proto.KindScan && r.Kind != proto.KindProbe && r.Kind != proto.KindRouter && r.Kind != proto.KindRisk &&
+		r.Kind != proto.KindIsolation {
 		return false, nil
 	}
 	netID, err := c.engine.AgentNetwork(ctx, agentID)
@@ -217,8 +218,13 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 		ScanID  string `json:"scan_id"`
 		ProbeID string `json:"probe_id"`
 		CheckID string `json:"check_id"`
+		TestID  string `json:"test_id"`
 	}
 	_ = json.Unmarshal(r.Data, &ids)
+	if r.Kind == proto.KindIsolation {
+		c.broker.Publish(Event{Type: EventIsolationFinished, NetworkID: netID, AgentID: agentID, CheckID: ids.TestID})
+		return false, nil
+	}
 	if r.Kind == proto.KindRisk {
 		c.afterRisk(ctx, netID, agentID, r)
 		return false, nil

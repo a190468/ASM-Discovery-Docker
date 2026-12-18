@@ -124,7 +124,22 @@ func Seed(ctx context.Context, e *inventory.Engine, end time.Time) error {
 			Enabled: true, Description: "DVR"}},
 		DNS: &proto.RouterDNS{Source: proto.DNSSourceResolvConf, File: "/etc/resolv.conf",
 			Servers: []proto.DNSServer{{IP: GatewayIP}, {IP: "8.8.8.8", PTR: "dns.google"}}}}
-	return ingest(ctx, e, "res_demo_router_1", proto.KindRouter, end.Add(-6*time.Minute), rt)
+	if err := ingest(ctx, e, "res_demo_router_1", proto.KindRouter, end.Add(-6*time.Minute), rt); err != nil {
+		return err
+	}
+	// Rede de visitantes: a 2ª interface do agente (wlan1) no Wi-Fi de
+	// visitantes, e um teste que não alcançou nada (isolada).
+	targets, err := e.PrepareIsolation(ctx, inventory.DefaultNetwork, AgentID, "iso_demo", "Casa_Visitas")
+	if err != nil {
+		return err
+	}
+	iso := proto.IsolationResult{TestID: "iso_demo", StartedAt: end.Add(-5 * time.Minute).UnixMilli(), FinishedAt: end.Add(-5 * time.Minute).UnixMilli(),
+		Interface: "wlan1", GuestIP: "192.168.60.23", GuestSubnet: "192.168.60.0/24", GuestGatewayIP: "192.168.60.1",
+		GuestGatewayMAC: "7a:83:c2:10:0e:01"}
+	for _, t := range targets {
+		iso.Targets = append(iso.Targets, proto.IsolationTargetResult{IP: t.IP})
+	}
+	return ingest(ctx, e, "res_demo_isolation_1", proto.KindIsolation, end.Add(-5*time.Minute), iso)
 }
 
 func ingest(ctx context.Context, e *inventory.Engine, id, kind string, at time.Time, v any) error {

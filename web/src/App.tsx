@@ -13,6 +13,7 @@ import {
 } from './api';
 import { AuthorizedView } from './components/AuthorizedView';
 import { RisksView } from './components/RisksView';
+import { GuestView } from './components/GuestView';
 import { IndicatorsView } from './components/IndicatorsView';
 import { RouterView } from './components/RouterView';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
@@ -112,6 +113,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [eventsHelp, setEventsHelp] = useState(false);
   const [routerHelp, setRouterHelp] = useState(false);
   const [indicatorsHelp, setIndicatorsHelp] = useState(false);
+  const [guestHelp, setGuestHelp] = useState(false);
+  const [guestBusy, setGuestBusy] = useState(false);
   const [routerChecking, setRouterChecking] = useState(false);
   const [autoScan, setAutoScanState] = useState<boolean | null>(null);
   const [riskKey, setRiskKey] = useState(0);
@@ -126,6 +129,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         setEventsHelp(p['ui.events_help'] === '1');
         setRouterHelp(p['ui.router_help'] === '1');
         setIndicatorsHelp(p['ui.indicators_help'] === '1');
+        setGuestHelp(p['ui.guest_help'] === '1');
         setFont(f);
         applyFont(f.family, f.size);
       })
@@ -201,18 +205,24 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
 
   // Sem aviso do agente em 3 min, "Verificando…" volta ao normal.
   useEffect(() => {
-    if (!riskChecking && !routerChecking) return;
+    if (!riskChecking && !routerChecking && !guestBusy) return;
     const id = setTimeout(() => {
       setRiskChecking(false);
       setRouterChecking(false);
+      setGuestBusy(false);
     }, 180_000);
     return () => clearTimeout(id);
-  }, [riskChecking, routerChecking]);
+  }, [riskChecking, routerChecking, guestBusy]);
 
   useLiveEvents(
     true,
     (e: LiveEvent) => {
       if (e.network_id !== networkId) return;
+      if (e.type === 'isolation_finished') {
+        setGuestBusy(false);
+        setRiskKey((k) => k + 1);
+        return;
+      }
       if (e.type === 'risk_check_finished' || e.type === 'internet_check_finished' || e.type === 'router_check_finished') {
         if (e.type === 'risk_check_finished') setRiskChecking(false);
         if (e.type === 'router_check_finished') setRouterChecking(false);
@@ -276,6 +286,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     autorizados: t('Aparelhos autorizados'),
     riscos: t('Riscos da rede'),
     roteador: t('Roteador'),
+    isolamento: t('Rede de visitantes'),
   };
 
   async function logout() {
@@ -444,6 +455,22 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               onHelpOpen={(on) => {
                 setRouterHelp(on);
                 api.setPref('ui.router_help', on ? '1' : '').catch(() => undefined);
+              }}
+            />
+          ) : view === 'isolamento' ? (
+            <GuestView
+              api={api}
+              networkId={networkId}
+              networkName={networkLabel(network, lang)}
+              devices={devices}
+              canRun={network.can.includes('scan.run')}
+              refreshKey={riskKey + refreshKey}
+              busy={guestBusy}
+              onBusy={setGuestBusy}
+              helpOpen={guestHelp}
+              onHelpOpen={(on) => {
+                setGuestHelp(on);
+                api.setPref('ui.guest_help', on ? '1' : '').catch(() => undefined);
               }}
             />
           ) : view === 'riscos' ? (

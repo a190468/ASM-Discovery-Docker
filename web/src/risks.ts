@@ -166,6 +166,17 @@ function titleEvidence(f: RiskFinding, t: T): [string, string] {
           t('. Não é o roteador, nem um endereço da rede local, nem um provedor público conhecido.'),
       ];
     }
+    case 'guest_leak': {
+      const leaks = Array.isArray(d.leaks) ? (d.leaks as Record<string, unknown>[]) : [];
+      const how = leaks.map((l) => {
+        const ports = Array.isArray(l.ports) ? (l.ports as number[]).join(', ') : '';
+        const name = l.router ? t('Roteador principal') : str(l.name) || str(l.ip);
+        const by = ports ? (l.router ? t('página de gerência (porta ') + ports + ')' : t('porta ') + ports) : 'ping';
+        return name + ' (' + str(l.ip) + t(') por ') + by;
+      });
+      const from = str(d.guest_name) ? '"' + str(d.guest_name) + '"' : t('outra rede');
+      return [t('Rede de visitantes não está isolada'), t('Testado de ') + from + ' (' + str(d.guest_subnet) + '): ' + how.join('; ')];
+    }
     case 'not_approved': {
       const base = [f.device_name, str(d.ip), str(d.mac)].filter(Boolean).join(' · ');
       if (d.status === 'unrecognized') {
@@ -355,6 +366,18 @@ export function explain(rule: string, p: string, t: T): [string, string, string]
           'Confira a versão no painel (Sistema > Atualização) e no site do fabricante. Se o modelo não recebe atualização há anos, considere trocar.',
         ),
       ];
+    case 'guest_leak':
+      return [
+        t(
+          'De dentro da rede de visitantes, o app conseguiu alcançar aparelhos da rede principal (resposta a ping, porta aberta ou anúncio mDNS/SSDP).',
+        ),
+        t(
+          'Um visitante, ou um aparelho infectado dele, enxerga e ataca impressoras, câmeras, NAS e computadores da casa como se estivesse na rede principal. A rede de visitantes só protege se for isolada.',
+        ),
+        t(
+          'No roteador, ligue o isolamento da rede de convidados (Isolamento de clientes, AP isolation ou "Permitir acesso à rede local" desligado) e teste de novo. Coloque aparelhos IoT frágeis na rede de visitantes, nunca o contrário.',
+        ),
+      ];
     case 'not_approved':
       return [
         t('Um aparelho entrou na rede depois da aprovação e ainda não foi reconhecido pelo técnico ou pelo cliente.'),
@@ -394,6 +417,8 @@ export function sourceLabel(f: RiskFinding, t: T): string {
       return t('Aparelhos');
     case 'config':
       return t('Configuração');
+    case 'guest':
+      return t('Rede de visitantes');
   }
   return t('Rede');
 }

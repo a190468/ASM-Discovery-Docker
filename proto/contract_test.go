@@ -194,10 +194,12 @@ func TestContractMessageExamples(t *testing.T) {
 		TypeRouterCheck:     RouterCheck{CheckID: "rtr_1", GatewayIP: "192.168.1.1", PublicIP: true},
 		TypeRiskCheck: RiskCheck{CheckID: "risk_1", PublicIP: true, Tasks: []RiskTask{
 			{IP: "192.168.1.30", Check: RiskCheckTelnet, Port: 23}, {IP: "192.168.1.1", Check: RiskCheckUPnPIGD, Port: 1900}}},
+		TypeIsolationTest: IsolationTest{TestID: "iso_1", Targets: []IsolationTarget{
+			{IP: "192.168.1.1", Ports: []int{80, 443}}, {IP: "192.168.1.30", Ports: []int{9100}}}},
 	}
 	var buf bytes.Buffer
 	for _, typ := range []string{TypeHello, TypeHelloAck, TypeUpgradeRequired, TypeHeartbeat, TypeResult, TypeAck,
-		TypeCmdAck, TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck, TypeProbePorts, TypeProbeProgress, TypeRouterCheck, TypeRiskCheck} {
+		TypeCmdAck, TypePolicy, TypePing, TypeRunScan, TypeExecActiveCheck, TypeProbePorts, TypeProbeProgress, TypeRouterCheck, TypeRiskCheck, TypeIsolationTest} {
 		raw, err := json.Marshal(examples[typ])
 		if err != nil {
 			t.Fatal(err)
@@ -413,5 +415,8 @@ func TestContractRiskResultExample(t *testing.T) {
 func TestRiskCheckIsCommand(t *testing.T) {
 	if !IsCommand(TypeRiskCheck) {
 		t.Fatal("RISK_CHECK é comando assinado")
+	}
+	if !IsCommand(TypeIsolationTest) {
+		t.Fatal("ISOLATION_TEST é comando assinado")
 	}
 }

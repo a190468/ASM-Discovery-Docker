@@ -109,3 +109,37 @@ func TestIntersectCarriesAutoScanPause(t *testing.T) {
 		t.Fatalf("pausa não saiu: %+v, %v", eff, err)
 	}
 }
+
+func TestGuestInterfacesAndCheckIsolation(t *testing.T) {
+	if _, err := LoadLocalPolicy(writeFile(t, "guest_interfaces: [\"wlan1; rm -rf /\"]\n")); err == nil {
+		t.Fatal("nome de interface inválido aceito")
+	}
+	p, err := LoadLocalPolicy(writeFile(t, "allowed_cidrs: [192.168.1.0/24]\ndenied_cidrs: [192.168.1.0/28]\nguest_interfaces: [wlan1, eth0.20]\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eff, err := p.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok := proto.IsolationTest{TestID: "i1", Targets: []proto.IsolationTarget{{IP: "192.168.1.30", Ports: []int{80, 443, 9100}}}}
+	if err := eff.CheckIsolation(ok); err != nil {
+		t.Fatal(err)
+	}
+	if err := eff.CheckIsolation(proto.IsolationTest{TestID: "i2", DetectOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+	for name, bad := range map[string]proto.IsolationTest{
+		"sem id":       {Targets: ok.Targets},
+		"sem alvos":    {TestID: "x"},
+		"fora":         {TestID: "x", Targets: []proto.IsolationTarget{{IP: "10.0.0.1"}}},
+		"negado":       {TestID: "x", Targets: []proto.IsolationTarget{{IP: "192.168.1.5"}}},
+		"4 portas":     {TestID: "x", Targets: []proto.IsolationTarget{{IP: "192.168.1.30", Ports: []int{1, 2, 3, 4}}}},
+		"porta 0":      {TestID: "x", Targets: []proto.IsolationTarget{{IP: "192.168.1.30", Ports: []int{0}}}},
+		"detect+alvos": {TestID: "x", DetectOnly: true, Targets: ok.Targets},
+	} {
+		if err := eff.CheckIsolation(bad); err == nil {
+			t.Errorf("%s: aceito", name)
+		}
+	}
+}

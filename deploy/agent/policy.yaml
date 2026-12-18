@@ -33,3 +33,11 @@ internet_lookup_enabled: false
 
 # Auto-update remoto (ainda não implementado no protocolo v1).
 allow_remote_update: false
+
+# Teste da rede de visitantes (modo "2ª interface"): interfaces deste host que
+# estão ligadas na rede de visitantes (ex.: um 2º Wi-Fi conectado no SSID de
+# convidados, ou uma VLAN eth0.20). Pelo teste, o agente tenta alcançar os
+# aparelhos da rede principal saindo por elas (1 ping e até 3 portas já vistas
+# abertas, só conexão). Estas interfaces ficam fora da varredura da rede
+# principal. Vazio = sem teste de isolamento.
+guest_interfaces: []

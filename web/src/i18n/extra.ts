@@ -173,4 +173,46 @@ export const extra: Record<string, string> = {
     'off target, needs action',
   'sem dado ainda (primeira visita)':
     'no data yet (first visit)',
+  ' está ligada, mas sem IP':
+    ' is up, but has no IP',
+  ' não deu para alcançar a rede principal. Aparelho fora do ar no último scan não entra na conta.':
+    ' could not reach the main network. Devices offline in the last scan are not counted.',
+  ' tem IP, mas o roteador de visitantes não respondeu':
+    ' has an IP, but the guest router did not answer',
+  '. Mesma faixa e mesmo roteador da principal: conecte esta interface no Wi-Fi de visitantes.':
+    '. Same range and same router as the main network: connect this interface to the guest Wi-Fi.',
+  '1. Redes':
+    '1. Networks',
+  '2. Interface de visitantes do agente':
+    '2. Agent\'s guest interface',
+  '3. ÚLTIMO TESTE':
+    '3. LAST TEST',
+  'A interface ':
+    'Interface ',
+  'A interface de visitantes está na rede principal':
+    'The guest interface is on the main network',
+  'Ainda não verificado. Clique em Verificar interface.':
+    'Not checked yet. Click Check interface.',
+  'Ajuda: como funciona o teste da rede de visitantes':
+    'Help: how the guest network test works',
+  'Confira se ela conectou no Wi-Fi de visitantes e se o roteador entregou um endereço (DHCP).':
+    'Check that it joined the guest Wi-Fi and that the router handed out an address (DHCP).',
+  'Desfazer':
+    'Undo',
+  'Motivo (ex.: cliente não recebe visitas no Wi-Fi)':
+    'Reason (e.g. customer has no guests on Wi-Fi)',
+  'Motivo':
+    'Reason',
+  'O agente não conseguiu abrir o socket de rede':
+    'The agent could not open the network socket',
+  'O agente não tem interface de visitantes configurada':
+    'The agent has no guest interface configured',
+  'Sem o roteador da rede de visitantes o teste não sai. Desligue e ligue a conexão da interface e verifique de novo.':
+    'Without the guest network router the test cannot run. Turn the interface connection off and on and check again.',
+  'Seu papel nesta rede não permite testar.':
+    'Your role on this network does not allow testing.',
+  'Testando a partir da interface de visitantes… Leva menos de 1 minuto.':
+    'Testing from the guest interface… Takes under 1 minute.',
+  'Verificar interface':
+    'Check interface',
 };

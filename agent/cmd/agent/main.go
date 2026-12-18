@@ -47,6 +47,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/agent/internal/discovery/oui"
 	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
 	"github.com/a190468/asm-discovery-docker/agent/internal/identity"
+	"github.com/a190468/asm-discovery-docker/agent/internal/isolation"
 	"github.com/a190468/asm-discovery-docker/agent/internal/prober"
 	"github.com/a190468/asm-discovery-docker/agent/internal/risk"
 	"github.com/a190468/asm-discovery-docker/agent/internal/router"
@@ -93,11 +94,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return runProbeOnce(ctx, args[1:], getenv, stdout, stderr)
 	case "router":
 		return runRouterOnce(ctx, args[1:], getenv, stdout, stderr)
+	case "isolation":
+		return runIsolationOnce(ctx, args[1:], getenv, stdout, stderr)
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "asm-agent %s (%s)\n", buildinfo.Version, buildinfo.Commit)
 		return 0
 	default:
-		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use run, scan, probe, router ou version)\n", cmd)
+		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use run, scan, probe, router, isolation ou version)\n", cmd)
 		return 2
 	}
 }
@@ -107,7 +110,7 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	if err != nil {
 		return err
 	}
-	eff, err := local.Resolve(guard.ConnectedSubnets)
+	eff, err := local.Resolve(local.ConnectedSubnets)
 	if err != nil {
 		return err
 	}
@@ -129,7 +132,7 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		return err // nil, nil = contexto cancelado durante o pareamento
 	}
 
-	g, err := guard.New(guard.Options{Keys: keys, AgentID: id.AgentID, Local: eff})
+	g, err := guard.New(guard.Options{Keys: keys, AgentID: id.AgentID, Local: eff, HostAddrs: local.HostAddrs})
 	if err != nil {
 		return err
 	}
@@ -143,7 +146,7 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		return err
 	}
 	logger.Info("base OUI carregada", "prefixes", ouiDB.Len())
-	collector := discovery.New(discovery.Options{Net: discovery.SystemNet{}, OUI: ouiDB, Logger: logger})
+	collector := discovery.New(discovery.Options{Net: discovery.SystemNet{Skip: local.GuestInterfaces}, OUI: ouiDB, Logger: logger})
 	catalog, err := prober.DefaultCatalog()
 	if err != nil {
 		return err
@@ -160,7 +163,8 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	logger.Info("catálogo de portas carregado", "version", catalog.Version, "tcp", len(catalog.TCP), "udp", len(catalog.UDP))
 	routerChecker := router.New(router.Options{Logger: logger})
 	runner := &commands.Runner{Scanner: collector, Prober: portProber, Policy: g.Effective,
-		Router: routerChecker, Risk: risk.New(risk.Options{}), PublicIP: routerChecker.PublicIP}
+		Router: routerChecker, Risk: risk.New(risk.Options{}), PublicIP: routerChecker.PublicIP,
+		Isolation: &isolation.Tester{Net: isolation.SystemNet{}}}
 	// O Tracker envolve o Runner: comandos do servidor e varreduras automáticas
 	// contam como atividade do agente.
 	tracker := &scheduler.Tracker{Exec: runner}
@@ -192,7 +196,7 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		},
 		Paused: func() bool { return g.Effective().AutoScanPaused },
 		Targets: func() []string {
-			addrs, err := guard.HostAddrs()
+			addrs, err := local.HostAddrs()
 			if err != nil {
 				logger.Warn("varredura automática: listar interfaces", "err", err)
 				return nil
@@ -215,7 +219,7 @@ func runScanOnce(ctx context.Context, cidrs []string, getenv func(string) string
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
-	eff, err := local.Resolve(guard.ConnectedSubnets)
+	eff, err := local.Resolve(local.ConnectedSubnets)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
@@ -234,7 +238,7 @@ func runScanOnce(ctx context.Context, cidrs []string, getenv func(string) string
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	res, err := discovery.New(discovery.Options{Net: discovery.SystemNet{}, OUI: db, Logger: logger}).
+	res, err := discovery.New(discovery.Options{Net: discovery.SystemNet{Skip: local.GuestInterfaces}, OUI: db, Logger: logger}).
 		Scan(ctx, proto.NewID("scan"), cidrs)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "varredura falhou:", err)
@@ -303,7 +307,7 @@ func runProbeOnce(ctx context.Context, args []string, getenv func(string) string
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
-	eff, err := local.Resolve(guard.ConnectedSubnets)
+	eff, err := local.Resolve(local.ConnectedSubnets)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
@@ -509,7 +513,7 @@ func runRouterOnce(ctx context.Context, args []string, getenv func(string) strin
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
-	eff, err := local.Resolve(guard.ConnectedSubnets)
+	eff, err := local.Resolve(local.ConnectedSubnets)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
@@ -523,6 +527,60 @@ func runRouterOnce(ctx context.Context, args []string, getenv func(string) strin
 	res, err := runner.Execute(ctx, "cli", &cmd)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "verificação falhou:", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(res.Data); err != nil {
+		return 1
+	}
+	return 0
+}
+
+// runIsolationOnce roda o teste de isolamento pela interface de visitantes da
+// política local, sem servidor. Alvos: IP ou IP:porta,porta (até 3 portas).
+// Sem alvos, só mostra onde a interface está (detect_only).
+func runIsolationOnce(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("isolation", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	local, err := guard.LoadLocalPolicy(cmp.Or(getenv("ASM_POLICY_FILE"), config.DefaultPolicyFile))
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	eff, err := local.Resolve(local.ConnectedSubnets)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	cmd := proto.IsolationTest{TestID: proto.NewID("iso"), DetectOnly: fs.NArg() == 0}
+	for _, a := range fs.Args() {
+		ip, ports, _ := strings.Cut(a, ":")
+		t := proto.IsolationTarget{IP: ip}
+		for _, p := range strings.Split(ports, ",") {
+			if p == "" {
+				continue
+			}
+			n, err := strconv.Atoi(p)
+			if err != nil {
+				_, _ = fmt.Fprintf(stderr, "porta inválida em %q\n", a)
+				return 2
+			}
+			t.Ports = append(t.Ports, n)
+		}
+		cmd.Targets = append(cmd.Targets, t)
+	}
+	if err := eff.CheckIsolation(cmd); err != nil {
+		_, _ = fmt.Fprintln(stderr, "teste recusado pela política local:", err)
+		return 2
+	}
+	runner := &commands.Runner{Isolation: &isolation.Tester{Net: isolation.SystemNet{}}, Policy: func() guard.Effective { return eff }}
+	res, err := runner.Execute(ctx, "cli", &cmd)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "teste falhou:", err)
 		return 1
 	}
 	enc := json.NewEncoder(stdout)

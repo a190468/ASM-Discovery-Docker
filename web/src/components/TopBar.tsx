@@ -1,6 +1,6 @@
 import type { NetworkRole } from '../api';
 import { useLang } from '../i18n/i18n';
-import type { Filter } from '../model';
+import { networkLabel, type Filter } from '../model';
 import { LangToggle } from './LangToggle';
 
 interface Props {
@@ -21,7 +21,7 @@ interface Props {
 
 /** Barra superior (TopBarView do v0.8.5), só com os controles do Marco 1. */
 export function TopBar(p: Props) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const filters: { key: Filter; label: string; tip: string }[] = [
     { key: 'all', label: t('Todos'), tip: t('Mostrar todos os aparelhos') },
     // "Online" e "Offline" não passam pelo Tr no original.
@@ -39,13 +39,13 @@ export function TopBar(p: Props) {
         >
           {p.networks.map((n) => (
             <option key={n.id} value={n.id}>
-              {n.name}
+              {networkLabel(n, lang)}
             </option>
           ))}
         </select>
       ) : (
         <span className="rounded-full border border-[#E5E5EA] bg-white px-3 py-1 text-[13px] font-medium text-[#1D1D1F]">
-          {p.networks[0]?.name}
+          {networkLabel(p.networks[0], lang)}
         </span>
       )}
 

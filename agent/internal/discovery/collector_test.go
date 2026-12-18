@@ -355,6 +355,22 @@ func TestCollectorDuasInterfaces(t *testing.T) {
 	}
 }
 
+func TestCollectorIgnoraPontesDoDocker(t *testing.T) {
+	fn := newFakeNet(t)
+	fn.ifaces = append(fn.ifaces,
+		Iface{Name: "docker0", Index: 4, MAC: net.HardwareAddr{0x02, 0x42, 0x11, 0x22, 0x33, 0x44}, Addr: ip("172.17.0.1"),
+			Prefix: netip.MustParsePrefix("172.17.0.0/16")},
+		Iface{Name: "br-3f2a9c1d7e10", Index: 5, MAC: net.HardwareAddr{0x02, 0x42, 0x55, 0x66, 0x77, 0x88}, Addr: ip("172.18.0.1"),
+			Prefix: netip.MustParsePrefix("172.18.0.0/16")})
+	res, err := newTestCollector(t, fn).Scan(context.Background(), "s", []string{"192.168.1.0/24", "172.17.0.0/24", "172.18.0.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Scopes) != 1 || res.Scopes[0].Interface != "eth0" {
+		t.Fatalf("escopos: %+v", res.Scopes)
+	}
+}
+
 func TestCollectorAlvoInvalido(t *testing.T) {
 	c := newTestCollector(t, newFakeNet(t))
 	for _, cidrs := range [][]string{nil, {"x"}, {"fe80::/64"}} {

@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/a190468/asm-discovery-docker/proto"
 	"github.com/a190468/asm-discovery-docker/server/internal/store"
 )
 
@@ -326,18 +328,20 @@ func (e *Engine) AgentNetwork(ctx context.Context, agentID string) (string, erro
 // "Varrer agora". Vazio = o agente ainda não varreu: ele escolhe as sub-redes
 // das próprias interfaces.
 func (e *Engine) AgentScanCIDRs(ctx context.Context, agentID string) ([]string, error) {
-	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT subnet_cidr FROM agent_scopes WHERE agent_id = ? ORDER BY subnet_cidr`, agentID)
+	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT interface, subnet_cidr FROM agent_scopes WHERE agent_id = ? ORDER BY subnet_cidr`, agentID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	out := []string{}
 	for rows.Next() {
-		var c string
-		if err := rows.Scan(&c); err != nil {
+		var ifc, c string
+		if err := rows.Scan(&ifc, &c); err != nil {
 			return nil, err
 		}
-		out = append(out, c)
+		if !proto.IsVirtualInterface(ifc) && !slices.Contains(out, c) {
+			out = append(out, c)
+		}
 	}
 	return out, rows.Err()
 }

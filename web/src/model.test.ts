@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { translate, translateLine, sidebarLabel } from './i18n/i18n';
 import { device } from './test/fixtures';
-import { displayName, groupOf, grouped, matchesFilter, matchesSearch, rttBars } from './model';
+import { displayName, groupOf, grouped, matchesFilter, matchesSearch, networkLabel, rttBars } from './model';
 
 describe('groupOf (DeviceCardList do v0.8.5)', () => {
   it.each([
@@ -83,5 +83,17 @@ describe('i18n com o dicionário do v0.8.5', () => {
     expect(translateLine('en', 'Autorizado por Ana')).toBe('Authorized by Ana');
     expect(translateLine('en', 'Fora da lista aprovada')).toBe('Not on the approved list');
     expect(translateLine('en', 'Registros juntados (MAC privado: nome mDNS, IP)')).toBe('Records merged (private MAC: mDNS name, IP)');
+  });
+});
+
+describe('networkLabel', () => {
+  it('traduz só a rede padrão criada pelo servidor', () => {
+    expect(networkLabel({ id: 'net_default', name: 'Rede padrão' }, 'en')).toBe('Default network');
+    expect(networkLabel({ id: 'net_default', name: 'Rede padrão' }, 'pt')).toBe('Rede padrão');
+    expect(networkLabel({ id: 'net_default', name: 'Casa do João' }, 'en')).toBe('Casa do João');
+    expect(networkLabel({ id: 'net_x', name: 'Rede' }, 'en')).toBe('Rede');
+  });
+  it('tipo do host do agente tem texto em inglês', () => {
+    expect(translate('en', 'Host do agente')).toBe('Agent host');
   });
 });

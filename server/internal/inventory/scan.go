@@ -67,6 +67,11 @@ func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID st
 	var nets []string // redes com rodada aplicada, para a lista aprovada
 	for i := range sr.Scopes {
 		sc := &sr.Scopes[i]
+		// Agente antigo que ainda varre as pontes do Docker (docker0, br-<id>):
+		// nelas só há o próprio host e containers, que não são aparelhos da LAN.
+		if proto.IsVirtualInterface(sc.Interface) {
+			continue
+		}
 		routerID, lastScan, err := e.ensureRouter(ctx, tx, agentID, sc, observed)
 		if err != nil {
 			return err

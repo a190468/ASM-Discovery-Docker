@@ -448,3 +448,31 @@ func TestTimelineFromHistory(t *testing.T) {
 		t.Fatalf("linhas = %+v", lines)
 	}
 }
+
+// Agente antigo que manda o escopo da ponte do Docker: o servidor ignora, e o
+// "Varrer agora" não pede essa sub-rede de volta.
+func TestContainerBridgeScopeIsIgnored(t *testing.T) {
+	te := newTest(t)
+	te.now = te.now.Add(time.Minute)
+	sr := proto.ScanResult{ScanID: "scn", StartedAt: te.now.UnixMilli(), FinishedAt: te.now.UnixMilli(),
+		Scopes: []proto.ScanScope{
+			{Interface: "eth0", Subnet: "192.168.0.0/24", AgentIP: "192.168.0.2", GatewayIP: "192.168.0.1", GatewayMAC: gwMAC,
+				Swept: true, Devices: []proto.ScanDevice{dev("192.168.0.1", gwMAC)}},
+			{Interface: "docker0", Subnet: "172.17.0.0/24", AgentIP: "172.17.0.1", Swept: true,
+				Devices: []proto.ScanDevice{{IP: "172.17.0.1", MAC: "02:42:11:22:33:44", Sources: []string{proto.SourceSelf}}}},
+			{Interface: "br-3f2a9c1d7e10", Subnet: "172.18.0.0/24", AgentIP: "172.18.0.1", Swept: true,
+				Devices: []proto.ScanDevice{dev("172.18.0.2", "02:42:ac:12:00:02")}},
+		}}
+	te.ingest(proto.KindScan, "res_docker", te.now, sr)
+	if n := te.count(`SELECT COUNT(*) FROM devices WHERE current_ip LIKE '172.%'`); n != 0 {
+		t.Fatalf("aparelhos de container = %d", n)
+	}
+	if n := te.count(`SELECT COUNT(*) FROM routers`); n != 1 {
+		t.Fatalf("roteadores = %d, quero 1", n)
+	}
+	cidrs, err := te.e.AgentScanCIDRs(ctx, agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eq(t, cidrs, []string{"192.168.0.0/24"})
+}

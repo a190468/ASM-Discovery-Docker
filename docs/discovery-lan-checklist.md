@@ -64,6 +64,8 @@ Anote o resultado de cada item (ok / falhou / n.a.) e o host usado no PR ou na i
 - [ ] `subnet`, `agent_ip` e `agent_mac` conferem com `ip -4 addr` da interface.
 - [ ] Com uma VLAN 802.1Q configurada no host (ex.: `eth0.20`), `scan <cidr da VLAN>` gera um
       escopo com `interface: "eth0.20"` e o gateway dessa VLAN.
+- [ ] Com o Docker no host (`docker0`, `br-<id>` do compose), nenhum escopo nem aparelho em
+      172.17.0.0/16 ou 172.18.0.0/16 aparece; o host do agente aparece uma vez só, com o IP da LAN.
 - [ ] Carga: `tcpdump -ni <if> arp -w sweep.pcap` durante a varredura de um /24 mostra no
       máximo ~500 ARP/s e no máximo 2 requests por IP.
 

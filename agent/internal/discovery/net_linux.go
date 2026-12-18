@@ -12,10 +12,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/a190468/asm-discovery-docker/proto"
 	"golang.org/x/sys/unix"
 )
 
-// SystemNet acessa a rede do host. Requer network_mode: host e CAP_NET_RAW
+// SystemNet acessa a rede do host. Interfaces de container e virtualização
+// local (docker0, br-<id> do compose, veth…) ficam de fora: proto.IsVirtualInterface.
+// Requer network_mode: host e CAP_NET_RAW
 // (só o ARP sweep usa socket raw; o resto é UDP comum em porta efêmera).
 type SystemNet struct {
 	// ProcNet padrão: /proc/net (no container com network_mode: host, é o
@@ -39,7 +42,8 @@ func (SystemNet) Interfaces() ([]Iface, error) {
 	var out []Iface
 	for _, ifi := range ifs {
 		if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagLoopback != 0 ||
-			ifi.Flags&net.FlagBroadcast == 0 || len(ifi.HardwareAddr) != 6 {
+			ifi.Flags&net.FlagBroadcast == 0 || len(ifi.HardwareAddr) != 6 ||
+			proto.IsVirtualInterface(ifi.Name) {
 			continue
 		}
 		addrs, err := ifi.Addrs()

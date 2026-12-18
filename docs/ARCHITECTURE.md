@@ -108,7 +108,7 @@ Container leve (`scratch`/`distroless`, multi-arch `linux/amd64` e `linux/arm64`
   - Envia heartbeat a cada 30 s quando conectado.
 - **Local Policy Guard (fronteira de confiança):** Ver [§6.2](#62-defesa-do-agente-contra-servidor-comprometido). Toda ordem do servidor passa por aqui antes de executar.
 - **Discovery Collector:**
-  - Lê tabela ARP do kernel (`/proc/net/arp` / netlink) + ARP sweep ativo leve em **cada sub-rede do escopo do agente** (interfaces físicas ou VLAN `802.1Q` já configuradas no host).
+  - Lê tabela ARP do kernel (`/proc/net/arp` / netlink) + ARP sweep ativo leve em **cada sub-rede do escopo do agente** (interfaces físicas ou VLAN `802.1Q` já configuradas no host). Interfaces de container e virtualização do próprio host (`docker0`, `br-<id>` das redes do compose, `veth*`, `virbr*`, `cni*`…) ficam de fora: nelas só há o host e containers, não aparelhos da LAN (`proto.IsVirtualInterface`; o servidor também descarta escopos dessas interfaces vindos de agentes antigos).
   - Ouve anúncios passivos/ativos de **mDNS/Bonjour** (`5353/udp`), **SSDP/UPnP** (`1900/udp`), **NetBIOS** (`137/udp`) e **WS-Discovery** (`3702/udp`).
   - Resolve fabricante pelo prefixo MAC usando base OUI embutida (atualizável via UI com `oui.txt`/`oui.csv` sincronizado do servidor).
   - Detecta MAC privado/aleatório (bit LAA — *Locally Administered Address* no primeiro octeto) e coleta sinais auxiliares de identidade (hostname mDNS/DHCP, nome NetBIOS, UUID UPnP) para o servidor agrupar MACs no mesmo aparelho lógico.

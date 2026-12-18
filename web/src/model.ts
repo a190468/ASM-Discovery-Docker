@@ -1,4 +1,4 @@
-import type { Device } from './api';
+import type { Device, NetworkRole } from './api';
 import { translate, type Lang } from './i18n/i18n';
 
 /**
@@ -116,4 +116,14 @@ export function rttBars(ms: number): { bars: 1 | 2 | 3; color: string } {
   if (ms < 20) return { bars: 3, color: '#30D158' };
   if (ms < 80) return { bars: 2, color: '#FF9F0A' };
   return { bars: 1, color: '#FF3B30' };
+}
+
+/**
+ * Nome da rede na interface. A rede que o servidor cria sozinho ("Rede padrão",
+ * id net_default) é traduzida; nome dado pelo usuário fica como está.
+ */
+export function networkLabel(n: Pick<NetworkRole, 'id' | 'name'> | undefined, lang: Lang): string {
+  if (!n) return '';
+  if (n.id === 'net_default' && n.name === 'Rede padrão') return translate(lang, n.name);
+  return n.name;
 }

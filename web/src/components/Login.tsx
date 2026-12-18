@@ -39,7 +39,7 @@ export function Login({ api, onLogin }: { api: Api; onLogin: (me: Me) => void })
         className="w-full max-w-sm rounded-xl border border-[#E5E5EA] bg-white p-7 shadow-sm"
         aria-labelledby="login-title"
       >
-        <div className="mb-6 flex items-start justify-between">
+        <div className="mb-6 flex items-start justify-between gap-4">
           <div>
             <h1 id="login-title" className="text-xl font-semibold text-[#1D1D1F]">
               ASM - Discovery
@@ -97,7 +97,7 @@ export function SetupNeeded() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-6">
       <section className="w-full max-w-lg rounded-xl border border-[#E5E5EA] bg-white p-7 shadow-sm">
-        <div className="mb-4 flex items-start justify-between">
+        <div className="mb-4 flex items-start justify-between gap-4">
           <h1 className="text-xl font-semibold text-[#1D1D1F]">{t('Primeiro acesso')}</h1>
           <LangToggle />
         </div>

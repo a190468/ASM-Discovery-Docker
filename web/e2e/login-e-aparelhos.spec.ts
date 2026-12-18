@@ -96,6 +96,10 @@ test('login e lista de aparelhos agrupada', async ({ page, context }) => {
   await page.reload();
   await expect(page.getByRole('button', { name: 'Rede: Casa Curitiba' })).toBeVisible();
 
+  // Ícone do app na aba do navegador.
+  const icon = await page.request.get((await page.locator('link[rel=icon][type="image/png"]').getAttribute('href')) ?? '');
+  expect(icon.headers()['content-type']).toBe('image/png');
+
   // PT/EN na hora e logout.
   await page.getByRole('button', { name: 'Idioma: Português' }).click();
   await expect(page.getByTestId('auto-scan')).toHaveAccessibleName('Repeat every 10 min');

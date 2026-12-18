@@ -65,6 +65,12 @@ images:
 version:
 	@echo "ASM_VERSION=$(ASM_VERSION)"; echo "ASM_COMMIT=$(ASM_COMMIT)"
 
+# Host com systemd-resolved: o agente lê o DNS real em /run/systemd/resolve.
+ASM_RESOLVED_DIR ?= $(shell test -f /run/systemd/resolve/resolv.conf && echo /run/systemd/resolve)
+ifneq ($(ASM_RESOLVED_DIR),)
+export ASM_RESOLVED_DIR
+endif
+
 up:
 	docker compose up -d --build
 

@@ -94,6 +94,26 @@ describe('buildTiles', () => {
     );
     expect(tiles.every((x) => x.color === 'n')).toBe(true);
   });
+
+  it('gerência remota explica o motivo de não ter resposta do Shodan', () => {
+    const remote = (internet: Risks['internet']) => buildTiles(router, { ...risks, internet }, id).find((x) => x.key === 'router_remote')!;
+    const off = remote({ status: 'disabled', at });
+    expect(off.value).toBe('Desligada no agente');
+    expect(off.lines.join(' ')).toContain('internet_lookup_enabled');
+    expect(remote(undefined).value).toBe('Ainda não consultada');
+    const err = remote({ status: 'error', detail: 'timeout', at });
+    expect(err.value).toBe('?');
+    expect(err.lines[0]).toBe('Erro: timeout');
+  });
+
+  it('DNS só com 127.0.0.53 manda subir com make up', () => {
+    const tiles = buildTiles(
+      { ...router, dns: [], result: { ...router.result!, dns: { source: 'resolv_conf', servers: [], loopback_only: true } } },
+      risks,
+      id,
+    );
+    expect(tiles.find((x) => x.key === 'dns_unknown')!.sub).toContain('make up');
+  });
 });
 
 describe('RouterView', () => {

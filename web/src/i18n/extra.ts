@@ -215,4 +215,20 @@ export const extra: Record<string, string> = {
     'Testing from the guest interface… Takes under 1 minute.',
   'Verificar interface':
     'Check interface',
+  'Desligada no agente':
+    'Turned off on the agent',
+  'O agente não tem permissão para ver o IP público':
+    'The agent is not allowed to look up the public IP',
+  'A rede autorizou a consulta, mas a política local do agente ainda bloqueia. No host do agente, edite deploy/agent/policy.yaml, troque internet_lookup_enabled para true, rode make up e clique em Verificar agora em Riscos da rede.':
+    'The network allowed the lookup, but the agent\'s local policy still blocks it. On the agent host, edit deploy/agent/policy.yaml, set internet_lookup_enabled to true, run make up and click Check now in Network risks.',
+  'Ainda não consultada':
+    'Not looked up yet',
+  'Clique em Verificar agora em Riscos da rede':
+    'Click Check now in Network risks',
+  'Confira se o host tem internet e tente de novo em Riscos da rede.':
+    'Check that the host has internet access and try again in Network risks.',
+  'O host usa DNS local (127.0.0.53): suba com make up para o agente ver o DNS real':
+    'The host uses local DNS (127.0.0.53): start with make up so the agent sees the real DNS',
+  'Erro: ':
+    'Error: ',
 };

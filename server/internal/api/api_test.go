@@ -296,6 +296,12 @@ func TestRBACPerNetwork(t *testing.T) {
 	if rec := env.do(http.MethodPut, "/api/networks/net_b", `{"name":"x"}`, withCookie(c)); rec.Code != http.StatusForbidden {
 		t.Fatalf("viewer renomeando: %d, quer 403", rec.Code)
 	}
+	if rec := env.do(http.MethodGet, "/api/networks/net_b/guide", "", withCookie(c)); rec.Code != http.StatusOK {
+		t.Fatalf("viewer vendo o Guia: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPost, "/api/networks/net_b/guide/conclude", `{"reason":"x"}`, withCookie(c)); rec.Code != http.StatusForbidden {
+		t.Fatalf("viewer concluindo o Guia: %d, quer 403", rec.Code)
+	}
 	var devID string
 	if err := env.db.QueryRowContext(ctx, `SELECT id FROM devices LIMIT 1`).Scan(&devID); err != nil {
 		t.Fatal(err)

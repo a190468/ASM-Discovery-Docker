@@ -60,6 +60,10 @@ const (
 	// ActionInternetConsent: autorizar ou negar o envio do IP público da rede
 	// ao Shodan InternetDB (Centro de Riscos). Só admin da rede.
 	ActionInternetConsent Action = "internet.consent"
+	// ActionGuide: pular e retomar etapas, marcar "senhas de fábrica
+	// trocadas" e concluir a verificação no Guia do técnico (Marco 4).
+	// Admin e técnico da rede; quem só lê vê o Guia sem alterar.
+	ActionGuide Action = "guide.run"
 )
 
 // Allows diz se o papel permite a ação.
@@ -67,7 +71,7 @@ func (r Role) Allows(a Action) bool {
 	switch a {
 	case ActionViewNetwork:
 		return r.Valid()
-	case ActionRunScan:
+	case ActionRunScan, ActionGuide:
 		return r == RoleAdmin || r == RoleTechnician
 	case ActionApproveDevices, ActionManageNetwork, ActionInternetConsent:
 		return r == RoleAdmin

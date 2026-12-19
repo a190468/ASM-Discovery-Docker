@@ -1,7 +1,7 @@
 /** Cliente da API do asm-server. A sessão vai no cookie HttpOnly (same-origin). */
 
 export type Role = 'admin' | 'technician' | 'viewer';
-export type Action = 'network.view' | 'scan.run' | 'devices.approve' | 'network.manage' | 'internet.consent';
+export type Action = 'network.view' | 'scan.run' | 'devices.approve' | 'network.manage' | 'internet.consent' | 'guide.run';
 
 export interface User {
   id: string;

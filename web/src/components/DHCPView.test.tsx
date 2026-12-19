@@ -95,4 +95,9 @@ describe('DHCPView', () => {
     await screen.findByTestId('dhcp-coverage');
     expect(screen.queryByRole('button', { name: 'Colar a lista' })).toBeNull();
   });
+
+  it('avisa quando a lista veio sem MAC (cruzada só pelo IP)', async () => {
+    setup({ ...result, no_mac: 28 });
+    expect(await screen.findByTestId('dhcp-no-mac')).toHaveTextContent('28 de 28 linhas da lista vieram sem MAC');
+  });
 });

@@ -81,3 +81,32 @@ func TestDHCPCoverage(t *testing.T) {
 		}
 	}
 }
+
+// Lista do Deco: MAC "Não visível", cruza só pelo IP. Um aparelho que saiu
+// deixou o IP para outro: vale o que está online agora (bug achado no teste
+// do André na VM, 2026-12-19).
+func TestCompareDHCPSameIPPrefersOnline(t *testing.T) {
+	te := newTest(t)
+	old := dev("192.168.68.100", "00:0c:29:5c:be:82") // wazuh, desligado
+	keep := dev("192.168.68.101", "aa:aa:aa:aa:aa:01")
+	te.scan(old, keep)
+	te.scan(keep)
+	te.scan(keep)                                     // old fica ausente com o IP .100
+	now := dev("192.168.68.100", "aa:aa:aa:aa:aa:02") // asm-docker pegou o .100
+	te.scan(keep, now)
+
+	list := "| Nome | IP | MAC address |\n|---|---|---|\n" +
+		"| asm-docker | 192.168.68.100 | Não visível |\n" +
+		"| Android | 192.168.68.101 | Não visível |\n"
+	entries := ParseDHCPList(list)
+	if len(entries) != 2 || entries[0].MAC != "" {
+		t.Fatalf("lista do Deco: %+v", entries)
+	}
+	res, err := te.e.CompareDHCP(ctx, DefaultNetwork, entries, "", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Matched != 2 || res.Absent != 0 || res.AppOnly != 0 || res.NoMAC != 2 {
+		t.Fatalf("resultado: %+v", res)
+	}
+}

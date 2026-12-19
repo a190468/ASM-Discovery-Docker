@@ -14,6 +14,9 @@ func TestParseDHCPList(t *testing.T) {
 		"repetido 192.168.0.99 aa:bb:cc:00:00:10\n" +
 		"broadcast 192.168.0.255 ff:ff:ff:ff:ff:ff\n" +
 		"gateway 0.0.0.0\n" +
+		"arp do macOS ? (192.168.0.15) at 0:1a:2b:3:4:5 on en0\n" +
+		"WAN 200.100.50.25\n" +
+		"DNS 8.8.8.8 hora 12:30:45\n" +
 		"linha sem nada\n"
 	got := ParseDHCPList(text)
 	want := []DHCPEntry{
@@ -22,6 +25,7 @@ func TestParseDHCPList(t *testing.T) {
 		{MAC: "aa:bb:cc:00:00:12", IP: "192.168.0.12"},
 		{MAC: "aa:bb:cc:00:00:13", IP: "192.168.0.13"},
 		{IP: "192.168.0.14"},
+		{MAC: "00:1a:2b:03:04:05", IP: "192.168.0.15"},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %+v", got)

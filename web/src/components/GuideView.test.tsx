@@ -100,10 +100,10 @@ describe('GuideView', () => {
     const { onAction } = setup(guide(), { initialStep: 6 });
     const dhcp = await screen.findByTestId('guide-crit-dhcp');
     expect(dhcp).toHaveAttribute('data-state', 'pending');
-    expect(within(dhcp).getByLabelText('PENDENTE')).toBeInTheDocument();
+    expect(dhcp).toHaveTextContent('PENDENTE');
     fireEvent.click(within(dhcp).getByRole('button'));
     expect(onAction).toHaveBeenCalledWith('comparar');
-    expect(within(screen.getByTestId('guide-crit-passwords')).getByLabelText('CONFIRMAR')).toBeInTheDocument();
+    expect(screen.getByTestId('guide-crit-passwords')).toHaveTextContent('CONFIRMAR');
     expect(screen.getByTestId('guide-crit-risks')).toHaveAttribute('data-state', 'ok');
   });
 

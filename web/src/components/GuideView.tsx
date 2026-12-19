@@ -438,9 +438,16 @@ function Criterion({ c, canRun, onAct }: { c: GuideCriterion; canRun: boolean; o
       <span
         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[13px] font-bold text-white"
         style={{ background: color }}
-        aria-label={label}
+        aria-hidden="true"
       >
         {mark}
+      </span>
+      <span
+        className="w-[86px] shrink-0 text-[11px] font-bold tracking-[0.3px]"
+        style={{ color: c.state === 'ok' ? '#1F8A3B' : c.state === 'pending' ? '#C46A00' : '#6E6E73' }}
+        data-testid="guide-crit-state"
+      >
+        {label}
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-[13px] font-semibold text-[#1D1D1F]">{c.title[lang]}</p>

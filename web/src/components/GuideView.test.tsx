@@ -170,4 +170,17 @@ describe('GuideView', () => {
     setup(guide(), { initialStep: 1 });
     expect(await screen.findByTestId('guide-report-button')).toBeDisabled();
   });
+
+  it('etapa travada diz o que falta para liberar o Próximo e o "?" explica como seguir', async () => {
+    setup(guide(), { initialStep: 2 });
+    const hint = await screen.findByTestId('guide-next-hint');
+    expect(hint).toHaveTextContent('Para liberar o Próximo, falta: 3 sem nome.');
+    expect(hint).toHaveTextContent('Pular…');
+    expect(screen.queryByTestId('guide-next-help')).toBeNull();
+    fireEvent.click(screen.getByTestId('guide-next-help-button'));
+    expect(screen.getByTestId('guide-next-help')).toHaveTextContent('lista à esquerda');
+    // Etapa 1 está ok: sem aviso.
+    fireEvent.click(screen.getByTestId('guide-step-1'));
+    expect(screen.queryByTestId('guide-next-hint')).toBeNull();
+  });
 });

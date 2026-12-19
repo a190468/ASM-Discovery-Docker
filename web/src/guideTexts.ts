@@ -246,3 +246,23 @@ export const GUIDE_HELP: GuideHelp[] = [
     },
   },
 ];
+
+/** Ajuda do "?" ao lado do Próximo: quando ele libera e como seguir. */
+export const NEXT_HELP: { pt: string; en: string }[] = [
+  {
+    pt: 'O Próximo libera quando a etapa fica com ✓ (a regra dela foi cumprida) ou quando você a pula com um motivo.',
+    en: 'Next unlocks when the step gets a ✓ (its rule is met) or when you skip it with a reason.',
+  },
+  {
+    pt: 'O que falta aparece em laranja ou vermelho no quadro "Agora nesta rede". Os botões das instruções levam à tela que resolve; volte aqui depois e a etapa é recalculada.',
+    en: 'What is missing shows in orange or red in the "Now on this network" box. The instruction buttons take you to the screen that solves it; come back afterwards and the step is recalculated.',
+  },
+  {
+    pt: 'Não dá para resolver agora (lista do roteador com aparelhos desligados, cliente sem a senha)? Clique em Pular… e escreva o motivo. Ele vai para o relatório, e Retomar desfaz o pulo.',
+    en: 'Cannot solve it now (router list with devices turned off, customer without the password)? Click Skip… and write the reason. It goes into the report, and Resume undoes the skip.',
+  },
+  {
+    pt: 'Você também pode ir direto a qualquer etapa clicando nela na lista à esquerda. Nada é perdido: a etapa pendente continua pendente até ser resolvida ou pulada.',
+    en: 'You can also go straight to any step by clicking it in the list on the left. Nothing is lost: the pending step stays pending until it is solved or skipped.',
+  },
+];

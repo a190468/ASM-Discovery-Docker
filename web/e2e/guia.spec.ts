@@ -15,6 +15,10 @@ test('guia do técnico: pula uma etapa com motivo, confirma senhas e conclui com
   const guide = page.getByTestId('guide');
   await expect(guide).toBeVisible();
   await expect(page.getByTestId('guide-live')).toBeVisible();
+  // Etapa 1 travada: a linha diz o que falta e o "?" explica como seguir.
+  await expect(page.getByTestId('guide-next-hint')).toContainText('Para liberar o Próximo, falta:');
+  await page.getByTestId('guide-next-help-button').click();
+  await expect(page.getByTestId('guide-next-help')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/guia-etapa.png` });
 
   // Etapa 2 (identificar): na demo há aparelhos sem nome, então pula com motivo.
@@ -44,7 +48,14 @@ test('guia do técnico: pula uma etapa com motivo, confirma senhas e conclui com
   await done.getByLabel('Cliente / local').fill('Padaria Sol');
   await expect(done.getByRole('button', { name: 'Concluir assim' })).toBeDisabled();
   if (shots) await page.screenshot({ path: `${shots}/guia-concluir.png` });
-  await done.locator('textarea').fill('DHCP fica para a próxima visita');
+  // Motivo longo (perto do limite de 300) para o teste de 1 página.
+  await done
+    .locator('textarea')
+    .fill(
+      'DHCP fica para a próxima visita. ' +
+        'Pending: Compare with DHCP: 95% or more; Every device has a name and an owner; No high or medium finding open; ' +
+        'No port seen from the internet; Default passwords changed; Devices approved with the customer.',
+    );
   await done.getByRole('button', { name: 'Concluir assim' }).click();
 
   await expect(page.getByTestId('guide-done')).toContainText('Verificação concluída');
@@ -67,7 +78,8 @@ test('guia do técnico: pula uma etapa com motivo, confirma senhas e conclui com
     expect(res.ok()).toBeTruthy();
     const doc = await page.context().newPage();
     await doc.setContent(await res.text());
-    const pdf = await doc.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true });
+    // Com cabeçalho e rodapé do navegador ligados, como no Safari/Chrome padrão.
+    const pdf = await doc.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true, displayHeaderFooter: true });
     const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length;
     expect(pages, `relatório ${lang} em ${pages} páginas`).toBe(1);
     if (shots && lang === 'pt') {

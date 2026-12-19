@@ -280,6 +280,19 @@ function Coverage({ last }: { last: DHCPCompare }) {
         {last.app_only}
         {t(' online que não estão na lista do roteador.')}
       </p>
+      {(last.no_mac ?? 0) > 0 && (
+        <p className="mt-2 rounded-lg bg-[#FFF2DF] px-3 py-2 text-[12px] text-[#1D1D1F]" data-testid="dhcp-no-mac">
+          <b className="text-[#C46A00]">
+            {last.no_mac}
+            {t(' de ')}
+            {last.total}
+            {t(' linhas da lista vieram sem MAC')}
+          </b>
+          {t(
+            ' (alguns roteadores, como o Deco, mostram "Não visível"). Essas linhas foram cruzadas só pelo IP, que é menos seguro: um aparelho que trocou de IP pode aparecer como ausente ou como "só o app viu". Se o roteador permitir, exporte a lista com o MAC.',
+          )}
+        </p>
+      )}
       <p className="mt-1 text-[11.5px] text-[#6E6E73]">
         {new Date(last.at).toLocaleString()}
         {last.file_name ? ' · ' + last.file_name : ''}

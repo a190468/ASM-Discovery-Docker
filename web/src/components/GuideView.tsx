@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type Guide, type GuideAction, type GuideCriterion, type GuideLineColor } from '../api';
 import { useLang } from '../i18n/i18n';
-import { CRIT_BUTTON, GUIDE_HELP, INSTRUCTIONS, STEP_TEXTS, type StepAction } from '../guideTexts';
+import { CRIT_BUTTON, GUIDE_HELP, INSTRUCTIONS, NEXT_HELP, STEP_TEXTS, type StepAction } from '../guideTexts';
 import { Pill } from './AuthorizedView';
 import { Modal, btn, btnPrimary } from './Dialogs';
 import { GuideReportDialog } from './GuideReportDialog';
@@ -73,6 +73,7 @@ export function GuideView({
   const [dialog, setDialog] = useState<Dialog>(null);
   const [help, setHelpState] = useState(helpOpen);
   const [report, setReport] = useState(false);
+  const [nextHelp, setNextHelp] = useState(false);
   const opened = useRef<string | null>(null);
 
   useEffect(() => setHelpState(helpOpen), [helpOpen]);
@@ -184,6 +185,11 @@ export function GuideView({
   const pending = g.criteria.filter((c) => c.state !== 'ok');
   const pct = Math.round((g.done_steps * 100) / 6);
   const canNext = cur.ok || !!cur.skip;
+  // O que falta para a etapa ficar ok: as linhas laranja/vermelhas do quadro
+  // "Agora nesta rede"; sem elas, a regra da etapa (linha cinza).
+  const missing = cur.live.filter((l) => l.color === 'orange' || l.color === 'red').map((l) => l.text[lang]);
+  const rule = cur.live.filter((l) => l.color === 'grey').map((l) => l.text[lang]);
+  const blocked = step < 6 && !canNext;
 
   return (
     <div className="flex flex-col gap-4" data-testid="guide" data-step={step}>
@@ -336,6 +342,31 @@ export function GuideView({
         </section>
       </div>
 
+      {blocked && (
+        <div className="rounded-[10px] bg-[#FFF2DF] px-3 py-2 text-[12.5px] text-[#1D1D1F]" data-testid="guide-next-hint">
+          <p>
+            <b className="text-[#C46A00]">{t('Para liberar o Próximo, falta: ')}</b>
+            {(missing.length > 0 ? missing : rule).join('; ')}.
+          </p>
+          <p className="mt-0.5 text-[#3A3A3C]">
+            {canRun
+              ? t(
+                  'Corrija pelos botões acima, ou clique em Pular… e escreva o motivo. Também dá para ir a qualquer etapa pela lista à esquerda.',
+                )
+              : t('Corrija pelos botões acima, ou vá a qualquer etapa pela lista à esquerda.')}
+          </p>
+        </div>
+      )}
+      {nextHelp && step < 6 && (
+        <div className="rounded-[10px] bg-[#F2F7FF] px-3 py-2.5 text-[12px] leading-[1.45] text-[#1D1D1F]" data-testid="guide-next-help">
+          <p className="font-bold">{t('Como avançar de etapa')}</p>
+          <ul className="mt-1 list-disc space-y-1 pl-4 text-[#3A3A3C]">
+            {NEXT_HELP.map((h, i) => (
+              <li key={i}>{h[lang]}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       <footer className="flex flex-wrap items-center justify-end gap-2">
         <button
           type="button"
@@ -361,9 +392,24 @@ export function GuideView({
           </button>
         )}
         {step < 6 ? (
-          <button type="button" className={btnPrimary} disabled={!canNext} onClick={() => setStep(step + 1)}>
-            {t('Próximo')}
-          </button>
+          <>
+            <button type="button" className={btnPrimary} disabled={!canNext} onClick={() => setStep(step + 1)}>
+              {t('Próximo')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setNextHelp(!nextHelp)}
+              aria-pressed={nextHelp}
+              aria-label={t('Ajuda: como avançar de etapa')}
+              title={t('Ajuda: como avançar de etapa')}
+              data-testid="guide-next-help-button"
+              className={`flex h-6 w-6 items-center justify-center rounded-full text-[12px] font-bold ${
+                nextHelp ? 'bg-[#1E7BFF] text-white' : 'bg-[#F0F0F3] text-[#6E6E73] hover:bg-[#E5E5EA]'
+              }`}
+            >
+              ?
+            </button>
+          </>
         ) : (
           canRun && (
             <button type="button" className={btnPrimary} onClick={() => setDialog({ kind: 'conclude' })}>

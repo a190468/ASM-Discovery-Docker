@@ -148,6 +148,9 @@ type DHCPCompare struct {
 	Never   int `json:"never"`    // só no DHCP
 	Absent  int `json:"absent"`   // no roteador, ausente aqui
 	AppOnly int `json:"app_only"` // só o app viu
+	// NoMAC: linhas da lista sem MAC (cruzadas só pelo IP; ex.: Deco mostra
+	// "Não visível").
+	NoMAC int `json:"no_mac,omitempty"`
 	// Percent: Matched/Total arredondado; OK: Matched×100 ≥ Total×95 (regra do original).
 	Percent int       `json:"percent"`
 	OK      bool      `json:"ok"`
@@ -197,14 +200,22 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
+	// Sem MAC, cruza pelo IP. Vários registros podem ter o mesmo IP (um
+	// aparelho que saiu e outro que pegou o IP dele pelo DHCP): vale o que
+	// está online agora, não o registro antigo.
+	online := func(d Device) bool { return d.State == StateOnline || d.State == StateNew }
 	ipOf := map[string]int{}
 	for i, d := range devs {
 		if d.MAC != "" {
 			macOf[normMAC(d.MAC)] = i
 		}
-		if d.IP != "" {
-			ipOf[d.IP] = i
+		if d.IP == "" {
+			continue
 		}
+		if j, ok := ipOf[d.IP]; ok && online(devs[j]) && !online(d) {
+			continue
+		}
+		ipOf[d.IP] = i
 	}
 
 	c := &DHCPCompare{At: e.nowStr(), By: by, FileName: fileName, Total: len(entries), Rows: []DHCPRow{}}
@@ -215,6 +226,7 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 		if en.MAC != "" {
 			i, found = macOf[en.MAC]
 		} else {
+			c.NoMAC++
 			i, found = ipOf[en.IP]
 		}
 		if !found {
@@ -225,7 +237,7 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 		d := devs[i]
 		used[i] = true
 		row := DHCPRow{DeviceID: d.ID, MAC: firstNonEmpty(en.MAC, d.MAC), IP: firstNonEmpty(en.IP, d.IP), Name: d.Name, Type: d.Type, Vendor: d.Vendor}
-		if d.State == StateOnline || d.State == StateNew {
+		if online(d) {
 			row.Status = DHCPMatched
 			c.Matched++
 		} else {
@@ -235,7 +247,7 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 		c.Rows = append(c.Rows, row)
 	}
 	for i, d := range devs {
-		if used[i] || (d.State != StateOnline && d.State != StateNew) {
+		if used[i] || !online(d) {
 			continue
 		}
 		c.AppOnly++

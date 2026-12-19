@@ -453,6 +453,8 @@ export interface DHCPCompare {
   never: number;
   absent: number;
   app_only: number;
+  /** Linhas da lista sem MAC (cruzadas só pelo IP). */
+  no_mac?: number;
   percent: number;
   ok: boolean;
   rows: DHCPRow[];

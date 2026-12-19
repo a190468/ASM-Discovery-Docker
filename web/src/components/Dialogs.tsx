@@ -7,7 +7,7 @@ import { FONT_OPTIONS, fontOption, fontZoom, SIZE_OPTIONS, sizeOption } from '..
 import { useLang } from '../i18n/i18n';
 
 /** Fundo escurecido e cartão centralizado; Esc ou clique fora fecham. */
-function Modal({ label, onClose, children, width = 440 }: { label: string; onClose: () => void; children: ReactNode; width?: number }) {
+export function Modal({ label, onClose, children, width = 440 }: { label: string; onClose: () => void; children: ReactNode; width?: number }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -45,8 +45,8 @@ function Header({ icon, tint, title, sub }: { icon: string; tint: string; title:
   );
 }
 
-const btn = 'h-7 rounded-md border border-[#D2D2D7] bg-white px-3 text-[13px] text-[#1D1D1F] hover:bg-[#F2F2F7]';
-const btnPrimary = 'h-7 rounded-md bg-[#1E7BFF] px-3 text-[13px] font-semibold text-white hover:bg-[#1468E8] disabled:opacity-50';
+export const btn = 'h-7 rounded-md border border-[#D2D2D7] bg-white px-3 text-[13px] text-[#1D1D1F] hover:bg-[#F2F2F7]';
+export const btnPrimary = 'h-7 rounded-md bg-[#1E7BFF] px-3 text-[13px] font-semibold text-white hover:bg-[#1468E8] disabled:opacity-50';
 
 export function FontDialog({
   font,

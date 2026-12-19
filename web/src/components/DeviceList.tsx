@@ -81,7 +81,7 @@ export function DeviceList({ devices, selected, onSelect, onOpen, emptyText }: P
   );
 }
 
-const icons: Record<GroupKey, string> = {
+export const icons: Record<GroupKey, string> = {
   rede: 'M4 15h16v4H4zM7 17h.01M12 5a9 9 0 0 1 6.4 2.6M12 9a5 5 0 0 1 3.5 1.5M12 13v2',
   celulares: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
   computadores: 'M4 5h16v10H4zM2 19h20',

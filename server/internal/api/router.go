@@ -124,6 +124,7 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("POST /api/networks/{id}/merges", a.sameOrigin(a.authed(a.onNetwork(authz.ActionApproveDevices, a.merge))))
 	mux.HandleFunc("POST /api/networks/{id}/merge-rejects", a.sameOrigin(a.authed(a.onNetwork(authz.ActionApproveDevices, a.rejectMerge))))
 	mux.HandleFunc("POST /api/devices/{id}/approval", a.sameOrigin(a.authed(a.setApproval)))
+	mux.HandleFunc("PUT /api/devices/{id}", a.sameOrigin(a.authed(a.editDevice)))
 	mux.HandleFunc("GET /api/ws", a.authed(a.uiWebSocket))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found")

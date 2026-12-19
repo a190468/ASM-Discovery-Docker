@@ -1,0 +1,86 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { api as makeApi } from '../api';
+import { LangProvider } from '../i18n/i18n';
+import { device } from '../test/fixtures';
+import { HistoryView } from './HistoryView';
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+const phone = device({
+  id: 'd1',
+  ip: '192.168.68.106',
+  mac: '2e:22:27:28:ec:af',
+  private_mac: true,
+  name: 'Celular da Nina',
+  custom_name: 'Celular da Nina',
+  type: 'Celular ou computador (MAC privado)',
+  detected_type: 'Celular ou computador (MAC privado)',
+  room: 'Quarto',
+  owner: 'Nina',
+  notes: 'trocou em dez/2026',
+  first_seen_at: '2026-12-18T19:12:00Z',
+  last_seen_at: '2026-12-19T08:41:00Z',
+  ports: [{ port: 62078, proto: 'tcp' }],
+});
+
+function setup(canEdit: boolean, editStatus = 200) {
+  const calls: { method: string; url: string; body?: unknown }[] = [];
+  const fetchFn = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    const u = String(url);
+    calls.push({ method: init?.method ?? 'GET', url: u, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (u.includes('/history')) return json({ lines: [] });
+    if (init?.method === 'PUT') return editStatus === 200 ? json({ changed: 1 }) : json({ error: 'bad_purchase' }, editStatus);
+    return json({}, 404);
+  });
+  const onEdited = vi.fn();
+  render(
+    <LangProvider>
+      <HistoryView api={makeApi(fetchFn)} devices={[phone]} deviceId="d1" onDevice={() => {}} refreshKey={0} canEdit={canEdit} onEdited={onEdited} />
+    </LangProvider>,
+  );
+  return { calls, onEdited };
+}
+
+describe('HistoryView: ficha e edição do aparelho', () => {
+  it('mostra a ficha no topo, antes do histórico', async () => {
+    setup(false);
+    const card = await screen.findByTestId('device-summary');
+    expect(card.textContent).toContain('Celular da Nina');
+    expect(card.textContent).toContain('192.168.68.106');
+    expect(card.textContent).toContain('Quarto');
+    expect(card.textContent).toContain('62078');
+    expect(card.textContent).toContain('trocou em dez/2026');
+    // Sem scan.run não aparece o botão de editar.
+    expect(screen.queryByRole('button', { name: 'Editar informações' })).toBeNull();
+  });
+
+  it('edita e manda só o que o usuário digitou; vazio volta ao detectado', async () => {
+    const { calls, onEdited } = setup(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar informações' }));
+    const dlg = screen.getByRole('dialog', { name: 'Editar aparelho' });
+    expect(dlg).toBeTruthy();
+    const typeField = screen.getByLabelText('Tipo') as HTMLInputElement;
+    expect(typeField.value).toBe('');
+    expect(typeField.placeholder).toContain('detectado: ');
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Compra'), { target: { value: '05/2024' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(onEdited).toHaveBeenCalled());
+    const put = calls.find((c) => c.method === 'PUT');
+    expect(put?.url).toBe('/api/devices/d1');
+    expect(put?.body).toEqual({ name: '', type: '', room: 'Quarto', owner: 'Nina', purchase: '05/2024', notes: 'trocou em dez/2026' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('erro do servidor aparece em linguagem simples e a janela fica aberta', async () => {
+    setup(true, 400);
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar informações' }));
+    fireEvent.change(screen.getByLabelText('Compra'), { target: { value: 'maio' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('use mês e ano');
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});

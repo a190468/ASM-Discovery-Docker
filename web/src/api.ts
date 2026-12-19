@@ -42,8 +42,12 @@ export interface Device {
   detected_type: string;
   model: string;
   vendor: string;
+  custom_name?: string;
+  custom_type?: string;
   room: string;
   owner: string;
+  purchase?: string;
+  notes?: string;
   favorite: boolean;
   is_gateway: boolean;
   is_agent: boolean;
@@ -53,6 +57,16 @@ export interface Device {
   last_seen_at: string;
   ports_checked_at?: string;
   ports: Port[];
+}
+
+/** Campos da janela Editar: "" volta ao que a varredura detectou. */
+export interface DeviceEdit {
+  name: string;
+  type: string;
+  room: string;
+  owner: string;
+  purchase: string;
+  notes: string;
 }
 
 export interface ScanPoint {
@@ -465,6 +479,8 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
       call<{ lines: HistoryLine[] }>(fetchFn, 'GET', `/api/devices/${encodeURIComponent(device)}/history?period=${period}`).then(
         (r) => r.lines,
       ),
+    editDevice: (device: string, body: DeviceEdit) =>
+      call<{ changed: number }>(fetchFn, 'PUT', `/api/devices/${encodeURIComponent(device)}`, body),
     renameNetwork: (net: string, name: string) =>
       call<{ id: string; name: string }>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}`, { name }),
     autoScan: (net: string) =>

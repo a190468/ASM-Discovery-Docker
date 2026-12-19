@@ -430,6 +430,34 @@ export interface Risks {
 }
 
 /** Erro da API com o código estável devolvido pelo servidor ({"error": código}). */
+/** Situação de um aparelho na comparação com a lista do roteador. */
+export type DHCPStatus = 'ok' | 'absent' | 'dhcp' | 'app_only';
+
+export interface DHCPRow {
+  status: DHCPStatus;
+  device_id?: string;
+  mac?: string;
+  ip?: string;
+  name?: string;
+  type?: string;
+  vendor?: string;
+}
+
+/** Última comparação com DHCP da rede (GET /api/networks/{id}/dhcp). */
+export interface DHCPCompare {
+  at: string;
+  by?: string;
+  file_name?: string;
+  total: number;
+  matched: number;
+  never: number;
+  absent: number;
+  app_only: number;
+  percent: number;
+  ok: boolean;
+  rows: DHCPRow[];
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -534,6 +562,10 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     checkRisks: (net: string) => call<{ checks: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/risks/check`, {}),
     setInternetConsent: (net: string, allow: boolean) =>
       call<void>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/risks/internet-consent`, { allow }),
+    dhcp: (net: string) =>
+      call<{ last: DHCPCompare | null; goal: number }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/dhcp`),
+    compareDHCP: (net: string, fileName: string, text: string) =>
+      call<DHCPCompare>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/dhcp/compare`, { file_name: fileName, text }),
     rejectMerge: (net: string, a: string, b: string) =>
       call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/merge-rejects`, { a, b }),
   };

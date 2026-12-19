@@ -1,0 +1,79 @@
+package inventory
+
+import (
+	"testing"
+)
+
+func TestParseDHCPList(t *testing.T) {
+	text := "Nome\tIP\tMAC\r\n" +
+		"iPhone-Ana\t192.168.0.10\tAA:BB:CC:00:00:10\n" +
+		"TV 192.168.0.11 aa-bb-cc-00-00-11 2h\n" +
+		"cisco 192.168.0.12 aabb.cc00.0012\n" +
+		"colado sem separador AABBCC000013 192.168.0.13\n" +
+		"só IP 192.168.0.14 máscara 255.255.255.0\n" +
+		"repetido 192.168.0.99 aa:bb:cc:00:00:10\n" +
+		"broadcast 192.168.0.255 ff:ff:ff:ff:ff:ff\n" +
+		"gateway 0.0.0.0\n" +
+		"linha sem nada\n"
+	got := ParseDHCPList(text)
+	want := []DHCPEntry{
+		{MAC: "aa:bb:cc:00:00:10", IP: "192.168.0.10"},
+		{MAC: "aa:bb:cc:00:00:11", IP: "192.168.0.11"},
+		{MAC: "aa:bb:cc:00:00:12", IP: "192.168.0.12"},
+		{MAC: "aa:bb:cc:00:00:13", IP: "192.168.0.13"},
+		{IP: "192.168.0.14"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("linha %d: %+v, quer %+v", i, got[i], want[i])
+		}
+	}
+}
+
+func TestCompareDHCP(t *testing.T) {
+	te := newTest(t)
+	a := dev("192.168.0.10", "aa:aa:aa:aa:aa:01") // na lista pelo MAC, online
+	b := dev("192.168.0.11", "aa:aa:aa:aa:aa:02") // na lista, ausente
+	c := dev("192.168.0.12", "aa:aa:aa:aa:aa:03") // na lista só pelo IP, online
+	d := dev("192.168.0.13", "aa:aa:aa:aa:aa:04") // só o app vê
+	te.scan(a, b, c, d)
+	te.scan(a, c, d)
+	te.scan(a, c, d) // b fica ausente
+
+	if got, err := te.e.LastDHCPCompare(ctx, DefaultNetwork); err != nil || got != nil {
+		t.Fatalf("antes: %+v %v", got, err)
+	}
+	list := "192.168.0.10 AA:AA:AA:AA:AA:01\n" +
+		"192.168.0.50 aa:aa:aa:aa:aa:02\n" + // IP mudou: casa pelo MAC
+		"192.168.0.12\n" +
+		"192.168.0.77 aa:aa:aa:aa:aa:77\n" // nunca visto
+	res, err := te.e.CompareDHCP(ctx, DefaultNetwork, ParseDHCPList(list), "roteador.txt", "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Total != 4 || res.Matched != 2 || res.Absent != 1 || res.Never != 1 || res.AppOnly < 1 || res.Percent != 50 || res.OK {
+		t.Fatalf("resultado: %+v", res)
+	}
+	if res.Rows[0].Status != DHCPOnly || res.Rows[0].IP != "192.168.0.77" || res.Rows[1].Status != DHCPAbsent || res.Rows[1].IP != "192.168.0.50" {
+		t.Fatalf("ordem: %+v", res.Rows)
+	}
+	last, err := te.e.LastDHCPCompare(ctx, DefaultNetwork)
+	if err != nil || last == nil || last.Matched != 2 || last.By != "admin" || last.FileName != "roteador.txt" {
+		t.Fatalf("gravado: %+v %v", last, err)
+	}
+
+}
+
+func TestDHCPCoverage(t *testing.T) {
+	for _, tc := range []struct {
+		m, n, pct int
+		ok        bool
+	}{{19, 20, 95, true}, {18, 20, 90, false}, {26, 28, 93, false}, {1, 1, 100, true}, {0, 0, 0, false}} {
+		if pct, ok := dhcpCoverage(tc.m, tc.n); pct != tc.pct || ok != tc.ok {
+			t.Fatalf("%d/%d: %d %v", tc.m, tc.n, pct, ok)
+		}
+	}
+}

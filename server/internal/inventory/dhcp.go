@@ -196,7 +196,8 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 	c := &DHCPCompare{At: e.nowStr(), By: by, FileName: fileName, Total: len(entries), Rows: []DHCPRow{}}
 	used := map[int]bool{}
 	for _, en := range entries {
-		i, found := -1, false
+		var i int
+		var found bool
 		if en.MAC != "" {
 			i, found = macOf[en.MAC]
 		} else {

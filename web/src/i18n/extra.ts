@@ -284,4 +284,19 @@ export const extra: Record<string, string> = {
   'O roteador conhece, mas a varredura nunca viu. Confira se o aparelho está ligado e na mesma rede do agente (cabo ou Wi-Fi principal, não a de visitantes). Celular dormindo costuma faltar: acorde a tela e varra de novo.': 'The router knows it, but the scan never saw it. Check that the device is on and on the same network as the agent (cable or main Wi-Fi, not the guest one). Sleeping phones often go missing: wake the screen and scan again.',
   'Seu papel nesta rede não permite comparar.': 'Your role on this network does not allow comparing.',
   'Vistos nos dois': 'Seen in both',
+  // Guia do técnico (Marco 4, PR 3).
+  'Comparar com DHCP': 'Compare with DHCP',
+  Etapas: 'Steps',
+  vencida: 'expired',
+  'Cliente / local': 'Client / site',
+  'Verificação do Guia do técnico': 'Technician guide check',
+  'Ajuda: como funciona o Guia do técnico': 'Help: how the Technician guide works',
+  'Seu papel nesta rede não permite alterar o Guia.': 'Your role on this network does not allow changing the Guide.',
+  '. O relatório desta visita imprime a foto de agora.': '. The report for this visit prints the snapshot taken now.',
+  'Explique por que a rede pode ser dada como verificada assim. O motivo vai para o relatório.':
+    'Explain why the network can be marked as checked this way. The reason goes into the report.',
+  'O relatório imprime uma foto de tudo como está agora, com estes nomes no cabeçalho. Vale por 30 dias.':
+    'The report prints a snapshot of everything as it is now, with these names in the header. Valid for 30 days.',
+  'Recalculado com os dados do app. Cada pendência tem o botão para corrigir. Concluir com pendência pede um motivo, que vai para o relatório. O agente vê só as sub-redes em que está ligado.':
+    'Recalculated from the app data. Each pending item has a button to fix it. Concluding with pending items asks for a reason, which goes into the report. The agent only sees the subnets it is connected to.',
 };

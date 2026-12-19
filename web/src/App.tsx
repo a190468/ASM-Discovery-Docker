@@ -15,6 +15,7 @@ import { AuthorizedView } from './components/AuthorizedView';
 import { RisksView } from './components/RisksView';
 import { GuestView } from './components/GuestView';
 import { DHCPView } from './components/DHCPView';
+import { GuideView } from './components/GuideView';
 import { IndicatorsView } from './components/IndicatorsView';
 import { RouterView } from './components/RouterView';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
@@ -105,6 +106,9 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [approvalBadge, setApprovalBadge] = useState(0);
+  const [guideBadge, setGuideBadge] = useState<{ kind: 'ok' | 'expired'; text: string } | null>(null);
+  const [guideHelp, setGuideHelp] = useState(false);
+  const [guideStep, setGuideStep] = useState(1);
   const [sessionLog, setSessionLog] = useState<SessionLogData | null>(null);
   const [probeProgress, setProbeProgress] = useState<ProbeProgress | null>(null);
   const [open, setOpen] = useState<TopBarItem | null>(null);
@@ -131,6 +135,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         setRouterHelp(p['ui.router_help'] === '1');
         setIndicatorsHelp(p['ui.indicators_help'] === '1');
         setGuestHelp(p['ui.guest_help'] === '1');
+        setGuideHelp(p['ui.guide_help'] === '1');
+        setGuideStep(Number(p['ui.guide_step'] ?? '1') || 1);
         setFont(f);
         applyFont(f.family, f.size);
       })
@@ -165,6 +171,22 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     }
   };
 
+  const loadGuideBadge = useCallback(() => {
+    if (!networkId) return;
+    api
+      .guide(networkId)
+      .then((g) =>
+        setGuideBadge(
+          g.badge === 'ok' && g.last
+            ? { kind: 'ok', text: `${g.last.ok_count}/${g.last.total}` }
+            : g.badge === 'expired'
+              ? { kind: 'expired', text: '' }
+              : null,
+        ),
+      )
+      .catch(() => setGuideBadge(null));
+  }, [api, networkId]);
+
   const load = useCallback(async () => {
     if (!networkId) return;
     try {
@@ -178,6 +200,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         .approvals(networkId)
         .then((ap) => setApprovalBadge(ap.counts.pending + ap.counts.unrecognized))
         .catch(() => setApprovalBadge(0));
+      // Selo do Guia do técnico; idem.
+      loadGuideBadge();
       // Número de eventos não lidos sobre o sino; idem.
       api
         .events(networkId, '24h')
@@ -191,7 +215,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onLogout();
     }
-  }, [api, networkId, onLogout]);
+  }, [api, networkId, onLogout, loadGuideBadge]);
 
   useEffect(() => {
     void load();
@@ -289,6 +313,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     roteador: t('Roteador'),
     isolamento: t('Rede de visitantes'),
     comparar: t('Comparar com DHCP'),
+    guia: t('Guia do técnico'),
   };
 
   async function logout() {
@@ -330,6 +355,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         agents={agents}
         syncing={scanning}
         approvalBadge={approvalBadge}
+        guideBadge={guideBadge}
         lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at}
         autoScan={autoScan !== false}
       />
@@ -485,6 +511,33 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               onDevice={(id) => {
                 setSelected(id);
                 setView('historico');
+              }}
+            />
+          ) : view === 'guia' ? (
+            <GuideView
+              api={api}
+              networkId={networkId}
+              networkName={networkLabel(network, lang)}
+              canRun={network.can.includes('guide.run')}
+              username={me.user.username}
+              refreshKey={riskKey + refreshKey}
+              onAction={(a, id) => {
+                if (a === 'varrer') void scan();
+                else if (a === 'mostrar') {
+                  if (id) setSelected(id);
+                  setView('historico');
+                } else if (a !== 'marcar') setView(a);
+              }}
+              onChanged={loadGuideBadge}
+              initialStep={guideStep}
+              onStep={(n) => {
+                setGuideStep(n);
+                api.setPref('ui.guide_step', n === 1 ? '' : String(n)).catch(() => undefined);
+              }}
+              helpOpen={guideHelp}
+              onHelpOpen={(on) => {
+                setGuideHelp(on);
+                api.setPref('ui.guide_help', on ? '1' : '').catch(() => undefined);
               }}
             />
           ) : view === 'riscos' ? (

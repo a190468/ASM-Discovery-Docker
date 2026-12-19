@@ -458,6 +458,66 @@ export interface DHCPCompare {
   rows: DHCPRow[];
 }
 
+/** Texto pronto nos dois idiomas (o servidor monta; a foto da conclusão guarda os dois). */
+export interface LangText {
+  pt: string;
+  en: string;
+}
+
+export type GuideLineColor = 'green' | 'orange' | 'red' | 'grey';
+export type GuideCritState = 'ok' | 'pending' | 'confirm';
+/** Tela que corrige um critério (botão da etapa 6). */
+export type GuideAction = 'comparar' | 'mostrar' | 'riscos' | 'varrer' | 'marcar' | 'autorizados' | 'roteador' | 'isolamento';
+
+export interface GuideStep {
+  n: number;
+  key: 'discover' | 'identify' | 'ports' | 'risks' | 'claude' | 'network_ok';
+  ok: boolean;
+  optional?: boolean;
+  skip?: { reason: string; by?: string; at: string };
+  live: { color: GuideLineColor; text: LangText }[];
+}
+
+export interface GuideCriterion {
+  key: string;
+  state: GuideCritState;
+  title: LangText;
+  detail: LangText;
+  action: GuideAction;
+}
+
+export interface GuideRun {
+  id: number;
+  done_at: string;
+  username: string;
+  technician?: string;
+  client?: string;
+  ok_count: number;
+  total: number;
+  exceptions?: string;
+  reason?: string;
+  days_since: number;
+  valid_until: string;
+  expired: boolean;
+}
+
+/** GET /api/networks/{id}/guide: o Guia do técnico recalculado agora. */
+export interface Guide {
+  network_id: string;
+  network_name: string;
+  computed_at: string;
+  steps: GuideStep[];
+  criteria: GuideCriterion[];
+  ok_count: number;
+  done_steps: number;
+  first_pending_device_id?: string;
+  mark?: { at: string; text: string; by?: string };
+  last?: GuideRun;
+  badge: '' | 'ok' | 'expired';
+  valid_days: number;
+  client_hint?: string;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -566,6 +626,13 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
       call<{ last: DHCPCompare | null; goal: number }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/dhcp`),
     compareDHCP: (net: string, fileName: string, text: string) =>
       call<DHCPCompare>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/dhcp/compare`, { file_name: fileName, text }),
+    guide: (net: string) => call<Guide>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/guide`),
+    setGuideSkip: (net: string, step: number, reason: string) =>
+      call<void>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/guide/skip`, { step, reason }),
+    setGuideMark: (net: string, text: string) =>
+      call<void>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/guide/passwords`, { text }),
+    concludeGuide: (net: string, body: { technician: string; client: string; reason: string }) =>
+      call<{ run: GuideRun; snapshot: Guide }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/guide/conclude`, body),
     rejectMerge: (net: string, a: string, b: string) =>
       call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/merge-rejects`, { a, b }),
   };

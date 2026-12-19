@@ -109,10 +109,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [approvalBadge, setApprovalBadge] = useState(0);
-  const [guideBadge, setGuideBadge] = useState<{
-    kind: 'ok' | 'expired';
-    text: string;
-  } | null>(null);
+  const [guideBadge, setGuideBadge] = useState<{ kind: 'ok' | 'pending' | 'expired'; text: string } | null>(null);
   const [guideHelp, setGuideHelp] = useState(false);
   const [guideStep, setGuideStep] = useState(1);
   const [sessionLog, setSessionLog] = useState<SessionLogData | null>(null);
@@ -189,7 +186,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
       .then((g) =>
         setGuideBadge(
           g.badge === 'ok' && g.last
-            ? { kind: 'ok', text: `${g.last.ok_count}/${g.last.total}` }
+            ? { kind: g.last.ok_count >= g.last.total ? 'ok' : 'pending', text: `${g.last.ok_count}/${g.last.total}` }
             : g.badge === 'expired'
               ? { kind: 'expired', text: '' }
               : null,

@@ -90,8 +90,8 @@ interface Props {
   syncing: boolean;
   /** Selo laranja de Aparelhos autorizados: pendentes + não reconhecidos (0 = sem selo). */
   approvalBadge?: number;
-  /** Selo do Guia do técnico: verde "ok/total" com verificação válida, laranja "vencida". */
-  guideBadge?: { kind: 'ok' | 'expired'; text: string } | null;
+  /** Selo do Guia do técnico: "ok/total" verde só com tudo atendido, laranja com pendência; laranja "vencida". */
+  guideBadge?: { kind: 'ok' | 'pending' | 'expired'; text: string } | null;
   /** A última atualização automática de fabricantes falhou: selo laranja. */
   vendorsFailed?: boolean;
   /** Hora da última varredura aplicada (nota embaixo do cartão). */
@@ -189,7 +189,7 @@ export function Sidebar({
                 )}
                 {key === 'guia' && guideBadge && (
                   <Chip tone={guideBadge.kind === 'ok' ? 'green' : 'orange'} label={t('Verificação do Guia do técnico')}>
-                    {guideBadge.kind === 'ok' ? guideBadge.text : t('vencida')}
+                    {guideBadge.kind === 'expired' ? t('vencida') : guideBadge.text}
                   </Chip>
                 )}
                 {key === 'oui' && vendorsFailed && (

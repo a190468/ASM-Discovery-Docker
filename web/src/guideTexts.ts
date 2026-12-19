@@ -241,8 +241,8 @@ export const GUIDE_HELP: GuideHelp[] = [
     key: 'conclude',
     title: { pt: 'Concluir e validade', en: 'Complete and validity' },
     text: {
-      pt: 'Concluir verificação guarda uma foto de tudo como está agora: é ela que o relatório imprime, mesmo que a rede mude depois. Com pendência, o app pede um motivo, que vai para o relatório. A verificação vale 30 dias; depois o selo da barra lateral fica laranja (vencida) e é hora de refazer. Repita também quando entrar aparelho novo ou trocar o roteador.',
-      en: 'Complete check saves a snapshot of everything as it is now: that is what the report prints, even if the network changes later. With pending items, the app asks for a reason, which goes into the report. The check is valid for 30 days; after that the sidebar badge turns orange (expired) and it is time to redo it. Also repeat it when a new device joins or the router is replaced.',
+      pt: 'Concluir verificação guarda uma foto de tudo como está agora: é ela que o relatório imprime, mesmo que a rede mude depois. Com pendência, o app pede um motivo, que vai para o relatório. O selo da barra lateral mostra quantos critérios estavam ok na conclusão: verde só com todos atendidos, laranja se ficou pendência. A verificação vale 30 dias; depois o selo vira "vencida" e é hora de refazer. Repita também quando entrar aparelho novo ou trocar o roteador.',
+      en: 'Complete check saves a snapshot of everything as it is now: that is what the report prints, even if the network changes later. With pending items, the app asks for a reason, which goes into the report. The sidebar badge shows how many criteria were ok at the conclusion: green only when all are met, orange if something was left pending. The check is valid for 30 days; after that the badge reads "expired" and it is time to redo it. Also repeat it when a new device joins or the router is replaced.',
     },
   },
 ];

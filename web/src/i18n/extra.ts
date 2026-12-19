@@ -395,4 +395,7 @@ export const extra: Record<string, string> = {
   'A atualização automática de fabricantes falhou': 'The automatic vendor update failed',
   'falhou': 'failed',
   'O servidor do ASM precisa de acesso à internet nesses endereços. A lista nova é conferida antes de entrar e vale na hora para todos os aparelhos.': 'The ASM server needs internet access to these addresses. The new list is checked before it is used and applies right away to all devices.',
+  ', concluída com ': ', concluded with ',
+  ' pendência': ' pending item',
+  ' pendências': ' pending items',
 };

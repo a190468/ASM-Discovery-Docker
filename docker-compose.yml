@@ -95,6 +95,11 @@ services:
       - asm-bootstrap:/run/asm-bootstrap:ro
       # Política local: edite deploy/agent/policy.yaml no host. O container só lê.
       - ./deploy/agent/policy.yaml:/etc/asm-agent/policy.yaml:ro
+      # DNS real do host com systemd-resolved (Ubuntu, Debian 12+): no container o
+      # resolv.conf só traz 127.0.0.53. O `make up` aponta ASM_RESOLVED_DIR para
+      # /run/systemd/resolve quando ele existe; sem isso, uma pasta vazia (o agente
+      # cai no /etc/resolv.conf).
+      - ${ASM_RESOLVED_DIR:-./deploy/agent/sem-systemd-resolved}:/run/systemd/resolve:ro
     depends_on:
       asm-server:
         condition: service_healthy

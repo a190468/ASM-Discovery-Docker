@@ -159,9 +159,9 @@ Rode `docker compose run --rm asm-agent router` (gateway da rota padrão) ou
 - [ ] Nada de escrita no roteador: `tcpdump -A -i <if> host <gw> and tcp` só mostra
       `GetExternalIPAddress` e `GetGenericPortMappingEntry`.
 - [ ] `dns.servers` traz o mesmo DNS que o DHCP entrega (compare com a v0.8.5 ou com
-      `nmcli dev show <if> | grep DNS`). Se vier `loopback_only: true` (host com
-      systemd-resolved), monte `/run/systemd/resolve:/run/systemd/resolve:ro` no agente e
-      rode de novo.
+      `nmcli dev show <if> | grep DNS`). Em host com systemd-resolved (Ubuntu), o `make up`
+      monta `/run/systemd/resolve` no agente e o DNS vem real; se ainda vier
+      `loopback_only: true`, confira `ASM_RESOLVED_DIR` (`.env.example`) e rode de novo.
 - [ ] `-public-ip` com `internet_lookup_enabled: false` responde `public_ip.status:
       disabled` e não sai nada para a internet; com `true`, o IP bate com o do painel do
       roteador (ou difere por CGNAT, que também aparece como `wan_ip` 100.64.x.x).

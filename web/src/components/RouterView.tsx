@@ -445,6 +445,29 @@ export function buildTiles(ri: RouterInfo, risks: Risks | null, t: (s: string) =
       color: 'n',
       lines: wanNote ? [wanNote] : [],
     });
+  else if (inetStatus === 'disabled')
+    out.push({
+      key: 'router_remote',
+      label: L3,
+      value: t('Desligada no agente'),
+      sub: t('O agente não tem permissão para ver o IP público'),
+      color: 'n',
+      lines: [
+        t(
+          'A rede autorizou a consulta, mas a política local do agente ainda bloqueia. No host do agente, edite deploy/agent/policy.yaml, troque internet_lookup_enabled para true, rode make up e clique em Verificar agora em Riscos da rede.',
+        ),
+        ...(wanNote ? [wanNote] : []),
+      ],
+    });
+  else if (inetStatus === '')
+    out.push({
+      key: 'router_remote',
+      label: L3,
+      value: t('Ainda não consultada'),
+      sub: t('Clique em Verificar agora em Riscos da rede'),
+      color: 'n',
+      lines: wanNote ? [wanNote] : [],
+    });
   else if (inetStatus !== 'ok' && inetStatus !== 'clean')
     out.push({
       key: 'router_remote',
@@ -452,7 +475,11 @@ export function buildTiles(ri: RouterInfo, risks: Risks | null, t: (s: string) =
       value: '?',
       sub: t('Shodan sem resposta · verifique Riscos da rede'),
       color: 'n',
-      lines: wanNote ? [wanNote] : [],
+      lines: [
+        ...(risks?.internet?.detail ? [t('Erro: ') + risks.internet.detail] : []),
+        t('Confira se o host tem internet e tente de novo em Riscos da rede.'),
+        ...(wanNote ? [wanNote] : []),
+      ],
     });
   else if (mgmt.length > 0)
     out.push({
@@ -496,7 +523,7 @@ export function buildTiles(ri: RouterInfo, risks: Risks | null, t: (s: string) =
     const sub = !checked
       ? t('Ainda não verificado')
       : r.dns?.loopback_only
-        ? t('O host usa um DNS local (ex.: 127.0.0.53); veja o checklist do agente')
+        ? t('O host usa DNS local (127.0.0.53): suba com make up para o agente ver o DNS real')
         : t('Sem DNS no agente');
     out.push({ key: 'dns_unknown', label: 'DNS', value: '?', sub, color: 'n', lines: dnsLines });
   } else if (unknown.length > 0)

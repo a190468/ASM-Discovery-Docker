@@ -484,7 +484,15 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               onChecking={setRiskChecking}
             />
           ) : (
-            <HistoryView api={api} devices={devices} deviceId={selected} onDevice={setSelected} refreshKey={refreshKey} />
+            <HistoryView
+              api={api}
+              devices={devices}
+              deviceId={selected}
+              onDevice={setSelected}
+              refreshKey={refreshKey}
+              canEdit={network.can.includes('scan.run')}
+              onEdited={load}
+            />
           )}
         </main>
         <SessionLog

@@ -303,6 +303,14 @@ func setUserField(ctx context.Context, tx *sql.Tx, deviceID, col, old string, v 
 		q = `UPDATE devices SET custom_name = ? WHERE id = ?`
 	case "owner":
 		q = `UPDATE devices SET owner = ? WHERE id = ?`
+	case "custom_type":
+		q = `UPDATE devices SET custom_type = ? WHERE id = ?`
+	case "room":
+		q = `UPDATE devices SET room = ? WHERE id = ?`
+	case "purchase_ym":
+		q = `UPDATE devices SET purchase_ym = ? WHERE id = ?`
+	case "notes":
+		q = `UPDATE devices SET notes = ? WHERE id = ?`
 	default:
 		return ErrConflict
 	}

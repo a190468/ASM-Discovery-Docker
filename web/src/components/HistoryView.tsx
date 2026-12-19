@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { Api, Device, HistoryLine } from '../api';
+import type { Api, Device, DeviceEdit, HistoryLine } from '../api';
 import { translateLine, useLang } from '../i18n/i18n';
 import { displayName } from '../model';
+import { DeviceEditDialog, DeviceSummary } from './DeviceEdit';
 
 const dotColor: Record<string, string> = {
   new: '#1E7BFF',
@@ -18,17 +19,30 @@ const dotColor: Record<string, string> = {
 };
 
 /** Histórico de um aparelho (linha do tempo com flapping agrupado na exibição). */
-export function HistoryView({ api, devices, deviceId, onDevice, refreshKey }: {
+export function HistoryView({ api, devices, deviceId, onDevice, refreshKey, canEdit = false, onEdited }: {
   api: Api;
   devices: Device[];
   deviceId: string | null;
   onDevice: (id: string) => void;
   refreshKey: number;
+  /** Papel com scan.run na rede: mostra "Editar informações". */
+  canEdit?: boolean;
+  /** Depois de salvar: recarrega a lista para a ficha mostrar o novo valor. */
+  onEdited?: () => Promise<void> | void;
 }) {
   const { t, lang } = useLang();
   const [period, setPeriod] = useState<'24h' | '7d'>('24h');
   const [lines, setLines] = useState<HistoryLine[] | null>(null);
   const [error, setError] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const device = devices.find((d) => d.id === deviceId);
+
+  async function saveEdit(body: DeviceEdit) {
+    if (!deviceId) return;
+    await api.editDevice(deviceId, body);
+    setEditing(false);
+    await onEdited?.();
+  }
 
   useEffect(() => {
     if (!deviceId) return;
@@ -47,8 +61,8 @@ export function HistoryView({ api, devices, deviceId, onDevice, refreshKey }: {
 
   return (
     <section className="rounded-xl border border-[#E5E5EA] bg-white p-5" aria-label={t('Histórico')}>
-      <div className="mb-4 flex flex-wrap items-center gap-3">
-        <h2 className="text-[15px] font-semibold text-[#1D1D1F]">{t('Histórico')}</h2>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-[13px] text-[#86868B]">{t('Aparelho')}</span>
         <select
           aria-label={t('Aparelho')}
           value={deviceId ?? ''}
@@ -64,6 +78,11 @@ export function HistoryView({ api, devices, deviceId, onDevice, refreshKey }: {
             </option>
           ))}
         </select>
+      </div>
+      {device && <DeviceSummary d={device} canEdit={canEdit} onEdit={() => setEditing(true)} />}
+      {device && editing && <DeviceEditDialog d={device} onSave={saveEdit} onClose={() => setEditing(false)} />}
+      <div className="mb-3 mt-5 flex flex-wrap items-center gap-3">
+        <h2 className="text-[15px] font-semibold text-[#1D1D1F]">{t('Histórico')}</h2>
         <div className="flex overflow-hidden rounded-lg border border-[#D2D2D7] text-[12px]" role="group">
           {(['24h', '7d'] as const).map((p) => (
             <button

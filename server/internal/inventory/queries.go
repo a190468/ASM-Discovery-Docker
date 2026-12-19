@@ -84,8 +84,12 @@ type Device struct {
 	DetectedType   string   `json:"detected_type"`
 	Model          string   `json:"model"`
 	Vendor         string   `json:"vendor"`
+	CustomName     string   `json:"custom_name"` // o que o usuário digitou ("" = usa o detectado)
+	CustomType     string   `json:"custom_type"`
 	Room           string   `json:"room"`
 	Owner          string   `json:"owner"`
+	Purchase       string   `json:"purchase"` // AAAA-MM
+	Notes          string   `json:"notes"`
 	Favorite       bool     `json:"favorite"`
 	IsGateway      bool     `json:"is_gateway"`
 	IsAgent        bool     `json:"is_agent"`
@@ -103,7 +107,7 @@ func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error
 		COALESCE((SELECT m.is_private_mac FROM device_macs m WHERE m.device_id = d.id AND m.mac = d.current_mac), 0),
 		COALESCE(d.custom_name,''), COALESCE(d.detected_name,''), COALESCE(d.detected_hostname,''),
 		COALESCE(d.custom_type,''), COALESCE(d.detected_type,''), COALESCE(d.detected_model,''), COALESCE(d.vendor,''),
-		COALESCE(d.room,''), COALESCE(d.owner,''), d.is_favorite, d.is_gateway,
+		COALESCE(d.room,''), COALESCE(d.owner,''), COALESCE(d.purchase_ym,''), COALESCE(d.notes,''), d.is_favorite, d.is_gateway,
 		EXISTS (SELECT 1 FROM agent_scopes s WHERE s.router_id = d.router_id AND s.agent_ip = d.current_ip),
 		d.presence_state, d.last_latency_ms, d.first_seen_at, d.last_seen_at, COALESCE(d.ports_checked_at,'')
 		FROM devices d JOIN routers r ON r.id = d.router_id
@@ -115,16 +119,15 @@ func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error
 	idx := map[string]int{}
 	for rows.Next() {
 		var d Device
-		var custName, custType string
 		var rtt sql.NullFloat64
-		if err := rows.Scan(&d.ID, &d.RouterID, &d.IP, &d.MAC, &d.PrivateMAC, &custName, &d.DetectedName, &d.Hostname,
-			&custType, &d.DetectedType, &d.Model, &d.Vendor, &d.Room, &d.Owner, &d.Favorite, &d.IsGateway, &d.IsAgent,
+		if err := rows.Scan(&d.ID, &d.RouterID, &d.IP, &d.MAC, &d.PrivateMAC, &d.CustomName, &d.DetectedName, &d.Hostname,
+			&d.CustomType, &d.DetectedType, &d.Model, &d.Vendor, &d.Room, &d.Owner, &d.Purchase, &d.Notes, &d.Favorite, &d.IsGateway, &d.IsAgent,
 			&d.State, &rtt, &d.FirstSeenAt, &d.LastSeenAt, &d.PortsCheckedAt); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
-		d.Name = firstNonEmpty(custName, d.DetectedName)
-		d.Type = firstNonEmpty(custType, d.DetectedType)
+		d.Name = firstNonEmpty(d.CustomName, d.DetectedName)
+		d.Type = firstNonEmpty(d.CustomType, d.DetectedType)
 		// O RTT é o da última rodada em que o aparelho respondeu: só faz
 		// sentido mostrar com ele online (no original o RTT nem é persistido).
 		if rtt.Valid && (d.State == StateOnline || d.State == StateNew) {

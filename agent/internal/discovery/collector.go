@@ -22,8 +22,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/a190468/asm-discovery-docker/proto/oui"
 	"github.com/a190468/asm-discovery-docker/proto"
+	"github.com/a190468/asm-discovery-docker/proto/oui"
 )
 
 // Timing controla o ritmo da varredura. Os padrões mantêm a carga baixa: ~500

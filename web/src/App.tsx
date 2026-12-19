@@ -14,6 +14,7 @@ import {
 import { AuthorizedView } from './components/AuthorizedView';
 import { RisksView } from './components/RisksView';
 import { GuestView } from './components/GuestView';
+import { DHCPView } from './components/DHCPView';
 import { IndicatorsView } from './components/IndicatorsView';
 import { RouterView } from './components/RouterView';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
@@ -287,6 +288,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     riscos: t('Riscos da rede'),
     roteador: t('Roteador'),
     isolamento: t('Rede de visitantes'),
+    comparar: t('Comparar com DHCP'),
   };
 
   async function logout() {
@@ -471,6 +473,18 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               onHelpOpen={(on) => {
                 setGuestHelp(on);
                 api.setPref('ui.guest_help', on ? '1' : '').catch(() => undefined);
+              }}
+            />
+          ) : view === 'comparar' ? (
+            <DHCPView
+              api={api}
+              networkId={networkId}
+              networkName={networkLabel(network, lang)}
+              canRun={network.can.includes('scan.run')}
+              refreshKey={refreshKey}
+              onDevice={(id) => {
+                setSelected(id);
+                setView('historico');
               }}
             />
           ) : view === 'riscos' ? (

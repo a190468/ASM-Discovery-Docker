@@ -118,6 +118,9 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("POST /api/networks/{id}/risks/check", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.checkRisks))))
 	mux.HandleFunc("PUT /api/networks/{id}/risks/internet-consent",
 		a.sameOrigin(a.authed(a.onNetwork(authz.ActionInternetConsent, a.setInternetConsent))))
+	// Comparar com DHCP (Marco 4, PR 1): lista do roteador × aparelhos vistos.
+	mux.HandleFunc("GET /api/networks/{id}/dhcp", a.authed(a.onNetwork(authz.ActionViewNetwork, a.dhcp)))
+	mux.HandleFunc("POST /api/networks/{id}/dhcp/compare", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.compareDHCP))))
 	// Aparelhos autorizados (Marco 3).
 	mux.HandleFunc("GET /api/networks/{id}/approvals", a.authed(a.onNetwork(authz.ActionViewNetwork, a.approvals)))
 	mux.HandleFunc("POST /api/networks/{id}/approvals/baseline", a.sameOrigin(a.authed(a.onNetwork(authz.ActionApproveDevices, a.approveAll))))

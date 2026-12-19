@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -68,5 +69,30 @@ func TestGuideAPI(t *testing.T) {
 	}
 	if rec := env.do(http.MethodGet, "/api/networks/net_default/guide/runs/abc", "", withCookie(c)); rec.Code != http.StatusNotFound {
 		t.Fatalf("id inválido: %d", rec.Code)
+	}
+
+	// Relatório A4: a foto da conclusão, em PT e EN, sem script.
+	rep := env.do(http.MethodGet, "/api/networks/net_default/guide/runs/latest/report?lang=pt", "", withCookie(c))
+	body := rep.Body.String()
+	if rep.Code != http.StatusOK || !strings.HasPrefix(rep.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("relatório: %d %s", rep.Code, rep.Header().Get("Content-Type"))
+	}
+	for _, want := range []string{"Relatório de verificação da rede interna", "André Silva", "Padaria", "rede NÃO aprovada", "roteador do provedor",
+		"Etapas puladas", "sem acesso agora", "Técnico responsável"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("relatório sem %q", want)
+		}
+	}
+	if strings.Contains(strings.ToLower(body), "<script") || !strings.Contains(rep.Header().Get("Content-Security-Policy"), "default-src 'none'") ||
+		rep.Header().Get("X-Frame-Options") != "SAMEORIGIN" || rep.Header().Get("Content-Disposition") != "" {
+		t.Fatalf("cabeçalhos do relatório: %v", rep.Header())
+	}
+	en := env.do(http.MethodGet, "/api/networks/net_default/guide/runs/"+strconv.FormatInt(got.Run.ID, 10)+"/report?lang=en&download=1", "", withCookie(c))
+	if !strings.Contains(en.Body.String(), "Internal network check report") || !strings.Contains(en.Body.String(), "Skipped steps") ||
+		!strings.Contains(en.Header().Get("Content-Disposition"), "asm-guide-report-") {
+		t.Fatalf("relatório EN: %d %v", en.Code, en.Header())
+	}
+	if rec := env.do(http.MethodGet, "/api/networks/net_default/guide/runs/999/report", "", withCookie(c)); rec.Code != http.StatusNotFound {
+		t.Fatalf("relatório inexistente: %d", rec.Code)
 	}
 }

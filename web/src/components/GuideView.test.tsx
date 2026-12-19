@@ -44,6 +44,7 @@ function setup(g: Guide, opts: { canRun?: boolean; initialStep?: number } = {}) 
     const method = init?.method ?? 'GET';
     calls.push({ url, method, body: init?.body as string | undefined });
     if (url.endsWith('/guide') && method === 'GET') return json(g);
+    if (url.endsWith('/guide/runs')) return json({ runs: g.last ? [g.last] : [] });
     if (url.endsWith('/guide/conclude'))
       return json({
         run: {
@@ -142,5 +143,31 @@ describe('GuideView', () => {
     expect(await screen.findByTestId('guide')).toHaveAttribute('data-step', '6');
     expect(screen.getByTestId('guide-banner')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pular…' })).toBeNull();
+  });
+
+  it('Exportar relatório abre a pré-visualização da foto da conclusão, em PT ou EN', async () => {
+    const last = {
+      id: 3,
+      done_at: '2026-12-10T10:00:00Z',
+      username: 'ana',
+      technician: 'Ana',
+      ok_count: 9,
+      total: 10,
+      days_since: 9,
+      valid_until: '2027-01-09T10:00:00Z',
+      expired: false,
+    };
+    setup(guide({ last, badge: 'ok' }));
+    fireEvent.click(await screen.findByTestId('guide-report-button'));
+    const frame = await screen.findByTestId('guide-report-frame');
+    expect(frame.getAttribute('src')).toBe('/api/networks/net_default/guide/runs/3/report?lang=pt');
+    expect(screen.getByTestId('guide-report-download').getAttribute('href')).toContain('download=1');
+    fireEvent.click(screen.getByRole('button', { name: 'EN' }));
+    expect(screen.getByTestId('guide-report-frame').getAttribute('src')).toContain('lang=en');
+  });
+
+  it('sem verificação concluída o relatório fica desligado', async () => {
+    setup(guide(), { initialStep: 1 });
+    expect(await screen.findByTestId('guide-report-button')).toBeDisabled();
   });
 });

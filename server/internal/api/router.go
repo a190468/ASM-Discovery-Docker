@@ -128,6 +128,7 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("POST /api/networks/{id}/guide/conclude", a.sameOrigin(a.authed(a.onNetwork(authz.ActionGuide, a.concludeGuide))))
 	mux.HandleFunc("GET /api/networks/{id}/guide/runs", a.authed(a.onNetwork(authz.ActionViewNetwork, a.guideRuns)))
 	mux.HandleFunc("GET /api/networks/{id}/guide/runs/{run}", a.authed(a.onNetwork(authz.ActionViewNetwork, a.guideRun)))
+	mux.HandleFunc("GET /api/networks/{id}/guide/runs/{run}/report", a.authed(a.onNetwork(authz.ActionViewNetwork, a.guideReport)))
 	// Aparelhos autorizados (Marco 3).
 	mux.HandleFunc("GET /api/networks/{id}/approvals", a.authed(a.onNetwork(authz.ActionViewNetwork, a.approvals)))
 	mux.HandleFunc("POST /api/networks/{id}/approvals/baseline", a.sameOrigin(a.authed(a.onNetwork(authz.ActionApproveDevices, a.approveAll))))

@@ -299,4 +299,19 @@ export const extra: Record<string, string> = {
     'The report prints a snapshot of everything as it is now, with these names in the header. Valid for 30 days.',
   'Recalculado com os dados do app. Cada pendência tem o botão para corrigir. Concluir com pendência pede um motivo, que vai para o relatório. O agente vê só as sub-redes em que está ligado.':
     'Recalculated from the app data. Each pending item has a button to fix it. Concluding with pending items asks for a reason, which goes into the report. The agent only sees the subnets it is connected to.',
+  // Relatório A4 do Guia (Marco 4, PR 4).
+  'Relatório da verificação': 'Check report',
+  'Uma página A4 para o técnico e o cliente assinarem. Mostra a rede como estava na conclusão, com o técnico e o cliente daquele dia. Para um retrato novo, conclua a verificação de novo.':
+    'One A4 page for the technician and the client to sign. It shows the network as it was at the conclusion, with that day’s technician and client. For a fresh picture, conclude the check again.',
+  Verificação: 'Check',
+  'Idioma do relatório': 'Report language',
+  'Ainda não há verificação concluída nesta rede. Conclua o Guia para gerar o relatório.':
+    'No check has been concluded on this network yet. Conclude the Guide to generate the report.',
+  'Pré-visualização do relatório': 'Report preview',
+  'Para PDF: clique em Imprimir e escolha "Salvar como PDF" no destino. Deixe as margens no padrão e ligue "Gráficos de fundo" para sair com as cores.':
+    'For PDF: click Print and choose "Save as PDF" as the destination. Keep the default margins and turn on "Background graphics" to keep the colors.',
+  'Baixar .html': 'Download .html',
+  'Imprimir ou salvar PDF': 'Print or save PDF',
+  'Conclua a verificação para gerar o relatório.': 'Conclude the check to generate the report.',
+  'Use Exportar relatório para guardar o registro da visita.': 'Use Export report to keep the record of the visit.',
 };

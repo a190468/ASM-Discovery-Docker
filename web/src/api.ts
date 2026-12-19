@@ -518,6 +518,11 @@ export interface Guide {
   client_hint?: string;
 }
 
+/** Endereço do relatório A4 de uma verificação (HTML autocontido do servidor). */
+export function guideReportURL(net: string, run: number | 'latest', lang: 'pt' | 'en', download = false): string {
+  return `/api/networks/${encodeURIComponent(net)}/guide/runs/${run}/report?lang=${lang}` + (download ? '&download=1' : '');
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -633,6 +638,7 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
       call<void>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/guide/passwords`, { text }),
     concludeGuide: (net: string, body: { technician: string; client: string; reason: string }) =>
       call<{ run: GuideRun; snapshot: Guide }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/guide/conclude`, body),
+    guideRuns: (net: string) => call<{ runs: GuideRun[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/guide/runs`),
     rejectMerge: (net: string, a: string, b: string) =>
       call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/merge-rejects`, { a, b }),
   };

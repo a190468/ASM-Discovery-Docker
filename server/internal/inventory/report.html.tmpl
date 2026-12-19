@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<title>{{.Title}}</title>
+<style>
+@page{size:A4;margin:14mm}.card,.verd,.sign,.top,.edge{break-inside:avoid}h2{break-after:avoid}*{box-sizing:border-box}
+body{-webkit-print-color-adjust:exact;print-color-adjust:exact;margin:0;font:12px/1.4 -apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;color:#1d1d1f;background:#fff}
+.page{width:210mm;min-height:297mm;padding:14mm;margin:0 auto;background:#fff}
+@media screen{body{background:#e4e6eb}.page{margin:24px auto;box-shadow:0 8px 30px rgba(0,0,0,.12)}}
+@media print{.page{width:auto;min-height:0;padding:0;margin:0;box-shadow:none}}
+.ok{color:#1f8a3b}.pend{color:#c46a00}.conf{color:#6e6e73}.mut{color:#6e6e73}
+h1{font-size:21px;margin:0}h2{font-size:11px;letter-spacing:.07em;color:#6e6e73;margin:12px 0 6px;text-transform:uppercase}
+.foot{margin-top:12px;font-size:10px;color:#6e6e73;border-top:1px solid #e5e5ea;padding-top:7px}
+.top{display:flex;gap:18px;align-items:center;margin-top:12px}.ring{width:92px;height:92px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none}
+.ring div{width:70px;height:70px;border-radius:50%;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}.ring b{font-size:22px;line-height:1}.ring span{font-size:10.5px;color:#6e6e73}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}.card{border:1px solid #e5e5ea;border-radius:10px;padding:6px 10px;line-height:1.3;border-left:5px solid}
+.card.ok{border-left-color:#34c759}.card.pend{border-left-color:#ff9500}.card.conf{border-left-color:#c7c7cc}.card b{display:block;color:#1d1d1f;font-size:12px}.card span{font-size:11px;color:#6e6e73}.card i{font-style:normal;font-size:10px;font-weight:700;letter-spacing:.05em}
+.tl{display:flex;gap:6px}.tl div{flex:1;text-align:center;font-size:11px;color:#6e6e73}.tl div:before{content:"";display:block;height:8px;border-radius:4px;margin-bottom:5px;background:#e5e5ea}.tl .ok:before{background:#34c759}.tl .pend:before{background:#ff9500}.tl .conf:before{background:#c7c7cc}.tl i{display:block;font-style:normal;font-size:10px;font-weight:700;letter-spacing:.05em}
+.hd{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #1d1d1f;padding-bottom:9px}
+.meta{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #d0d0d6;margin-top:12px}
+.meta div{padding:7px 10px;border-right:1px solid #d0d0d6;min-height:40px}.meta div:last-child{border:0}.meta small{display:block;font-size:10px;letter-spacing:.06em;color:#6e6e73;text-transform:uppercase}
+.sign{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:30px}.sign div{border-top:1px solid #1d1d1f;padding-top:6px;font-size:11.5px;color:#6e6e73}
+.verd{flex:1;padding:9px 12px;border:2px solid #c46a00;font-size:15px;font-weight:700;color:#c46a00}.verd.okv{border-color:#1f8a3b;color:#1f8a3b}
+.verd div{font-size:11.5px;font-weight:400;color:#1d1d1f;margin-top:3px}.skip{font-size:11px;color:#6e6e73;margin-top:7px}.line{font-size:11px;margin-top:4px}
+</style>
+</head>
+<body><div class="page" data-report="guide">
+<div class="hd"><div><div class="mut" style="font-size:11px;letter-spacing:.08em">{{.L.kicker}}</div><h1>{{.L.h1}}</h1></div>
+<div class="mut" style="text-align:right;font-size:11px">{{.L.done}}{{.Done}}<br>{{.L.printed}}{{.Printed}} · {{.L.app}}{{.Version}}</div></div>
+<div class="meta"><div><small>{{.L.net}}</small>{{.Net}}</div><div><small>{{.L.tech}}</small>{{.Technician}}</div><div><small>{{.L.client}}</small>{{.Client}}</div></div>
+<div class="top"><div class="ring" style="background:conic-gradient(#34c759 0 {{.Deg}}deg,#e5e5ea {{.Deg}}deg 360deg)"><div><b>{{.OK}}/{{.Total}}</b><span>{{.L.crit}}</span></div></div>
+<div class="verd{{if .AllOK}} okv{{end}}" data-testid="verdict">{{.Verdict}}<div>{{.DoneText}}</div></div></div>
+<h2>{{.L.criteria}}</h2><div class="grid">
+{{range .Cards}}<div class="card {{.Class}}"><i class="{{.Class}}">{{.Label}}</i><b>{{.Title}}</b><span>{{.Detail}}</span></div>
+{{end}}</div>
+<div class="edge"><h2>{{.L.edge}}</h2>
+{{if .Edge.Checked}}<svg viewBox="0 0 680 96" width="100%" style="display:block;max-height:66px" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Helvetica,Arial" font-size="12">
+<rect x="2" y="20" width="140" height="44" rx="10" fill="#f2f2f7" stroke="#d0d0d6"/><text x="72" y="47" text-anchor="middle" fill="#1d1d1f">{{.L.internet}}</text>
+<rect x="260" y="14" width="160" height="56" rx="10" fill="#e8f1ff" stroke="#007aff"/><text x="340" y="38" text-anchor="middle" fill="#1d1d1f" font-weight="700">{{.L.router}}</text><text x="340" y="56" text-anchor="middle" fill="#6e6e73" font-size="10.5">{{.Edge.Model}}</text>
+<rect x="538" y="20" width="140" height="44" rx="10" fill="#f2f2f7" stroke="#d0d0d6"/><text x="608" y="47" text-anchor="middle" fill="#1d1d1f">{{.L.home}}</text>
+<line x1="142" y1="42" x2="260" y2="42" stroke="{{.Edge.UpColor}}" stroke-width="3"/><line x1="420" y1="42" x2="538" y2="42" stroke="{{.Edge.DNSColor}}" stroke-width="3"/>
+<text x="201" y="86" text-anchor="middle" fill="{{.Edge.UpColor}}" font-size="11" font-weight="700">{{.Edge.UpText}}</text>
+<text x="479" y="86" text-anchor="middle" fill="{{.Edge.DNSColor}}" font-size="11" font-weight="700">{{.Edge.DNSShort}}</text></svg>
+<div class="mut line">{{.Edge.Line}}</div>
+{{else}}<div class="mut line">{{.L.noRouter}}</div>{{end}}
+{{if .Approval}}<div class="line" style="margin-top:6px"><b>{{.L.approval}}</b> {{.Approval}}</div>{{end}}
+<div class="line"><b>{{.L.guest}}</b> {{.Guest}}</div></div>
+<h2>{{.L.steps}}</h2><div class="tl">
+{{range .Steps}}<div class="{{.Class}}"><i class="{{.Class}}">{{.Label}}</i>{{.Name}}</div>
+{{end}}</div>
+{{if .Skips}}<div class="skip">{{.Skips}}</div>{{end}}
+<div class="sign"><div>{{.L.signTech}}</div><div>{{.L.signClient}}</div></div>
+<div class="foot">{{.L.foot}}</div>
+</div></body>
+</html>

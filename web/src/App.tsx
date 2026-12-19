@@ -131,6 +131,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [riskKey, setRiskKey] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [vendorsOpen, setVendorsOpen] = useState(false);
+  const [vendorsFailed, setVendorsFailed] = useState(false);
   const [csvFormat, setCsvFormat] = useState<CsvFormat>('excel');
   const [riskChecking, setRiskChecking] = useState(false);
 
@@ -302,6 +303,15 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     }
   }
 
+  // Selo "falhou" em Atualizar fabricantes quando a última automática deu errado.
+  const loadVendorsStatus = useCallback(() => {
+    api
+      .vendors()
+      .then((v) => setVendorsFailed(!!v.auto.last_at && !v.auto.last_ok))
+      .catch(() => undefined);
+  }, [api]);
+  useEffect(loadVendorsStatus, [loadVendorsStatus]);
+
   function rememberCsvFormat(f: CsvFormat) {
     if (f === csvFormat) return;
     setCsvFormat(f);
@@ -390,6 +400,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         syncing={scanning}
         approvalBadge={approvalBadge}
         guideBadge={guideBadge}
+        vendorsFailed={vendorsFailed}
         lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at}
         autoScan={autoScan !== false}
       />
@@ -472,7 +483,16 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             onClose={() => setExporting(false)}
           />
         )}
-        {vendorsOpen && <VendorsDialog api={api} onClose={() => setVendorsOpen(false)} onUpdated={() => void load()} />}
+        {vendorsOpen && (
+          <VendorsDialog
+            api={api}
+            onClose={() => setVendorsOpen(false)}
+            onUpdated={() => {
+              void load();
+              loadVendorsStatus();
+            }}
+          />
+        )}
         {open === 'sobre' && <AboutDialog about={about} onClose={() => setOpen(null)} />}
         {open === 'bug' && <BugDialog about={about} onClose={() => setOpen(null)} />}
         <main className="flex-1 overflow-y-auto p-5">

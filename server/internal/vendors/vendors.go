@@ -114,6 +114,7 @@ type Store struct {
 	mu   sync.RWMutex
 	db   *oui.DB
 	info Info
+	auto AutoState
 
 	// Um download ou importação por vez.
 	busy sync.Mutex
@@ -156,6 +157,7 @@ func Open(o Options) (*Store, error) {
 	e := oui.Embedded()
 	s.db = db
 	s.info = Info{Origin: OriginEmbedded, Source: e.Source, Date: e.GeneratedAt, Stats: db.Stats()}
+	s.auto = s.loadAuto()
 	if s.dir != "" {
 		if sdb, sinfo, err := s.loadSaved(); err == nil && sinfo.Date >= s.info.Date {
 			s.db, s.info = sdb, sinfo

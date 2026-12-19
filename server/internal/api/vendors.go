@@ -42,7 +42,31 @@ func (a *app) vendorsInfo(w http.ResponseWriter, r *http.Request) {
 		"sources":      a.o.Vendors.Sources(),
 		"can_update":   canUpdateVendors(principalFrom(r.Context())),
 		"min_prefixes": vendors.MinPrefixes,
+		"auto":         a.o.Vendors.Auto(),
+		"auto_days":    int(vendors.AutoEvery.Hours() / 24),
 	})
+}
+
+// PUT /api/vendors/auto {"enabled":bool}: liga ou desliga a atualização
+// automática a cada 15 dias. Ligada, ela é a permissão para o servidor
+// baixar sozinho das fontes que a janela mostra.
+func (a *app) vendorsAuto(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil || req.Enabled == nil {
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	p := principalFrom(r.Context())
+	st, err := a.o.Vendors.SetAuto(*req.Enabled, p.Username)
+	if err != nil {
+		a.internal(w, "atualização automática de fabricantes", err)
+		return
+	}
+	a.audit(r, authz.Entry{ActorUserID: p.ID, Action: "oui.auto", TargetType: "server", TargetID: "oui",
+		Detail: map[string]any{"enabled": *req.Enabled}})
+	writeJSON(w, http.StatusOK, st)
 }
 
 func (a *app) vendorsGuard(next http.HandlerFunc) http.HandlerFunc {

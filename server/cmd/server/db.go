@@ -9,8 +9,10 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/a190468/asm-discovery-docker/server/internal/authz"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
 	"github.com/a190468/asm-discovery-docker/server/internal/store"
+	"github.com/a190468/asm-discovery-docker/server/internal/vendors"
 )
 
 // openDB abre o banco em DataDir/asm.db e sobe as migrations pendentes (com
@@ -105,4 +107,26 @@ func runMigrate(args []string, ac agentConfig, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "backup: %s\n", bak)
 	}
 	return 0
+}
+
+// autoVendorsDone fecha uma atualização automática de fabricantes: recalcula
+// os aparelhos e registra na auditoria (a falha também, como oui.update_failed;
+// a janela e a barra lateral mostram o aviso).
+func autoVendorsDone(ctx context.Context, e *inventory.Engine, auth *authz.Service, vend *vendors.Store,
+	res *vendors.Result, runErr error, logger *slog.Logger) {
+	if runErr != nil {
+		logger.Warn("atualização automática de fabricantes falhou; nova tentativa em 1 dia", "err", runErr)
+		_ = auth.Audit(ctx, authz.Entry{Action: "oui.update_failed", TargetType: "server", TargetID: "oui",
+			Detail: map[string]any{"how": "auto", "error": runErr.Error()}})
+		return
+	}
+	changed, err := e.RecomputeVendors(ctx, vend)
+	if err != nil {
+		logger.Error("recalcular fabricantes", "err", err)
+	}
+	res.Changed = changed
+	logger.Info("fabricantes atualizados automaticamente", "origin", res.Info.Origin, "prefixes", res.Info.Prefixes, "changed", changed)
+	_ = auth.Audit(ctx, authz.Entry{Action: "oui.update", TargetType: "server", TargetID: "oui",
+		Detail: map[string]any{"how": "auto", "origin": res.Info.Origin, "source": res.Info.Source, "prefixes": res.Info.Prefixes,
+			"previous": res.Previous, "changed": changed, "ieee_error": res.IEEEError}})
 }

@@ -80,6 +80,7 @@ type Device struct {
 	Name           string   `json:"name"`          // custom_name, senão detected_name
 	DetectedName   string   `json:"detected_name"` //
 	Hostname       string   `json:"hostname"`
+	NetBIOS        string   `json:"netbios,omitempty"`
 	Type           string   `json:"type"` // custom_type, senão detected_type
 	DetectedType   string   `json:"detected_type"`
 	Model          string   `json:"model"`
@@ -99,13 +100,18 @@ type Device struct {
 	LastSeenAt     string   `json:"last_seen_at"`
 	PortsCheckedAt string   `json:"ports_checked_at,omitempty"`
 	Ports          []Port   `json:"ports"`
+	// Sources: fontes que viram o aparelho na última rodada (arp, mdns, ssdp…);
+	// Services: serviços mDNS anunciados. Vão para o Exportar CSV.
+	Sources  []string `json:"sources"`
+	Services []string `json:"services"`
 }
 
 // Devices lista os aparelhos (não mesclados) da rede, com as portas abertas.
 func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error) {
 	rows, err := e.db.QueryContext(ctx, `SELECT d.id, d.router_id, COALESCE(d.current_ip,''), COALESCE(d.current_mac,''),
 		COALESCE((SELECT m.is_private_mac FROM device_macs m WHERE m.device_id = d.id AND m.mac = d.current_mac), 0),
-		COALESCE(d.custom_name,''), COALESCE(d.detected_name,''), COALESCE(d.detected_hostname,''),
+		COALESCE(d.custom_name,''), COALESCE(d.detected_name,''), COALESCE(d.detected_hostname,''), COALESCE(d.detected_netbios,''),
+		COALESCE(d.detected_sources,''), COALESCE(d.detected_services,''),
 		COALESCE(d.custom_type,''), COALESCE(d.detected_type,''), COALESCE(d.detected_model,''), COALESCE(d.vendor,''),
 		COALESCE(d.room,''), COALESCE(d.owner,''), COALESCE(d.purchase_ym,''), COALESCE(d.notes,''), d.is_favorite, d.is_gateway,
 		EXISTS (SELECT 1 FROM agent_scopes s WHERE s.router_id = d.router_id AND s.agent_ip = d.current_ip),
@@ -120,7 +126,9 @@ func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error
 	for rows.Next() {
 		var d Device
 		var rtt sql.NullFloat64
+		var sources, services string
 		if err := rows.Scan(&d.ID, &d.RouterID, &d.IP, &d.MAC, &d.PrivateMAC, &d.CustomName, &d.DetectedName, &d.Hostname,
+			&d.NetBIOS, &sources, &services,
 			&d.CustomType, &d.DetectedType, &d.Model, &d.Vendor, &d.Room, &d.Owner, &d.Purchase, &d.Notes, &d.Favorite, &d.IsGateway, &d.IsAgent,
 			&d.State, &rtt, &d.FirstSeenAt, &d.LastSeenAt, &d.PortsCheckedAt); err != nil {
 			_ = rows.Close()
@@ -128,6 +136,8 @@ func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error
 		}
 		d.Name = firstNonEmpty(d.CustomName, d.DetectedName)
 		d.Type = firstNonEmpty(d.CustomType, d.DetectedType)
+		d.Sources = strings.Fields(sources)
+		d.Services = strings.Fields(services)
 		// O RTT é o da última rodada em que o aparelho respondeu: só faz
 		// sentido mostrar com ele online (no original o RTT nem é persistido).
 		if rtt.Valid && (d.State == StateOnline || d.State == StateNew) {

@@ -390,6 +390,11 @@ func TestClassificationAndNameFromSignals(t *testing.T) {
 	if name != "EPSON ET-2850" || typ != "Impressora" || services != "ipp printer" {
 		t.Fatalf("nome=%q tipo=%q serviços=%q", name, typ, services)
 	}
+	// A lista (e o Exportar CSV) recebe fontes e serviços já separados.
+	list, err := te.e.Devices(ctx, DefaultNetwork)
+	if err != nil || len(list) != 1 || strings.Join(list[0].Services, ",") != "ipp,printer" || len(list[0].Sources) == 0 {
+		t.Fatalf("lista: %+v %v", list, err)
+	}
 	// Serviço que some numa rodada não muda o tipo (serviços acumulam).
 	d.MDNS = nil
 	te.scan(d)

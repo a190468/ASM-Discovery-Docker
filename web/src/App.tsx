@@ -18,6 +18,7 @@ import { DHCPView } from './components/DHCPView';
 import { GuideView } from './components/GuideView';
 import { IndicatorsView } from './components/IndicatorsView';
 import { RouterView } from './components/RouterView';
+import { ExportDialog } from './components/ExportDialog';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
 import { applyFont } from './fonts';
 import { DeviceList } from './components/DeviceList';
@@ -30,6 +31,7 @@ import { SummaryCards } from './components/SummaryCards';
 import { TopBar, type TopBarItem } from './components/TopBar';
 import { LangProvider, useLang } from './i18n/i18n';
 import { useLiveEvents } from './live';
+import { deviceRows, csvText, downloadText, fileSafe, today, type CsvFormat } from './csv';
 import { matchesFilter, matchesSearch, networkLabel, type Filter } from './model';
 import type { ProbeProgress } from './sessionLog';
 
@@ -106,7 +108,10 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [notice, setNotice] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [approvalBadge, setApprovalBadge] = useState(0);
-  const [guideBadge, setGuideBadge] = useState<{ kind: 'ok' | 'expired'; text: string } | null>(null);
+  const [guideBadge, setGuideBadge] = useState<{
+    kind: 'ok' | 'expired';
+    text: string;
+  } | null>(null);
   const [guideHelp, setGuideHelp] = useState(false);
   const [guideStep, setGuideStep] = useState(1);
   const [sessionLog, setSessionLog] = useState<SessionLogData | null>(null);
@@ -123,6 +128,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [routerChecking, setRouterChecking] = useState(false);
   const [autoScan, setAutoScanState] = useState<boolean | null>(null);
   const [riskKey, setRiskKey] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [csvFormat, setCsvFormat] = useState<CsvFormat>('excel');
   const [riskChecking, setRiskChecking] = useState(false);
 
   // Fonte e tamanho do texto: preferência do usuário, gravada no servidor.
@@ -137,6 +144,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         setGuestHelp(p['ui.guest_help'] === '1');
         setGuideHelp(p['ui.guide_help'] === '1');
         setGuideStep(Number(p['ui.guide_step'] ?? '1') || 1);
+        setCsvFormat(p['ui.csv_format'] === 'standard' ? 'standard' : 'excel');
         setFont(f);
         applyFont(f.family, f.size);
       })
@@ -292,6 +300,29 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     }
   }
 
+  function rememberCsvFormat(f: CsvFormat) {
+    if (f === csvFormat) return;
+    setCsvFormat(f);
+    api.setPref('ui.csv_format', f === 'standard' ? 'standard' : '').catch(() => undefined);
+  }
+
+  // Exportar CSV (MainWindow.ExportCSV): todos os aparelhos da rede, ignorando busca e filtro.
+  async function exportDevices(f: CsvFormat) {
+    if (!network) return;
+    const dhcp = await api
+      .dhcp(network.id)
+      .then((r) => r.last)
+      .catch(() => null);
+    await api.recordExport(network.id, {
+      kind: 'devices',
+      format: f,
+      count: devices.length,
+    });
+    downloadText(`asm-inventario-${fileSafe(networkLabel(network, lang))}-${today()}.csv`, csvText(deviceRows(devices, dhcp, lang), f));
+    rememberCsvFormat(f);
+    setExporting(false);
+  }
+
   async function saveFont(family: string, size: string) {
     setFont({ family, size });
     applyFont(family, size);
@@ -350,6 +381,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
       <Sidebar
         view={view}
         onView={setView}
+        onAction={(a) => a === 'exportar' && setExporting(true)}
         total={total}
         newCount={newCount}
         agents={agents}
@@ -420,6 +452,23 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         )}
         {open === 'fonte' && (
           <FontDialog font={font.family} size={font.size} onSave={(f, z) => void saveFont(f, z)} onClose={() => setOpen(null)} />
+        )}
+        {exporting && (
+          <ExportDialog
+            title={t('Exportar CSV')}
+            intro={
+              t('Gera uma planilha com todos os aparelhos desta rede (') +
+              devices.length +
+              t(' no total), inclusive os que a busca ou o filtro estão escondendo agora.')
+            }
+            contents={t(
+              'Colunas: estado, nome, tipo, IP, MAC, portas abertas, fabricante, cômodo, responsável, compra, notas, última vez visto, fontes, resultado da última comparação com o DHCP e detalhes. Serve para guardar o inventário da visita, mandar para o cliente ou conferir com outra lista.',
+            )}
+            count={devices.length}
+            format={csvFormat}
+            onExport={exportDevices}
+            onClose={() => setExporting(false)}
+          />
         )}
         {open === 'sobre' && <AboutDialog about={about} onClose={() => setOpen(null)} />}
         {open === 'bug' && <BugDialog about={about} onClose={() => setOpen(null)} />}
@@ -559,6 +608,9 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               refreshKey={refreshKey}
               canEdit={network.can.includes('scan.run')}
               onEdited={load}
+              networkId={network.id}
+              csvFormat={csvFormat}
+              onCsvFormat={rememberCsvFormat}
             />
           )}
         </main>

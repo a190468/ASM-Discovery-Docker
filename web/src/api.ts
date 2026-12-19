@@ -38,6 +38,7 @@ export interface Device {
   name: string;
   detected_name: string;
   hostname: string;
+  netbios?: string;
   type: string;
   detected_type: string;
   model: string;
@@ -57,6 +58,9 @@ export interface Device {
   last_seen_at: string;
   ports_checked_at?: string;
   ports: Port[];
+  /** Fontes da última rodada (arp, mdns, ssdp…) e serviços mDNS: vão para o CSV. */
+  sources?: string[];
+  services?: string[];
 }
 
 /** Campos da janela Editar: "" volta ao que a varredura detectou. */
@@ -629,6 +633,8 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     checkRisks: (net: string) => call<{ checks: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/risks/check`, {}),
     setInternetConsent: (net: string, allow: boolean) =>
       call<void>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/risks/internet-consent`, { allow }),
+    recordExport: (net: string, body: { kind: 'devices' | 'history'; format: 'excel' | 'standard'; count: number; device?: string }) =>
+      call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/export`, body),
     dhcp: (net: string) =>
       call<{ last: DHCPCompare | null; goal: number }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/dhcp`),
     compareDHCP: (net: string, fileName: string, text: string) =>

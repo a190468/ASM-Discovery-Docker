@@ -56,6 +56,9 @@ const enabled = new Set<string>([
   'comparar',
   'guia',
 ]);
+/** Itens que abrem uma janela em vez de trocar a tela. */
+export type SidebarAction = 'exportar';
+const actions = new Set<string>(['exportar']);
 
 /** Ícones da SidebarView.IconData do original (PNG 2x, desenhados a 18 px). */
 const icons: Record<string, string> = {
@@ -79,6 +82,8 @@ const icons: Record<string, string> = {
 interface Props {
   view: View;
   onView: (v: View) => void;
+  /** Itens de janela (Exportar CSV). Sem ele, ficam desativados. */
+  onAction?: (a: SidebarAction) => void;
   total: number;
   newCount: number;
   agents: AgentView[];
@@ -102,6 +107,7 @@ interface Props {
 export function Sidebar({
   view,
   onView,
+  onAction,
   total,
   newCount,
   agents,
@@ -139,7 +145,8 @@ export function Sidebar({
               </li>
             );
           }
-          const on = enabled.has(key ?? '');
+          const isAction = actions.has(key ?? '');
+          const on = enabled.has(key ?? '') || (isAction && !!onAction);
           const selected = on && view === key;
           return (
             <li key={entry} className="px-2.5 pb-0.5">
@@ -148,7 +155,11 @@ export function Sidebar({
                 disabled={!on}
                 aria-current={selected ? 'page' : undefined}
                 title={on ? undefined : t('Chega num próximo marco')}
-                onClick={() => on && onView(key as View)}
+                onClick={() => {
+                  if (!on) return;
+                  if (isAction) onAction?.(key as SidebarAction);
+                  else onView(key as View);
+                }}
                 className={`flex h-8 w-full items-center gap-2.5 rounded-lg px-3 text-left text-[13px] ${
                   selected
                     ? 'bg-[rgba(30,123,255,0.14)] font-semibold text-[#1E7BFF]'
@@ -220,7 +231,10 @@ function AgentCard({
   const st = monitorState(agents, syncing, now, lang, autoScan);
   const host = agents.find((a) => a.connected)?.hostname;
   const last = lastScanAt
-    ? new Date(lastScanAt).toLocaleTimeString(lang === 'pt' ? 'pt-BR' : 'en', { hour: '2-digit', minute: '2-digit' })
+    ? new Date(lastScanAt).toLocaleTimeString(lang === 'pt' ? 'pt-BR' : 'en', {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
     : '';
   const dot = st.dot === 'green' ? 'bg-[#30D158]' : st.dot === 'orange' ? 'bg-[#FF9F0A]' : 'bg-[#8E8E93]';
   const halo = st.dot === 'green' ? 'bg-[#30D158]/30' : st.dot === 'orange' ? 'bg-[#FF9F0A]/30' : 'bg-[#8E8E93]/30';

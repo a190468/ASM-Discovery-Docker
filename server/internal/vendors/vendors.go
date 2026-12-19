@@ -221,7 +221,7 @@ func (s *Store) Download(ctx context.Context, by string) (*Result, error) {
 	if ieeeErr != nil {
 		pdb, err := s.fromProject(ctx, cur)
 		if err != nil {
-			return nil, fmt.Errorf("IEEE: %v; projeto: %w", ieeeErr, err)
+			return nil, fmt.Errorf("IEEE: %w; projeto: %w", ieeeErr, err)
 		}
 		db, src, origin = pdb, s.project.URL, OriginProject
 	}
@@ -373,7 +373,7 @@ func (s *Store) save(db *oui.DB, info Info) error {
 	// deixa base pela metade.
 	for name, data := range map[string][]byte{"oui.tsv.gz": buf.Bytes(), "info.json": meta} {
 		tmp := filepath.Join(s.dir, name+".tmp")
-		if err := os.WriteFile(tmp, data, 0o640); err != nil {
+		if err := os.WriteFile(tmp, data, 0o600); err != nil {
 			return err
 		}
 		if err := os.Rename(tmp, filepath.Join(s.dir, name)); err != nil {

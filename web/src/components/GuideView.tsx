@@ -4,6 +4,7 @@ import { useLang } from '../i18n/i18n';
 import { CRIT_BUTTON, GUIDE_HELP, INSTRUCTIONS, STEP_TEXTS, type StepAction } from '../guideTexts';
 import { Pill } from './AuthorizedView';
 import { Modal, btn, btnPrimary } from './Dialogs';
+import { GuideReportDialog } from './GuideReportDialog';
 
 /**
  * Guia do técnico (GuideWindow da v0.8.5): seis etapas com instruções e o
@@ -71,6 +72,7 @@ export function GuideView({
   const [banner, setBanner] = useState(true);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [help, setHelpState] = useState(helpOpen);
+  const [report, setReport] = useState(false);
   const opened = useRef<string | null>(null);
 
   useEffect(() => setHelpState(helpOpen), [helpOpen]);
@@ -144,7 +146,9 @@ export function GuideView({
       setDone(
         t('Verificação concluída. A próxima vence em ') +
           fmtDate(res.run.valid_until, lang) +
-          t('. O relatório desta visita imprime a foto de agora.'),
+          t('. O relatório desta visita imprime a foto de agora.') +
+          ' ' +
+          t('Use Exportar relatório para guardar o registro da visita.'),
       );
       setBanner(false);
       await load();
@@ -333,6 +337,16 @@ export function GuideView({
       </div>
 
       <footer className="flex flex-wrap items-center justify-end gap-2">
+        <button
+          type="button"
+          className={btn + ' mr-auto'}
+          disabled={!g.last}
+          title={g.last ? undefined : t('Conclua a verificação para gerar o relatório.')}
+          onClick={() => setReport(true)}
+          data-testid="guide-report-button"
+        >
+          {t('Exportar relatório…')}
+        </button>
         <button type="button" className={btn} disabled={step === 1} onClick={() => setStep(step - 1)}>
           {t('Voltar')}
         </button>
@@ -359,6 +373,7 @@ export function GuideView({
         )}
       </footer>
 
+      {report && <GuideReportDialog api={api} networkId={networkId} onClose={() => setReport(false)} />}
       {dialog?.kind === 'skip' && (
         <ReasonDialog
           title={t('Pular a etapa ') + dialog.step + '?'}

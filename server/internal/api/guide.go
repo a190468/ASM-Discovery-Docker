@@ -164,3 +164,49 @@ func (a *app) guideRun(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"run": run, "snapshot": g})
 }
+
+// GET /api/networks/{id}/guide/runs/{run}/report?lang=pt|en[&download=1]:
+// relatório A4 da verificação, em HTML autocontido, montado com a foto da
+// conclusão. A página não tem script; a própria interface a mostra num
+// iframe do mesmo servidor para imprimir ou salvar em PDF.
+func (a *app) guideReport(w http.ResponseWriter, r *http.Request) {
+	var id int64
+	if v := r.PathValue("run"); v != "latest" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			writeError(w, http.StatusNotFound, "not_found")
+			return
+		}
+		id = n
+	}
+	run, g, err := a.o.Inventory.GuideSnapshot(r.Context(), r.PathValue("id"), id)
+	switch {
+	case errors.Is(err, inventory.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	case err != nil:
+		a.internal(w, "relatório do guia", err)
+		return
+	}
+	lang := inventory.ReportLang(r.URL.Query().Get("lang"))
+	version := a.o.Version
+	if version == "" {
+		version = "dev"
+	}
+	body, err := a.o.Inventory.GuideReportHTML(run, g, lang, version, a.o.Now())
+	if err != nil {
+		a.internal(w, "relatório do guia", err)
+		return
+	}
+	h := w.Header()
+	// Só estilo embutido: nada de script, imagem externa ou formulário. O
+	// iframe da pré-visualização é do mesmo servidor.
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
+	h.Set("X-Frame-Options", "SAMEORIGIN")
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	if r.URL.Query().Get("download") == "1" {
+		h.Set("Content-Disposition", `attachment; filename="`+inventory.ReportFileName(run, lang)+`"`)
+	}
+	_, _ = w.Write(body) //nolint:gosec // G705: body vem do html/template, que escapa todo texto.
+}

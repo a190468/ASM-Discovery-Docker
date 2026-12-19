@@ -50,4 +50,30 @@ test('guia do técnico: pula uma etapa com motivo, confirma senhas e conclui com
   await expect(page.getByTestId('guide-done')).toContainText('Verificação concluída');
   await expect(page.getByLabel('Verificação do Guia do técnico')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/guia-concluida.png` });
+
+  // Relatório A4: pré-visualização da foto da conclusão.
+  await page.getByTestId('guide-report-button').click();
+  const report = page.frameLocator('[data-testid="guide-report-frame"]');
+  await expect(report.getByText('Relatório de verificação da rede interna')).toBeVisible();
+  await expect(report.getByText('Padaria Sol')).toBeVisible();
+  await expect(report.getByText(/DHCP fica para a próxima visita/)).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/guia-relatorio.png` });
+  await page.getByRole('dialog').getByRole('button', { name: 'EN', exact: true }).click();
+  await expect(report.getByText('Internal network check report')).toBeVisible();
+
+  // Cabe em 1 página A4, nos dois idiomas.
+  for (const lang of ['pt', 'en']) {
+    const res = await page.request.get(`/api/networks/net_default/guide/runs/latest/report?lang=${lang}`);
+    expect(res.ok()).toBeTruthy();
+    const doc = await page.context().newPage();
+    await doc.setContent(await res.text());
+    const pdf = await doc.pdf({ format: 'A4', printBackground: true, preferCSSPageSize: true });
+    const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/g) ?? []).length;
+    expect(pages, `relatório ${lang} em ${pages} páginas`).toBe(1);
+    if (shots && lang === 'pt') {
+      await doc.setViewportSize({ width: 900, height: 1250 });
+      await doc.screenshot({ path: `${shots}/relatorio-a4.png`, fullPage: true });
+    }
+    await doc.close();
+  }
 });

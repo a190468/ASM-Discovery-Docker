@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/a190468/asm-discovery-docker/agent/internal/discovery/oui"
+	"github.com/a190468/asm-discovery-docker/proto/oui"
 	"github.com/a190468/asm-discovery-docker/proto"
 )
 

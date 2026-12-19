@@ -44,7 +44,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/agent/internal/commands"
 	"github.com/a190468/asm-discovery-docker/agent/internal/config"
 	"github.com/a190468/asm-discovery-docker/agent/internal/discovery"
-	"github.com/a190468/asm-discovery-docker/agent/internal/discovery/oui"
+	"github.com/a190468/asm-discovery-docker/proto/oui"
 	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
 	"github.com/a190468/asm-discovery-docker/agent/internal/identity"
 	"github.com/a190468/asm-discovery-docker/agent/internal/isolation"

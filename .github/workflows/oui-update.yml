@@ -1,5 +1,5 @@
 # Atualização semanal da base OUI embutida no agente
-# (agent/internal/discovery/oui/data/oui.tsv.gz).
+# (proto/oui/data/oui.tsv.gz), usada pelo agente e pelo servidor.
 #
 # Baixa a lista pública da IEEE (MA-L, MA-M e MA-S). Se a IEEE falhar, usa o pacote
 # npm oui-data (BSD-2-Clause), que espelha os mesmos CSVs. O gerador valida a base
@@ -29,7 +29,7 @@ permissions:
 
 env:
   BRANCH: automation/oui-update
-  DATA_DIR: agent/internal/discovery/oui/data
+  DATA_DIR: proto/oui/data
 
 jobs:
   update:
@@ -44,8 +44,8 @@ jobs:
 
       - uses: actions/setup-go@v6
         with:
-          go-version-file: agent/go.mod
-          cache-dependency-path: agent/go.sum
+          go-version-file: proto/go.mod
+          cache-dependency-path: proto/go.mod
 
       - name: Baixar CSVs da IEEE
         id: ieee
@@ -68,9 +68,9 @@ jobs:
         id: gen_ieee
         if: steps.ieee.outcome == 'success'
         continue-on-error: true
-        working-directory: agent
+        working-directory: proto
         run: |
-          go run ./internal/discovery/oui/gen/main.go \
+          go run ./oui/gen/main.go \
             -csv "$RUNNER_TEMP/oui/oui.csv,$RUNNER_TEMP/oui/mam.csv,$RUNNER_TEMP/oui/oui36.csv" \
             -source "IEEE Registration Authority (standards-oui.ieee.org: oui.csv, mam.csv, oui36.csv)"
           echo "source=IEEE" >> "$GITHUB_OUTPUT"
@@ -78,7 +78,7 @@ jobs:
       - name: Alternativa - gerar a partir do oui-data (npm)
         id: gen_npm
         if: steps.gen_ieee.outcome != 'success'
-        working-directory: agent
+        working-directory: proto
         run: |
           set -euo pipefail
           echo "::warning::A IEEE falhou nesta execução (download ou validação); usando o oui-data como alternativa."
@@ -87,15 +87,15 @@ jobs:
           npm pack oui-data --silent
           version=$(npm view oui-data version)
           tar xzf oui-data-*.tgz
-          cd "$GITHUB_WORKSPACE/agent"
-          go run ./internal/discovery/oui/gen/main.go -in "$RUNNER_TEMP/package/index.json" \
+          cd "$GITHUB_WORKSPACE/proto"
+          go run ./oui/gen/main.go -in "$RUNNER_TEMP/package/index.json" \
             -source "oui-data $version (npm, espelho da IEEE; a IEEE falhou nesta execução)"
           cp "$RUNNER_TEMP/package/LICENSE" "../$DATA_DIR/LICENSE.oui-data"
           echo "source=oui-data $version" >> "$GITHUB_OUTPUT"
 
       - name: Testar o pacote oui com a base nova
-        working-directory: agent
-        run: go test -count=1 ./internal/discovery/oui/
+        working-directory: proto
+        run: go test -count=1 ./oui/
 
       - name: Verificar mudança
         id: diff
@@ -127,7 +127,7 @@ jobs:
           git commit -m "chore: atualiza base OUI ($SOURCE_NAME)"
           git push --force origin "$BRANCH"
 
-          body=$(printf 'Atualização automática da base OUI embutida no agente (workflow `oui-update`).\n\n```\n%s\n```\n\nValidações que já passaram: cabeçalho dos CSVs, mínimo de 40 mil prefixos, faixas MA-L/MA-M/MA-S presentes, queda máxima de 2%% e `go test ./internal/discovery/oui/`. O CI completo foi disparado nesta branch.\n\nRevise o diff de `SOURCE` e faça o merge se estiver ok.' "$SUMMARY")
+          body=$(printf 'Atualização automática da base OUI embutida no agente e no servidor (workflow `oui-update`).\n\n```\n%s\n```\n\nValidações que já passaram: cabeçalho dos CSVs, mínimo de 40 mil prefixos, faixas MA-L/MA-M/MA-S presentes, queda máxima de 2%% e `go test ./oui/`. O CI completo foi disparado nesta branch.\n\nRevise o diff de `SOURCE` e faça o merge se estiver ok.' "$SUMMARY")
           existing=$(gh api "repos/${{ github.repository }}/pulls?head=${{ github.repository_owner }}:$BRANCH&state=open" --jq '.[0].number // empty')
           if [ -n "$existing" ]; then
             gh api -X PATCH "repos/${{ github.repository }}/pulls/$existing" -f body="$body" > /dev/null

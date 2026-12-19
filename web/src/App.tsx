@@ -19,6 +19,7 @@ import { GuideView } from './components/GuideView';
 import { IndicatorsView } from './components/IndicatorsView';
 import { RouterView } from './components/RouterView';
 import { ExportDialog } from './components/ExportDialog';
+import { VendorsDialog } from './components/VendorsDialog';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
 import { applyFont } from './fonts';
 import { DeviceList } from './components/DeviceList';
@@ -129,6 +130,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [autoScan, setAutoScanState] = useState<boolean | null>(null);
   const [riskKey, setRiskKey] = useState(0);
   const [exporting, setExporting] = useState(false);
+  const [vendorsOpen, setVendorsOpen] = useState(false);
   const [csvFormat, setCsvFormat] = useState<CsvFormat>('excel');
   const [riskChecking, setRiskChecking] = useState(false);
 
@@ -381,7 +383,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
       <Sidebar
         view={view}
         onView={setView}
-        onAction={(a) => a === 'exportar' && setExporting(true)}
+        onAction={(a) => (a === 'exportar' ? setExporting(true) : setVendorsOpen(true))}
         total={total}
         newCount={newCount}
         agents={agents}
@@ -470,6 +472,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             onClose={() => setExporting(false)}
           />
         )}
+        {vendorsOpen && <VendorsDialog api={api} onClose={() => setVendorsOpen(false)} onUpdated={() => void load()} />}
         {open === 'sobre' && <AboutDialog about={about} onClose={() => setOpen(null)} />}
         {open === 'bug' && <BugDialog about={about} onClose={() => setOpen(null)} />}
         <main className="flex-1 overflow-y-auto p-5">

@@ -4,11 +4,11 @@
 // Registration Authority. Duas fontes aceitas:
 //
 //   - CSVs oficiais da IEEE (preferida; usada pelo workflow .github/workflows/oui-update.yml):
-//     go run ./internal/discovery/oui/gen/main.go -csv oui.csv,mam.csv,oui36.csv -source "IEEE ..."
+//     go run ./oui/gen/main.go -csv oui.csv,mam.csv,oui36.csv -source "IEEE ..."
 //   - index.json do pacote npm oui-data (BSD-2-Clause), espelho da IEEE, como alternativa:
-//     go run ./internal/discovery/oui/gen/main.go -in package/index.json -source "oui-data 2.1.81"
+//     go run ./oui/gen/main.go -in package/index.json -source "oui-data 2.1.81"
 //
-// Rodar a partir de agent/. Antes de gravar, valida a base nova: mínimo absoluto de
+// Rodar a partir de proto/. Antes de gravar, valida a base nova: mínimo absoluto de
 // prefixos, presença das três faixas (MA-L, MA-M, MA-S) e queda máxima em relação à
 // base atual. Se a validação falha, nada é gravado e o processo sai com código 1.
 package main
@@ -32,7 +32,7 @@ import (
 func main() {
 	in := flag.String("in", "", "index.json do oui-data")
 	csvs := flag.String("csv", "", "CSVs da IEEE separados por vírgula (oui.csv, mam.csv, oui36.csv)")
-	out := flag.String("out", "internal/discovery/oui/data/oui.tsv.gz", "arquivo de saída")
+	out := flag.String("out", "oui/data/oui.tsv.gz", "arquivo de saída")
 	source := flag.String("source", "", "descrição da fonte, registrada em data/SOURCE")
 	minPrefixes := flag.Int("min", 40000, "mínimo absoluto de prefixos")
 	maxDrop := flag.Float64("max-drop", 0.02, "queda máxima aceita em relação à base atual (0.02 = 2%)")

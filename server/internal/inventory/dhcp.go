@@ -36,7 +36,8 @@ type DHCPEntry struct {
 }
 
 var (
-	reMACColon = regexp.MustCompile(`(?i)\b[0-9a-f]{2}([:-])[0-9a-f]{2}(?:[:-][0-9a-f]{2}){4}\b`)
+	// Como NetUtil.FindMAC da v0.8.5: octetos de 1 ou 2 dígitos ("0:1a:2b:3:4:5" do arp do macOS).
+	reMACColon = regexp.MustCompile(`(?i)(?:^|[^0-9a-f:-])((?:[0-9a-f]{1,2}[:-]){5}[0-9a-f]{1,2})(?:$|[^0-9a-f:-])`)
 	reMACDot   = regexp.MustCompile(`(?i)\b[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}\b`)
 	reMACBare  = regexp.MustCompile(`(?i)(?:^|[^0-9a-f:.-])([0-9a-f]{12})(?:$|[^0-9a-f:.-])`)
 	reIPv4     = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b`)
@@ -44,6 +45,17 @@ var (
 
 // normMAC devolve o MAC como aa:bb:cc:dd:ee:ff, ou "" se não for um MAC de
 // unicast utilizável (todo zero, broadcast).
+// padMAC completa com zero os octetos de 1 dígito ("0:1a:2b:3:4:5").
+func padMAC(s string) string {
+	parts := strings.FieldsFunc(s, func(r rune) bool { return r == ':' || r == '-' })
+	for i, p := range parts {
+		if len(p) == 1 {
+			parts[i] = "0" + p
+		}
+	}
+	return strings.Join(parts, ":")
+}
+
 func normMAC(s string) string {
 	h := strings.ToLower(strings.NewReplacer(":", "", "-", "", ".", "").Replace(s))
 	if len(h) != 12 || h == "000000000000" || h == "ffffffffffff" {
@@ -71,8 +83,8 @@ func ParseDHCPList(text string) []DHCPEntry {
 			break
 		}
 		var mac string
-		if m := reMACColon.FindString(line); m != "" {
-			mac = normMAC(m)
+		if m := reMACColon.FindStringSubmatch(line); m != nil {
+			mac = normMAC(padMAC(m[1]))
 		} else if m := reMACDot.FindString(line); m != "" {
 			mac = normMAC(m)
 		} else if m := reMACBare.FindStringSubmatch(line); m != nil {
@@ -85,7 +97,9 @@ func ParseDHCPList(text string) []DHCPEntry {
 				break
 			}
 		}
-		if mac == "" && ip == "" {
+		// Linha sem MAC só conta com IP privado (RFC 1918), como na v0.8.5:
+		// evita contar WAN, DNS e gateway público como aparelho.
+		if mac == "" && (ip == "" || !netip.MustParseAddr(ip).IsPrivate()) {
 			continue
 		}
 		key := "ip:" + ip

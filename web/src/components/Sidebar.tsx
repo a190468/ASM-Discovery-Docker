@@ -20,7 +20,7 @@ import ic_consumo from '../assets/sidebar/consumo.png';
 import appIcon from '../assets/sidebar/app.png';
 import sparkle from '../assets/sidebar/sparkle.png';
 
-export type View = 'aparelhos' | 'indicadores' | 'historico' | 'autorizados' | 'riscos' | 'roteador' | 'isolamento' | 'comparar';
+export type View = 'aparelhos' | 'indicadores' | 'historico' | 'autorizados' | 'riscos' | 'roteador' | 'isolamento' | 'comparar' | 'guia';
 
 /** Itens do SidebarView.Layout do v0.8.5. Os demais chegam nos próximos PRs. */
 const layout: string[] = [
@@ -45,7 +45,17 @@ const layout: string[] = [
   'S|CONSUMO|',
   'I|consumo|Consumo API',
 ];
-const enabled = new Set<string>(['aparelhos', 'indicadores', 'historico', 'autorizados', 'riscos', 'roteador', 'isolamento', 'comparar']);
+const enabled = new Set<string>([
+  'aparelhos',
+  'indicadores',
+  'historico',
+  'autorizados',
+  'riscos',
+  'roteador',
+  'isolamento',
+  'comparar',
+  'guia',
+]);
 
 /** Ícones da SidebarView.IconData do original (PNG 2x, desenhados a 18 px). */
 const icons: Record<string, string> = {
@@ -75,6 +85,8 @@ interface Props {
   syncing: boolean;
   /** Selo laranja de Aparelhos autorizados: pendentes + não reconhecidos (0 = sem selo). */
   approvalBadge?: number;
+  /** Selo do Guia do técnico: verde "ok/total" com verificação válida, laranja "vencida". */
+  guideBadge?: { kind: 'ok' | 'expired'; text: string } | null;
   /** Hora da última varredura aplicada (nota embaixo do cartão). */
   lastScanAt?: string;
   /** Interruptor de repetição da rede; false mostra "Pausado". */
@@ -87,7 +99,18 @@ interface Props {
  * (RGB 30,123,255 a 14%; o Xojo guarda o alfa como transparência, 219 = 86%
  * transparente).
  */
-export function Sidebar({ view, onView, total, newCount, agents, syncing, approvalBadge = 0, lastScanAt, autoScan = true }: Props) {
+export function Sidebar({
+  view,
+  onView,
+  total,
+  newCount,
+  agents,
+  syncing,
+  approvalBadge = 0,
+  guideBadge = null,
+  lastScanAt,
+  autoScan = true,
+}: Props) {
   const { t, lang } = useLang();
   const monitoring = agents.some((a) => a.connected);
   return (
@@ -148,6 +171,11 @@ export function Sidebar({ view, onView, total, newCount, agents, syncing, approv
                 {key === 'autorizados' && approvalBadge > 0 && (
                   <Chip tone="orange" label={t('Aparelhos a decidir')}>
                     {approvalBadge}
+                  </Chip>
+                )}
+                {key === 'guia' && guideBadge && (
+                  <Chip tone={guideBadge.kind === 'ok' ? 'green' : 'orange'} label={t('Verificação do Guia do técnico')}>
+                    {guideBadge.kind === 'ok' ? guideBadge.text : t('vencida')}
                   </Chip>
                 )}
                 {key === 'scan' && <Chip tone="orange">{t('intrusivo')}</Chip>}

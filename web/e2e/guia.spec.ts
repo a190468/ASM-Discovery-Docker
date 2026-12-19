@@ -1,0 +1,53 @@
+import { expect, test } from '@playwright/test';
+
+const user = process.env.E2E_USER ?? 'admin';
+const password = process.env.E2E_PASSWORD ?? 'senha-e2e-123';
+const shots = process.env.E2E_SHOTS; // pasta para prints (opcional)
+
+test('guia do técnico: pula uma etapa com motivo, confirma senhas e conclui com pendência', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.getByLabel('Usuário').fill(user);
+  await page.getByLabel('Senha').fill(password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+
+  await page.getByRole('button', { name: 'Guia do técnico', exact: true }).click();
+  const guide = page.getByTestId('guide');
+  await expect(guide).toBeVisible();
+  await expect(page.getByTestId('guide-live')).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/guia-etapa.png` });
+
+  // Etapa 2 (identificar): na demo há aparelhos sem nome, então pula com motivo.
+  await page.getByTestId('guide-step-2').click();
+  await expect(guide).toHaveAttribute('data-step', '2');
+  await page.getByRole('button', { name: 'Pular…' }).click();
+  const skip = page.getByRole('dialog');
+  await skip.getByRole('textbox').fill('Cliente não sabe os donos agora');
+  await skip.getByRole('button', { name: 'Pular', exact: true }).click();
+  await expect(page.getByTestId('guide-skip')).toContainText('Cliente não sabe os donos agora');
+  await expect(page.getByTestId('guide-step-2')).toHaveAttribute('data-state', 'skipped');
+
+  // Rede OK: critérios com botão; senhas confirmadas à mão.
+  await page.getByTestId('guide-step-6').click();
+  await expect(page.getByTestId('guide-criteria')).toBeVisible();
+  const senhas = page.getByTestId('guide-crit-passwords');
+  await expect(senhas).toHaveAttribute('data-state', 'confirm');
+  await senhas.getByRole('button').click();
+  const mark = page.getByRole('dialog');
+  await mark.getByRole('textbox').fill('Roteador e câmera com senha nova');
+  await mark.getByRole('button', { name: 'Confirmar' }).click();
+  await expect(senhas).toHaveAttribute('data-state', 'ok');
+  if (shots) await page.screenshot({ path: `${shots}/guia-rede-ok.png` });
+
+  await page.getByRole('button', { name: 'Concluir verificação' }).click();
+  const done = page.getByRole('dialog');
+  await done.getByLabel('Cliente / local').fill('Padaria Sol');
+  await expect(done.getByRole('button', { name: 'Concluir assim' })).toBeDisabled();
+  if (shots) await page.screenshot({ path: `${shots}/guia-concluir.png` });
+  await done.locator('textarea').fill('DHCP fica para a próxima visita');
+  await done.getByRole('button', { name: 'Concluir assim' }).click();
+
+  await expect(page.getByTestId('guide-done')).toContainText('Verificação concluída');
+  await expect(page.getByLabel('Verificação do Guia do técnico')).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/guia-concluida.png` });
+});

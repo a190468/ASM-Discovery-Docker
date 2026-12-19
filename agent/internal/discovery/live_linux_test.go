@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/a190468/asm-discovery-docker/agent/internal/discovery/oui"
+	"github.com/a190468/asm-discovery-docker/proto/oui"
 )
 
 // TestLiveSystemNet roda o Collector de verdade na rede do host. Não roda no CI:

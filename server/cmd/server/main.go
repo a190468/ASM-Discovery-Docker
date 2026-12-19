@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -33,6 +34,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/server/internal/buildinfo"
 	"github.com/a190468/asm-discovery-docker/server/internal/control"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
+	"github.com/a190468/asm-discovery-docker/server/internal/vendors"
 	"github.com/a190468/asm-discovery-docker/server/internal/webtls"
 	"github.com/a190468/asm-discovery-docker/server/internal/webui"
 )
@@ -91,12 +93,22 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 		return err
 	}
 	defer func() { _ = db.Close() }()
-	engine := inventory.New(db, inventory.Options{Logger: logger})
+	vend, err := vendors.Open(vendors.Options{Dir: filepath.Join(ac.DataDir, "oui")})
+	if err != nil {
+		return err
+	}
+	if vi := vend.Info(); vi.Origin != vendors.OriginEmbedded {
+		logger.Info("fabricantes: usando a base atualizada", "origin", vi.Origin, "date", vi.Date, "prefixes", vi.Prefixes)
+	}
+	engine := inventory.New(db, inventory.Options{Logger: logger, Vendors: vend})
 	go purgeLoop(ctx, engine, logger)
 	auth, err := authz.New(db, nil)
 	if err != nil {
 		return err
 	}
+	go vend.RunAuto(ctx, 2*time.Minute, func(res *vendors.Result, runErr error) {
+		autoVendorsDone(ctx, engine, auth, vend, res, runErr, logger)
+	})
 	if has, err := auth.HasUsers(ctx); err == nil && !has {
 		logger.Warn("nenhum usuário cadastrado: crie o administrador com scripts/primeiro-acesso.sh " +
 			"(ou `asm-server admin create`) antes de entrar na interface web")
@@ -134,6 +146,7 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 		CookieSecure: ac.CookieSecure,
 		TrustProxy:   ac.TrustProxy,
 		SupportEmail: ac.SupportEmail,
+		Vendors:      vend,
 	}
 	if hub != nil {
 		opts.Agents = hub

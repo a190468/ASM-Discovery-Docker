@@ -38,6 +38,7 @@ export interface Device {
   name: string;
   detected_name: string;
   hostname: string;
+  netbios?: string;
   type: string;
   detected_type: string;
   model: string;
@@ -57,6 +58,9 @@ export interface Device {
   last_seen_at: string;
   ports_checked_at?: string;
   ports: Port[];
+  /** Fontes da última rodada (arp, mdns, ssdp…) e serviços mDNS: vão para o CSV. */
+  sources?: string[];
+  services?: string[];
 }
 
 /** Campos da janela Editar: "" volta ao que a varredura detectou. */
@@ -443,6 +447,44 @@ export interface DHCPRow {
   vendor?: string;
 }
 
+/** Base de fabricantes (OUI) em uso no servidor (GET /api/vendors). */
+export interface VendorsInfo {
+  origin: 'embedded' | 'ieee' | 'project' | 'file';
+  source: string;
+  date: string;
+  updated_at?: string;
+  by?: string;
+  prefixes: number;
+  ma_l: number;
+  ma_m: number;
+  ma_s: number;
+}
+
+/** Atualização automática a cada 15 dias (ligada = permissão para baixar sozinho). */
+export interface VendorsAuto {
+  enabled: boolean;
+  changed_by?: string;
+  changed_at?: string;
+  last_at?: string;
+  last_ok: boolean;
+  last_error?: string;
+  last_origin?: string;
+  next_at?: string;
+}
+
+export interface VendorSource {
+  url: string;
+  what: 'ma_l' | 'ma_m' | 'ma_s' | 'project';
+}
+
+export interface VendorsResult {
+  info: VendorsInfo;
+  previous: number;
+  merged?: boolean;
+  ieee_error?: string;
+  changed: number;
+}
+
 /** Última comparação com DHCP da rede (GET /api/networks/{id}/dhcp). */
 export interface DHCPCompare {
   at: string;
@@ -629,6 +671,20 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     checkRisks: (net: string) => call<{ checks: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/risks/check`, {}),
     setInternetConsent: (net: string, allow: boolean) =>
       call<void>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/risks/internet-consent`, { allow }),
+    vendors: () =>
+      call<{
+        info: VendorsInfo;
+        sources: VendorSource[];
+        can_update: boolean;
+        min_prefixes: number;
+        auto: VendorsAuto;
+        auto_days: number;
+      }>(fetchFn, 'GET', '/api/vendors'),
+    setVendorsAuto: (enabled: boolean) => call<VendorsAuto>(fetchFn, 'PUT', '/api/vendors/auto', { enabled }),
+    vendorsDownload: () => call<VendorsResult>(fetchFn, 'POST', '/api/vendors/download', {}),
+    vendorsImport: (files: { name: string; text: string }[]) => call<VendorsResult>(fetchFn, 'POST', '/api/vendors/import', { files }),
+    recordExport: (net: string, body: { kind: 'devices' | 'history'; format: 'excel' | 'standard'; count: number; device?: string }) =>
+      call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/export`, body),
     dhcp: (net: string) =>
       call<{ last: DHCPCompare | null; goal: number }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/dhcp`),
     compareDHCP: (net: string, fileName: string, text: string) =>

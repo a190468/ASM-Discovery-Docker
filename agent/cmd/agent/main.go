@@ -44,7 +44,6 @@ import (
 	"github.com/a190468/asm-discovery-docker/agent/internal/commands"
 	"github.com/a190468/asm-discovery-docker/agent/internal/config"
 	"github.com/a190468/asm-discovery-docker/agent/internal/discovery"
-	"github.com/a190468/asm-discovery-docker/agent/internal/discovery/oui"
 	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
 	"github.com/a190468/asm-discovery-docker/agent/internal/identity"
 	"github.com/a190468/asm-discovery-docker/agent/internal/isolation"
@@ -54,6 +53,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/agent/internal/scheduler"
 	"github.com/a190468/asm-discovery-docker/agent/internal/transport"
 	"github.com/a190468/asm-discovery-docker/proto"
+	"github.com/a190468/asm-discovery-docker/proto/oui"
 )
 
 func main() {

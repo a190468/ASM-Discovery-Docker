@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { Api, Device, DeviceEdit, HistoryLine } from '../api';
 import { translateLine, useLang } from '../i18n/i18n';
+import { csvText, downloadText, fileSafe, historyRows, type CsvFormat } from '../csv';
 import { displayName } from '../model';
+import { btn } from './Dialogs';
+import { ExportDialog } from './ExportDialog';
 import { DeviceEditDialog, DeviceSummary } from './DeviceEdit';
 
 const dotColor: Record<string, string> = {
@@ -19,7 +22,18 @@ const dotColor: Record<string, string> = {
 };
 
 /** Histórico de um aparelho (linha do tempo com flapping agrupado na exibição). */
-export function HistoryView({ api, devices, deviceId, onDevice, refreshKey, canEdit = false, onEdited }: {
+export function HistoryView({
+  api,
+  devices,
+  deviceId,
+  onDevice,
+  refreshKey,
+  canEdit = false,
+  onEdited,
+  networkId,
+  csvFormat = 'excel',
+  onCsvFormat,
+}: {
   api: Api;
   devices: Device[];
   deviceId: string | null;
@@ -29,12 +43,17 @@ export function HistoryView({ api, devices, deviceId, onDevice, refreshKey, canE
   canEdit?: boolean;
   /** Depois de salvar: recarrega a lista para a ficha mostrar o novo valor. */
   onEdited?: () => Promise<void> | void;
+  /** Rede do aparelho, para registrar o Exportar CSV na auditoria. */
+  networkId?: string;
+  csvFormat?: CsvFormat;
+  onCsvFormat?: (f: CsvFormat) => void;
 }) {
   const { t, lang } = useLang();
   const [period, setPeriod] = useState<'24h' | '7d'>('24h');
   const [lines, setLines] = useState<HistoryLine[] | null>(null);
   const [error, setError] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const device = devices.find((d) => d.id === deviceId);
 
   async function saveEdit(body: DeviceEdit) {
@@ -56,6 +75,15 @@ export function HistoryView({ api, devices, deviceId, onDevice, refreshKey, canE
       alive = false;
     };
   }, [api, deviceId, period, refreshKey]);
+
+  // HistoryWindow.ExportCSV: as linhas do período escolhido, na ordem da tela.
+  async function exportHistory(f: CsvFormat) {
+    if (!device || !lines) return;
+    if (networkId) await api.recordExport(networkId, { kind: 'history', format: f, count: lines.length, device: device.id });
+    downloadText(`historico-${fileSafe(displayName(device, lang).text)}-${period}.csv`, csvText(historyRows(lines, lang), f));
+    onCsvFormat?.(f);
+    setExporting(false);
+  }
 
   const fmt = new Intl.DateTimeFormat(lang === 'pt' ? 'pt-BR' : 'en', { dateStyle: 'short', timeStyle: 'short' });
 
@@ -96,7 +124,27 @@ export function HistoryView({ api, devices, deviceId, onDevice, refreshKey, canE
             </button>
           ))}
         </div>
+        {device && (
+          <button type="button" className={`${btn} ml-auto`} disabled={!lines || lines.length === 0} onClick={() => setExporting(true)}>
+            {t('Exportar CSV...')}
+          </button>
+        )}
       </div>
+      {device && exporting && lines && (
+        <ExportDialog
+          title={t('Exportar histórico em CSV')}
+          intro={
+            t('Gera uma planilha com os eventos deste aparelho no período escolhido (') +
+            lines.length +
+            t(' eventos), do mais recente para o mais antigo.')
+          }
+          contents={t('Colunas: data e hora, evento e detalhe. Serve para mostrar ao cliente quando o aparelho entrou, saiu ou mudou de IP ou de portas.')}
+          count={lines.length}
+          format={csvFormat}
+          onExport={exportHistory}
+          onClose={() => setExporting(false)}
+        />
+      )}
       {!deviceId && <p className="text-[13px] text-[#6E6E73]">{t('Selecione um aparelho na lista para ver o histórico.')}</p>}
       {deviceId && error && (
         <p role="alert" className="text-[13px] text-[#D70015]">

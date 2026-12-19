@@ -20,6 +20,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/server/internal/authz"
 	"github.com/a190468/asm-discovery-docker/server/internal/control"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
+	"github.com/a190468/asm-discovery-docker/server/internal/vendors"
 )
 
 // Options configura o roteador.
@@ -51,6 +52,8 @@ type Options struct {
 	// SupportEmail aparece em Relatar problema (ASM_SUPPORT_EMAIL). Vazio =
 	// a janela só mostra a versão.
 	SupportEmail string
+	// Vendors é a base de fabricantes (Atualizar fabricantes). nil = rotas 503.
+	Vendors *vendors.Store
 }
 
 // AgentLister é a parte do hub de agentes que a API consulta.
@@ -119,6 +122,11 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("PUT /api/networks/{id}/risks/internet-consent",
 		a.sameOrigin(a.authed(a.onNetwork(authz.ActionInternetConsent, a.setInternetConsent))))
 	// Comparar com DHCP (Marco 4, PR 1): lista do roteador × aparelhos vistos.
+	mux.HandleFunc("GET /api/vendors", a.authed(a.vendorsInfo))
+	mux.HandleFunc("POST /api/vendors/download", a.sameOrigin(a.authed(a.vendorsGuard(a.vendorsDownload))))
+	mux.HandleFunc("PUT /api/vendors/auto", a.sameOrigin(a.authed(a.vendorsGuard(a.vendorsAuto))))
+	mux.HandleFunc("POST /api/vendors/import", a.sameOrigin(a.authed(a.vendorsGuard(a.vendorsImport))))
+	mux.HandleFunc("POST /api/networks/{id}/export", a.sameOrigin(a.authed(a.onNetwork(authz.ActionViewNetwork, a.recordExport))))
 	mux.HandleFunc("GET /api/networks/{id}/dhcp", a.authed(a.onNetwork(authz.ActionViewNetwork, a.dhcp)))
 	mux.HandleFunc("POST /api/networks/{id}/dhcp/compare", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.compareDHCP))))
 	// Guia do técnico (Marco 4, PR 2).

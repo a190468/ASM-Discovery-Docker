@@ -141,7 +141,9 @@ describe('GuideView', () => {
     };
     setup(guide({ last, badge: 'ok' }), { canRun: false, initialStep: 2 });
     expect(await screen.findByTestId('guide')).toHaveAttribute('data-step', '6');
-    expect(screen.getByTestId('guide-banner')).toBeInTheDocument();
+    // 9 de 10: recente, mas com pendência, então laranja.
+    expect(screen.getByTestId('guide-banner')).toHaveAttribute('data-green', 'false');
+    expect(screen.getByTestId('guide-banner')).toHaveTextContent('concluída com 1 pendência');
     expect(screen.queryByRole('button', { name: 'Pular…' })).toBeNull();
   });
 

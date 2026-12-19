@@ -463,18 +463,29 @@ function ReturnBanner({ g, step, onRedo }: { g: Guide; step: number; onRedo: () 
   const last = g.last!;
   const days = last.days_since === 0 ? t('hoje') : last.days_since === 1 ? t('há 1 dia') : t('há ') + last.days_since + t(' dias');
   const recent = !last.expired;
+  // Verde só com todos os critérios atendidos; com pendência, laranja.
+  const pend = last.total - last.ok_count;
+  const green = recent && pend <= 0;
   const date = new Date(last.done_at).toLocaleDateString(lang === 'en' ? 'en-US' : 'pt-BR', { day: '2-digit', month: '2-digit' });
   return (
     <div
       className={`flex flex-wrap items-center justify-between gap-2 rounded-[12px] px-3 py-2 text-[12.5px] text-[#1D1D1F] ${
-        recent ? 'bg-[#E3F7E8]' : 'bg-[#FFF2DF]'
+        green ? 'bg-[#E3F7E8]' : 'bg-[#FFF2DF]'
       }`}
       data-testid="guide-banner"
       data-recent={recent}
+      data-green={green}
     >
       <span>
         {recent
-          ? t('Última verificação completa ') + days + ' (' + date + ').' + (step === 6 ? t(' Abri direto no Rede OK.') : '')
+          ? t('Última verificação completa ') +
+            days +
+            ' (' +
+            date +
+            ')' +
+            (pend > 0 ? t(', concluída com ') + pend + (pend === 1 ? t(' pendência') : t(' pendências')) : '') +
+            '.' +
+            (step === 6 ? t(' Abri direto no Rede OK.') : '')
           : t('Última verificação ') + days + t(': passou de 30 dias, refaça o passo a passo.')}
       </span>
       <Pill onClick={onRedo}>{t('Refazer passo a passo')}</Pill>

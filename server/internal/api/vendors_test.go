@@ -1,0 +1,76 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/a190468/asm-discovery-docker/server/internal/store"
+	"github.com/a190468/asm-discovery-docker/server/internal/vendors"
+)
+
+func TestVendorsAPI(t *testing.T) {
+	vs, err := vendors.Open(vendors.Options{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := newAPI(t, true, func(o *Options) { o.Vendors = vs })
+	ctx := t.Context()
+	c := env.login("admin", adminPass)
+
+	got := decode[map[string]any](t, env.do(http.MethodGet, "/api/vendors", "", withCookie(c)))
+	info, _ := got["info"].(map[string]any)
+	if got["can_update"] != true || info["origin"] != "embedded" || len(got["sources"].([]any)) != 4 {
+		t.Fatalf("info: %+v", got)
+	}
+
+	// O roteador da demonstração (f0:9f:c2) com fabricante velho; o arquivo
+	// parcial (só MA-L, 1 linha) é somado à base e recalcula na hora.
+	if _, err := env.db.ExecContext(ctx, `UPDATE devices SET vendor = 'Velho' WHERE current_mac = 'f0:9f:c2:11:22:33'`); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{"files": []map[string]string{{"name": "oui.csv",
+		"text": "Registry,Assignment,Organization Name,Organization Address\r\nMA-L,F09FC2,Fabricante Novo,Rua\r\n"}}})
+	rec := env.do(http.MethodPost, "/api/vendors/import", string(body), withCookie(c))
+	res := decode[vendors.Result](t, rec)
+	if rec.Code != http.StatusOK || !res.Merged || res.Changed < 1 || res.Info.Origin != "file" {
+		t.Fatalf("importar: %d %+v", rec.Code, res)
+	}
+	var v string
+	_ = env.db.QueryRowContext(ctx, `SELECT vendor FROM devices WHERE current_mac = 'f0:9f:c2:11:22:33'`).Scan(&v)
+	if v != "Fabricante Novo" {
+		t.Fatalf("fabricante: %q", v)
+	}
+	var n int
+	_ = env.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'oui.update'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("auditoria: %d", n)
+	}
+	if rec := env.do(http.MethodPost, "/api/vendors/import", `{"files":[{"name":"x.jpg","text":"nada"}]}`, withCookie(c)); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("lixo: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPost, "/api/vendors/download", `{}`, withCookie(c), withHeader("Origin", "https://evil.example")); rec.Code != http.StatusForbidden {
+		t.Fatalf("de outro site: %d", rec.Code)
+	}
+
+	// Técnico (sem papel de admin em nenhuma rede) vê, mas não atualiza.
+	if _, err := env.auth.CreateAdmin(ctx, "tec", "senha-do-tecnico-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.db.ExecContext(ctx, `UPDATE role_bindings SET role = 'technician', granted_at = ?
+		WHERE user_id = (SELECT id FROM users WHERE username = 'tec')`, store.FormatTime(time.Now())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.db.ExecContext(ctx, `UPDATE users SET is_owner = 0 WHERE username = 'tec'`); err != nil {
+		t.Fatal(err)
+	}
+	ct := env.login("tec", "senha-do-tecnico-1")
+	got = decode[map[string]any](t, env.do(http.MethodGet, "/api/vendors", "", withCookie(ct)))
+	if got["can_update"] != false {
+		t.Fatalf("técnico: %+v", got)
+	}
+	if rec := env.do(http.MethodPost, "/api/vendors/download", `{}`, withCookie(ct)); rec.Code != http.StatusForbidden {
+		t.Fatalf("técnico baixando: %d", rec.Code)
+	}
+}

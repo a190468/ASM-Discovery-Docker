@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/a190468/asm-discovery-docker/agent/internal/discovery/oui"
 	"github.com/a190468/asm-discovery-docker/proto"
+	"github.com/a190468/asm-discovery-docker/proto/oui"
 )
 
 // fakeNet reproduz a LAN do cenário dos pcaps (ver testdata/gen_pcaps.py):

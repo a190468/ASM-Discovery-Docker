@@ -57,8 +57,8 @@ const enabled = new Set<string>([
   'guia',
 ]);
 /** Itens que abrem uma janela em vez de trocar a tela. */
-export type SidebarAction = 'exportar';
-const actions = new Set<string>(['exportar']);
+export type SidebarAction = 'exportar' | 'oui';
+const actions = new Set<string>(['exportar', 'oui']);
 
 /** Ícones da SidebarView.IconData do original (PNG 2x, desenhados a 18 px). */
 const icons: Record<string, string> = {

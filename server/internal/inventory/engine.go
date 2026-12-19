@@ -83,6 +83,13 @@ type Engine struct {
 	now     func() time.Time
 	loc     *time.Location
 	version string
+	vendors VendorLookup
+}
+
+// VendorLookup resolve o fabricante pelo MAC com a base do servidor
+// (vendors.Store). "" = não sabe; aí vale o que o agente mandou.
+type VendorLookup interface {
+	Lookup(mac string) string
 }
 
 // Options configura o Engine.
@@ -94,6 +101,8 @@ type Options struct {
 	Location *time.Location
 	// Version vai na foto dos indicadores (padrão buildinfo.Version).
 	Version string
+	// Vendors é a base de fabricantes do servidor. nil = só a do agente.
+	Vendors VendorLookup
 }
 
 // New cria o Engine sobre um banco já migrado.
@@ -110,7 +119,7 @@ func New(db *store.DB, o Options) *Engine {
 	if o.Version == "" {
 		o.Version = buildinfo.Version
 	}
-	return &Engine{db: db, log: o.Logger, now: o.Now, loc: o.Location, version: o.Version}
+	return &Engine{db: db, log: o.Logger, now: o.Now, loc: o.Location, version: o.Version, vendors: o.Vendors}
 }
 
 func (e *Engine) nowStr() string { return store.FormatTime(e.now()) }

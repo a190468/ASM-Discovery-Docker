@@ -42,6 +42,7 @@ LABEL org.opencontainers.image.title="asm-server" \
       org.opencontainers.image.source="https://github.com/a190468/ASM-Discovery-Docker" \
       org.opencontainers.image.licenses="Apache-2.0"
 COPY --from=build /out/asm-server /asm-server
+COPY proto/oui/data/LICENSE.oui-data /licenses/oui-data.LICENSE
 COPY --from=build --chown=10001:10001 /out/data /var/lib/asm-server
 COPY --from=build --chown=10001:10001 /out/bootstrap /var/lib/asm-bootstrap
 # UID 10001, sem privilégios especiais (ARCHITECTURE.md §6.1).

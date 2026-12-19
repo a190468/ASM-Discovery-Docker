@@ -322,6 +322,15 @@ func (e *Engine) findDevice(ctx context.Context, tx *sql.Tx, r *round, d *proto.
 // upsertDevice aplica um aparelho visto na rodada (UpsertAsset do original).
 func (e *Engine) upsertDevice(ctx context.Context, tx *sql.Tx, r *round, d *proto.ScanDevice) error {
 	d.MAC = strings.ToLower(d.MAC)
+	// A base do servidor pode ser mais nova que a do agente (Atualizar
+	// fabricantes): quando ela conhece o prefixo, vale ela.
+	if e.vendors != nil && d.MAC != "" && !d.PrivateMAC {
+		if v := e.vendors.Lookup(d.MAC); v != "" && v != d.Vendor {
+			cp := *d
+			cp.Vendor = v
+			d = &cp
+		}
+	}
 	raw := signalsFrom(d)
 	old, reason, err := e.findDevice(ctx, tx, r, d, raw)
 	if err != nil {

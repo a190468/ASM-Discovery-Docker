@@ -87,3 +87,55 @@ func TestParseFormatosIEEE(t *testing.T) {
 		t.Fatal("arquivo sem prefixos deveria falhar")
 	}
 }
+
+func TestParseArpScan(t *testing.T) {
+	in := "# ieee-oui.txt -- arp-scan\n#\n001BA9\tBrother industries, LTD.\n70B3D5F\tFabricante MA-M\n70B3D5F2A\tFabricante MA-S\n"
+	db, err := Parse(strings.NewReader(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := db.Stats(); s.Prefixes != 3 || s.MAL != 1 || s.MAM != 1 || s.MAS != 1 {
+		t.Fatalf("stats: %+v", s)
+	}
+}
+
+func TestMergeValidateWrite(t *testing.T) {
+	a, _ := ParseTSV(strings.NewReader("001BA9\tAntigo\nB827EB\tRaspberry\n70B3D5\t" + IEEERA + "\n"))
+	b, _ := ParseTSV(strings.NewReader("001BA9\tNovo\n70B3D5F\tMA-M\n70B3D5F2A\tMA-S\n"))
+	m := a.Merge(b).Normalize()
+	if m.Len() != 4 || m.LookupString("00:1b:a9:00:00:01") != "Novo" || m.LookupString("70:b3:d5:01:00:01") != "" {
+		t.Fatalf("merge: %d", m.Len())
+	}
+	if !m.Stats().Complete(4) || m.Stats().Complete(5) {
+		t.Fatal("Complete")
+	}
+	if err := Validate(m, nil, 4, 0.02); err != nil {
+		t.Fatal(err)
+	}
+	if err := Validate(mustTSV(t, "70B3D5F\tMA-M\n70B3D5F2A\tMA-S\n"), nil, 1, 0.02); err == nil {
+		t.Fatal("sem MA-L deveria falhar")
+	}
+	if err := Validate(m, m.Merge(mustTSV(t, "AAAAAA\tX\nBBBBBB\tY\n")), 4, 0.02); err == nil {
+		t.Fatal("queda > 2% deveria falhar")
+	}
+	var buf strings.Builder
+	if err := m.WriteTSVGz(&buf); err != nil {
+		t.Fatal(err)
+	}
+	back, err := ParseTSVGz(strings.NewReader(buf.String()))
+	if err != nil || back.Len() != 4 {
+		t.Fatalf("ida e volta: %v %d", err, back.Len())
+	}
+	if e := Embedded(); e.GeneratedAt == "" || e.Source == "" {
+		t.Fatalf("SOURCE: %+v", e)
+	}
+}
+
+func mustTSV(t *testing.T, s string) *DB {
+	t.Helper()
+	db, err := ParseTSV(strings.NewReader(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
+}

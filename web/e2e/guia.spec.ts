@@ -15,6 +15,10 @@ test('guia do técnico: pula uma etapa com motivo, confirma senhas e conclui com
   const guide = page.getByTestId('guide');
   await expect(guide).toBeVisible();
   await expect(page.getByTestId('guide-live')).toBeVisible();
+  // Etapa 1 travada: a linha diz o que falta e o "?" explica como seguir.
+  await expect(page.getByTestId('guide-next-hint')).toContainText('Para liberar o Próximo, falta:');
+  await page.getByTestId('guide-next-help-button').click();
+  await expect(page.getByTestId('guide-next-help')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/guia-etapa.png` });
 
   // Etapa 2 (identificar): na demo há aparelhos sem nome, então pula com motivo.

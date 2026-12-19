@@ -314,4 +314,11 @@ export const extra: Record<string, string> = {
   'Imprimir ou salvar PDF': 'Print or save PDF',
   'Conclua a verificação para gerar o relatório.': 'Conclude the check to generate the report.',
   'Use Exportar relatório para guardar o registro da visita.': 'Use Export report to keep the record of the visit.',
+  // Guia: como avançar de etapa.
+  'Para liberar o Próximo, falta: ': 'To unlock Next, still missing: ',
+  'Corrija pelos botões acima, ou clique em Pular… e escreva o motivo. Também dá para ir a qualquer etapa pela lista à esquerda.':
+    'Fix it with the buttons above, or click Skip… and write the reason. You can also go to any step from the list on the left.',
+  'Corrija pelos botões acima, ou vá a qualquer etapa pela lista à esquerda.': 'Fix it with the buttons above, or go to any step from the list on the left.',
+  'Como avançar de etapa': 'How to move to the next step',
+  'Ajuda: como avançar de etapa': 'Help: how to move to the next step',
 };

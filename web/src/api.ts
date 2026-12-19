@@ -460,6 +460,18 @@ export interface VendorsInfo {
   ma_s: number;
 }
 
+/** Atualização automática a cada 15 dias (ligada = permissão para baixar sozinho). */
+export interface VendorsAuto {
+  enabled: boolean;
+  changed_by?: string;
+  changed_at?: string;
+  last_at?: string;
+  last_ok: boolean;
+  last_error?: string;
+  last_origin?: string;
+  next_at?: string;
+}
+
 export interface VendorSource {
   url: string;
   what: 'ma_l' | 'ma_m' | 'ma_s' | 'project';
@@ -660,7 +672,15 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     setInternetConsent: (net: string, allow: boolean) =>
       call<void>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/risks/internet-consent`, { allow }),
     vendors: () =>
-      call<{ info: VendorsInfo; sources: VendorSource[]; can_update: boolean; min_prefixes: number }>(fetchFn, 'GET', '/api/vendors'),
+      call<{
+        info: VendorsInfo;
+        sources: VendorSource[];
+        can_update: boolean;
+        min_prefixes: number;
+        auto: VendorsAuto;
+        auto_days: number;
+      }>(fetchFn, 'GET', '/api/vendors'),
+    setVendorsAuto: (enabled: boolean) => call<VendorsAuto>(fetchFn, 'PUT', '/api/vendors/auto', { enabled }),
     vendorsDownload: () => call<VendorsResult>(fetchFn, 'POST', '/api/vendors/download', {}),
     vendorsImport: (files: { name: string; text: string }[]) => call<VendorsResult>(fetchFn, 'POST', '/api/vendors/import', { files }),
     recordExport: (net: string, body: { kind: 'devices' | 'history'; format: 'excel' | 'standard'; count: number; device?: string }) =>

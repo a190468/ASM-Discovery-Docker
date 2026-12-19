@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, type Api, type VendorSource, type VendorsInfo, type VendorsResult } from '../api';
+import { ApiError, type Api, type VendorSource, type VendorsAuto, type VendorsInfo, type VendorsResult } from '../api';
 import icOui from '../assets/sidebar/oui.png';
 import { useLang, type Lang } from '../i18n/i18n';
 import { btn, btnPrimary, Modal } from './Dialogs';
@@ -11,6 +11,12 @@ function fmtDate(iso: string, lang: Lang): string {
   const [y, m, d] = iso.slice(0, 10).split('-');
   if (!y || !m || !d) return iso;
   return lang === 'pt' ? `${d}/${m}/${y}` : `${y}-${m}-${d}`;
+}
+
+function fmtDateTime(iso: string, lang: Lang): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat(lang === 'pt' ? 'pt-BR' : 'en', { dateStyle: 'short', timeStyle: 'short' }).format(d);
 }
 
 function ageDays(iso: string): number {
@@ -40,7 +46,14 @@ const whatText: Record<VendorSource['what'], string> = {
  */
 export function VendorsDialog({ api, onClose, onUpdated }: { api: Api; onClose: () => void; onUpdated: () => void }) {
   const { t, lang } = useLang();
-  const [data, setData] = useState<{ info: VendorsInfo; sources: VendorSource[]; can_update: boolean } | null>(null);
+  const [data, setData] = useState<{
+    info: VendorsInfo;
+    sources: VendorSource[];
+    can_update: boolean;
+    auto: VendorsAuto;
+    auto_days: number;
+  } | null>(null);
+  const [autoBusy, setAutoBusy] = useState(false);
   const [loadErr, setLoadErr] = useState(false);
   const [busy, setBusy] = useState<'' | 'download' | 'import'>('');
   const [result, setResult] = useState<VendorsResult | null>(null);
@@ -63,6 +76,11 @@ export function VendorsDialog({ api, onClose, onUpdated }: { api: Api; onClose: 
       const r = await go();
       setResult(r);
       setData((d) => (d ? { ...d, info: r.info } : d));
+      // A próxima automática conta a partir desta atualização.
+      api
+        .vendors()
+        .then(setData)
+        .catch(() => undefined);
       onUpdated();
     } catch (e) {
       if (e instanceof ApiError && typeof e.body.message === 'string') {
@@ -78,6 +96,21 @@ export function VendorsDialog({ api, onClose, onUpdated }: { api: Api; onClose: 
       }
     } finally {
       setBusy('');
+    }
+  }
+
+  async function toggleAuto() {
+    if (!data || autoBusy) return;
+    setAutoBusy(true);
+    setErr('');
+    try {
+      const auto = await api.setVendorsAuto(!data.auto.enabled);
+      setData((d) => (d ? { ...d, auto } : d));
+      onUpdated();
+    } catch {
+      setErr(t('Não consegui falar com o servidor.'));
+    } finally {
+      setAutoBusy(false);
     }
   }
 
@@ -131,7 +164,7 @@ export function VendorsDialog({ api, onClose, onUpdated }: { api: Api; onClose: 
 
       {data && (
         <div className="mt-4 text-[12.5px] leading-5 text-[#424245]">
-          <div className="mb-1 font-semibold text-[#1D1D1F]">{t('De onde vou baixar, se você clicar em Baixar agora:')}</div>
+          <div className="mb-1 font-semibold text-[#1D1D1F]">{t('De onde a lista é baixada (no automático e no Baixar agora):')}</div>
           <ol className="ml-4 list-decimal">
             <li>
               {t('Da IEEE, a fonte oficial (uns 5 MB):')}
@@ -152,9 +185,69 @@ export function VendorsDialog({ api, onClose, onUpdated }: { api: Api; onClose: 
           </ol>
           <p className="mt-1.5 text-[12px] text-[#6E6E73]">
             {t(
-              'Nada é baixado sem o seu clique. O servidor do ASM precisa de acesso à internet nesses endereços. A lista nova é conferida antes de entrar e vale na hora para todos os aparelhos.',
+              'O servidor do ASM precisa de acesso à internet nesses endereços. A lista nova é conferida antes de entrar e vale na hora para todos os aparelhos.',
             )}
           </p>
+        </div>
+      )}
+
+      {data && (
+        <div className="mt-4 rounded-lg border border-[#E5E5EA] bg-white px-3 py-2.5" data-testid="vendors-auto">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={data.auto.enabled}
+            disabled={!can || autoBusy}
+            onClick={() => void toggleAuto()}
+            className="flex w-full items-center gap-2.5 text-left disabled:cursor-default"
+          >
+            <span
+              aria-hidden
+              className={`relative h-5 w-[34px] shrink-0 rounded-full transition-colors ${data.auto.enabled ? 'bg-[#30D158]' : 'bg-[#D1D1D6]'} ${
+                can ? '' : 'opacity-60'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-[0_0.5px_1.5px_rgba(0,0,0,0.25)] transition-[left] ${
+                  data.auto.enabled ? 'left-4' : 'left-0.5'
+                }`}
+              />
+            </span>
+            <span className="text-[13px] font-semibold text-[#1D1D1F]">
+              {t('Atualizar automaticamente a cada ')}
+              {data.auto_days}
+              {t(' dias')}
+            </span>
+          </button>
+          <p className="mt-1 text-[12px] leading-[18px] text-[#6E6E73]">
+            {data.auto.enabled
+              ? t('Ligado, o servidor baixa sozinho desses endereços, sem precisar de clique. Deixar ligado é a sua permissão para isso.')
+              : t('Desligado: nada é baixado sem o seu clique em Baixar agora.')}
+            {!data.auto.enabled && data.auto.changed_by && (
+              <>
+                {' '}
+                {t('Desligado por ')}
+                {data.auto.changed_by}
+                {data.auto.changed_at ? ` (${fmtDateTime(data.auto.changed_at, lang)})` : ''}.
+              </>
+            )}
+          </p>
+          {data.auto.enabled && data.auto.next_at && (
+            <p className="mt-1 text-[12.5px] text-[#1D1D1F]" data-testid="vendors-next">
+              {t('Próxima atualização automática: ')}
+              <b>{fmtDateTime(data.auto.next_at, lang)}</b>
+              {Date.parse(data.auto.next_at) <= Date.now() ? t(' (na próxima hora)') : ''}
+            </p>
+          )}
+          {data.auto.last_at && (
+            <p className={`mt-1 text-[12.5px] ${data.auto.last_ok ? 'text-[#1F8A3B]' : 'text-[#D70015]'}`} data-testid="vendors-last-auto">
+              {t('Última automática: ')}
+              {fmtDateTime(data.auto.last_at, lang)}
+              {data.auto.last_ok
+                ? `${t(', deu certo')}${data.auto.last_origin ? ` (${t(originText[data.auto.last_origin as VendorsInfo['origin']] ?? data.auto.last_origin)})` : ''}.`
+                : `${t(', falhou: ')}${data.auto.last_error ?? ''}. ${t('O servidor tenta de novo no dia seguinte. Se continuar falhando, confira se ele tem acesso à internet.')}`}
+            </p>
+          )}
         </div>
       )}
 

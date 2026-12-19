@@ -106,6 +106,9 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	go vend.RunAuto(ctx, 2*time.Minute, func(res *vendors.Result, runErr error) {
+		autoVendorsDone(ctx, engine, auth, vend, res, runErr, logger)
+	})
 	if has, err := auth.HasUsers(ctx); err == nil && !has {
 		logger.Warn("nenhum usuário cadastrado: crie o administrador com scripts/primeiro-acesso.sh " +
 			"(ou `asm-server admin create`) antes de entrar na interface web")

@@ -47,6 +47,21 @@ func TestVendorsAPI(t *testing.T) {
 	if n != 1 {
 		t.Fatalf("auditoria: %d", n)
 	}
+	auto, _ := got["auto"].(map[string]any)
+	if auto["enabled"] != true || got["auto_days"] != float64(15) {
+		t.Fatalf("auto padrão: %+v", got)
+	}
+	rec = env.do(http.MethodPut, "/api/vendors/auto", `{"enabled":false}`, withCookie(c))
+	if st := decode[vendors.AutoState](t, rec); rec.Code != http.StatusOK || st.Enabled || st.ChangedBy != "admin" || st.NextAt != "" {
+		t.Fatalf("desligar: %d %+v", rec.Code, st)
+	}
+	if rec := env.do(http.MethodPut, "/api/vendors/auto", `{}`, withCookie(c)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("sem enabled: %d", rec.Code)
+	}
+	_ = env.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'oui.auto'`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("auditoria auto: %d", n)
+	}
 	if rec := env.do(http.MethodPost, "/api/vendors/import", `{"files":[{"name":"x.jpg","text":"nada"}]}`, withCookie(c)); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("lixo: %d", rec.Code)
 	}
@@ -69,6 +84,9 @@ func TestVendorsAPI(t *testing.T) {
 	got = decode[map[string]any](t, env.do(http.MethodGet, "/api/vendors", "", withCookie(ct)))
 	if got["can_update"] != false {
 		t.Fatalf("técnico: %+v", got)
+	}
+	if rec := env.do(http.MethodPut, "/api/vendors/auto", `{"enabled":true}`, withCookie(ct)); rec.Code != http.StatusForbidden {
+		t.Fatalf("técnico ligando: %d", rec.Code)
 	}
 	if rec := env.do(http.MethodPost, "/api/vendors/download", `{}`, withCookie(ct)); rec.Code != http.StatusForbidden {
 		t.Fatalf("técnico baixando: %d", rec.Code)

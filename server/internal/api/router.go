@@ -124,6 +124,7 @@ func NewRouter(o Options) http.Handler {
 	// Comparar com DHCP (Marco 4, PR 1): lista do roteador × aparelhos vistos.
 	mux.HandleFunc("GET /api/vendors", a.authed(a.vendorsInfo))
 	mux.HandleFunc("POST /api/vendors/download", a.sameOrigin(a.authed(a.vendorsGuard(a.vendorsDownload))))
+	mux.HandleFunc("PUT /api/vendors/auto", a.sameOrigin(a.authed(a.vendorsGuard(a.vendorsAuto))))
 	mux.HandleFunc("POST /api/vendors/import", a.sameOrigin(a.authed(a.vendorsGuard(a.vendorsImport))))
 	mux.HandleFunc("POST /api/networks/{id}/export", a.sameOrigin(a.authed(a.onNetwork(authz.ActionViewNetwork, a.recordExport))))
 	mux.HandleFunc("GET /api/networks/{id}/dhcp", a.authed(a.onNetwork(authz.ActionViewNetwork, a.dhcp)))

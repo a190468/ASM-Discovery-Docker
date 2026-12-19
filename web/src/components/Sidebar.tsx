@@ -92,6 +92,8 @@ interface Props {
   approvalBadge?: number;
   /** Selo do Guia do técnico: verde "ok/total" com verificação válida, laranja "vencida". */
   guideBadge?: { kind: 'ok' | 'expired'; text: string } | null;
+  /** A última atualização automática de fabricantes falhou: selo laranja. */
+  vendorsFailed?: boolean;
   /** Hora da última varredura aplicada (nota embaixo do cartão). */
   lastScanAt?: string;
   /** Interruptor de repetição da rede; false mostra "Pausado". */
@@ -114,6 +116,7 @@ export function Sidebar({
   syncing,
   approvalBadge = 0,
   guideBadge = null,
+  vendorsFailed = false,
   lastScanAt,
   autoScan = true,
 }: Props) {
@@ -187,6 +190,11 @@ export function Sidebar({
                 {key === 'guia' && guideBadge && (
                   <Chip tone={guideBadge.kind === 'ok' ? 'green' : 'orange'} label={t('Verificação do Guia do técnico')}>
                     {guideBadge.kind === 'ok' ? guideBadge.text : t('vencida')}
+                  </Chip>
+                )}
+                {key === 'oui' && vendorsFailed && (
+                  <Chip tone="orange" label={t('A atualização automática de fabricantes falhou')}>
+                    {t('falhou')}
                   </Chip>
                 )}
                 {key === 'scan' && <Chip tone="orange">{t('intrusivo')}</Chip>}

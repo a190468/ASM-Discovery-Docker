@@ -24,6 +24,16 @@ test('atualizar fabricantes: mostra de onde baixa e importa um arquivo da IEEE',
   }
   await expect(dialog.getByRole('button', { name: 'Baixar agora' })).toBeEnabled();
 
+  // Automático a cada 15 dias: vem ligado e mostra a próxima data; desligar e religar.
+  const auto = dialog.getByRole('switch', { name: /Atualizar automaticamente a cada 15 dias/ });
+  await expect(auto).toHaveAttribute('aria-checked', 'true');
+  await expect(dialog.getByTestId('vendors-next')).toContainText('Próxima atualização automática');
+  await auto.click();
+  await expect(auto).toHaveAttribute('aria-checked', 'false');
+  await expect(dialog.getByTestId('vendors-auto')).toContainText('Desligado por admin');
+  await auto.click();
+  await expect(auto).toHaveAttribute('aria-checked', 'true');
+
   // Importar um mam.csv (só uma faixa): é somado à lista em uso.
   await dialog.getByTestId('vendors-file').setInputFiles({
     name: 'mam.csv',

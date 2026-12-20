@@ -31,6 +31,8 @@ type TCPPort struct {
 	Why     string `yaml:"why" json:"why"`
 	// Mode: em que modo a porta entra (vazio = quick).
 	Mode string `yaml:"mode" json:"mode,omitempty"`
+	// Group: grupo da porta na janela "Portas de cada modo" da interface.
+	Group string `yaml:"group" json:"group,omitempty"`
 }
 
 // PortRange é uma faixa TCP do Profundo, inclusiva.
@@ -50,6 +52,7 @@ type UDPService struct {
 	PayloadText string        `yaml:"payload_text" json:"payload_text,omitempty"`
 	Payloads    []PayloadSpec `yaml:"payloads" json:"payloads,omitempty"`
 	Mode        string        `yaml:"mode" json:"mode,omitempty"`
+	Group       string        `yaml:"group" json:"group,omitempty"`
 
 	tmpls []payloadTmpl
 }

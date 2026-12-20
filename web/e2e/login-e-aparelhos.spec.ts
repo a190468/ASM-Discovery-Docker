@@ -91,8 +91,11 @@ test('login e lista de aparelhos agrupada', async ({ page, context }) => {
   const sw = page.getByTestId('auto-scan');
   await expect(sw).toHaveAttribute('aria-checked', 'true');
   await expect(sw).toBeEnabled();
+  // O interruptor muda na hora (otimista); só recarrega depois que o PUT gravou.
+  const saved = page.waitForResponse((r) => r.url().endsWith('/auto-scan') && r.request().method() === 'PUT');
   await sw.click();
   await expect(sw).toHaveAccessibleName('Repetição desligada');
+  expect((await saved).ok()).toBe(true);
   await page.reload();
   // Enquanto carrega, o interruptor fica desativado com aria-checked "false"; o
   // nome "Repetição desligada" só aparece com o valor do servidor já lido.

@@ -4,6 +4,7 @@ import icProbe from '../assets/sidebar/probe.png';
 import { useLang, type Lang } from '../i18n/i18n';
 import type { ProbeProgress } from '../sessionLog';
 import { btn, btnPrimary, Modal } from './Dialogs';
+import { ProbePortsWindow } from './ProbePortsWindow';
 
 function fmtDateTime(iso: string, lang: Lang): string {
   const d = new Date(iso);
@@ -75,6 +76,7 @@ export function ProbeDialog({
   const selOnline = !!sel && isOnline(sel);
   const [scope, setScope] = useState<'all' | 'one'>('all');
   const [mode, setMode] = useState<ProbeMode>('quick');
+  const [portsOpen, setPortsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [started, setStarted] = useState(0);
@@ -144,7 +146,7 @@ export function ProbeDialog({
   }
 
   return (
-    <Modal label={t('Sondar portas')} onClose={() => !busy && onClose()} width={520}>
+    <Modal label={t('Sondar portas')} onClose={() => !busy && !portsOpen && onClose()} width={520}>
       <div className="flex items-center gap-4">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#E8F1FF]">
           <img src={icProbe} alt="" width={18} height={18} className="h-[18px] w-[18px]" />
@@ -181,7 +183,20 @@ export function ProbeDialog({
       )}
       {option('one', sel ? `${t('Só o selecionado: ')}${selectedName}` : t('Só o aparelho selecionado'), selSub, !selOnline)}
 
-      <div className="mt-4 text-[10.5px] font-bold tracking-[0.04em] text-[#6E6E73]">{t('QUANTAS PORTAS')}</div>
+      <div className="mt-4 flex items-center gap-1.5 text-[10.5px] font-bold tracking-[0.04em] text-[#6E6E73]">
+        {t('QUANTAS PORTAS')}
+        <button
+          type="button"
+          aria-label={t('Ver as portas de cada modo')}
+          className="ml-1 inline-flex h-[18px] w-[18px] items-center justify-center rounded-full border border-[#C7C7CC] bg-white text-[11px] font-bold leading-none text-[#6E6E73] hover:border-[#1E7BFF] hover:text-[#1E7BFF]"
+          onClick={() => setPortsOpen(true)}
+        >
+          ?
+        </button>
+        <button type="button" className="text-[11.5px] font-semibold tracking-normal text-[#1E7BFF]" onClick={() => setPortsOpen(true)}>
+          {t('Ver todas as portas')}
+        </button>
+      </div>
       <div role="radiogroup" aria-label={t('Quantas portas')} className="mt-1.5 grid grid-cols-3 gap-1.5">
         {MODES.map((m) => (
           <label
@@ -209,6 +224,7 @@ export function ProbeDialog({
       <p className="mt-1.5 text-[12px] leading-5 text-[#6E6E73]" data-testid="probe-mode-sub">
         {t(MODES.find((m) => m.value === mode)!.sub)}
       </p>
+      {portsOpen && <ProbePortsWindow initial={mode} onClose={() => setPortsOpen(false)} />}
       {mode === 'deep' && scope === 'all' && (
         <p className="mt-1.5 rounded-[10px] bg-[#FFF4E5] px-3 py-2 text-[12px] leading-5 text-[#8A4B00]" role="note">
           {t(

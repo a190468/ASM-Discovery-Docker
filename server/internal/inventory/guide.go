@@ -521,9 +521,20 @@ func (e *Engine) Guide(ctx context.Context, net string) (*Guide, error) {
 	}
 	st4.Live = append(st4.Live, grey(tx("Etapa ok quando não houver alto nem médio em aberto.", "Step ok when there is no high or medium open.")))
 
-	// 5 Claude (opcional; a análise com IA chega no Marco 5)
+	// 5 Claude (opcional, sempre ok): liga/desliga e análises dos últimos 30 dias
+	// (GuideState etapa 5 e Inventory.GuideStats "analyses30" da v0.8.5).
+	aiOn, analyses, err := e.guideClaude(ctx, net)
+	if err != nil {
+		return nil, err
+	}
+	onLine := grey(tx("Análise com Claude desligada (opcional)", "Analysis with Claude off (optional)"))
+	if aiOn {
+		onLine = line(true, tx("Análise com Claude ligada", "Analysis with Claude on"))
+	}
 	st5 := GuideStep{N: 5, Key: "claude", OK: true, Optional: true, Live: []GuideLine{
-		grey(tx("Análise com Claude: chega numa próxima versão", "Analysis with Claude: coming in a future version")),
+		onLine,
+		grey(tx(fmt.Sprintf("%d %s nos últimos 30 dias", analyses, plural(analyses, "análise", "análises")),
+			fmt.Sprintf("%d %s in the last 30 days", analyses, plural(analyses, "analysis", "analyses")))),
 		grey(tx("Etapa opcional: não impede a conclusão.", "Optional step: does not block completion.")),
 	}}
 
@@ -631,6 +642,30 @@ func line(ok bool, t Text) GuideLine {
 		return GuideLine{Color: LineGreen, Text: t}
 	}
 	return GuideLine{Color: LineOrange, Text: t}
+}
+
+// guideClaude lê se a análise com Claude está ligada (ai.enabled) e quantas
+// análises e scans ativos deram certo nesta rede nos últimos 30 dias.
+func (e *Engine) guideClaude(ctx context.Context, net string) (bool, int, error) {
+	var on string
+	err := e.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = 'ai.enabled'`).Scan(&on)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, 0, err
+	}
+	since := store.FormatTime(e.now().Add(-30 * 24 * time.Hour))
+	var n int
+	if err := e.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM vuln_analyses
+		WHERE network_id = ? AND status = 'ok' AND analyzed_at >= ?`, net, since).Scan(&n); err != nil {
+		return false, 0, err
+	}
+	return on == "1", n, nil
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func grey(t Text) GuideLine { return GuideLine{Color: LineGrey, Text: t} }

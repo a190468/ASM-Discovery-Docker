@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,7 +23,7 @@ func TestGuideAPI(t *testing.T) {
 		t.Fatalf("guia: %d etapas, %d critérios", len(g.Steps), len(g.Criteria))
 	}
 	me := decode[MeResponse](t, env.do(http.MethodGet, "/api/me", "", withCookie(c)))
-	if can := me.Networks[0].Can; can[len(can)-1] != "guide.run" {
+	if can := me.Networks[0].Can; !slices.Contains(can, "guide.run") {
 		t.Fatalf("admin sem guide.run: %v", can)
 	}
 

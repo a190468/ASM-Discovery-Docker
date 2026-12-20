@@ -33,6 +33,8 @@ type env struct {
 	ca     *crypto.CA
 	signer *crypto.FileSigner
 	tokens *Tokens
+	// lastCommandPub: chave de comando da última resposta de pareamento.
+	lastCommandPub string
 }
 
 func newEnv(t *testing.T, mut ...func(*Options)) *env {
@@ -66,7 +68,8 @@ func newEnv(t *testing.T, mut ...func(*Options)) *env {
 	srv.TLS = hub.TLSConfig(cert)
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	return &env{hub: hub, srv: srv, ca: ca, signer: signer, tokens: o.Tokens}
+	toks, _ := o.Tokens.(*Tokens)
+	return &env{hub: hub, srv: srv, ca: ca, signer: signer, tokens: toks}
 }
 
 func (e *env) client(cert *tls.Certificate) *http.Client {
@@ -98,6 +101,7 @@ func (e *env) enroll(t *testing.T, token string) (string, *tls.Certificate, int)
 	if err := json.NewDecoder(resp.Body).Decode(&er); err != nil {
 		t.Fatal(err)
 	}
+	e.lastCommandPub = er.CommandPubPEM
 	keyDER, _ := x509.MarshalPKCS8PrivateKey(k)
 	cert, err := tls.X509KeyPair([]byte(er.CertPEM), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
 	if err != nil {

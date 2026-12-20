@@ -230,19 +230,29 @@ func (e *Engine) ensureAgent(ctx context.Context, tx *sql.Tx, id string) error {
 	return err
 }
 
-// AgentEnrolled registra um agente recém-pareado e a entrada de auditoria.
+// AgentEnrolled registra um agente recém-pareado na rede padrão (bootstrap
+// standalone) e a entrada de auditoria.
 func (e *Engine) AgentEnrolled(ctx context.Context, id, hostname, version, sourceIP string) error {
+	return e.AgentEnrolledIn(ctx, id, "", hostname, version, sourceIP)
+}
+
+// AgentEnrolledIn registra um agente recém-pareado na rede networkID (a do
+// token de pareamento; vazio = rede padrão) e a entrada de auditoria.
+func (e *Engine) AgentEnrolledIn(ctx context.Context, id, networkID, hostname, version, sourceIP string) error {
+	if networkID == "" {
+		networkID = DefaultNetwork
+	}
 	now := e.nowStr()
 	return e.db.Tx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO agents (id, network_id, hostname, version, status, enrolled_at)
 			VALUES (?, ?, ?, ?, 'offline', ?)
 			ON CONFLICT(id) DO UPDATE SET hostname = excluded.hostname, version = excluded.version, enrolled_at = excluded.enrolled_at`,
-			id, DefaultNetwork, nullStr(hostname), nullStr(version), now); err != nil {
+			id, networkID, nullStr(hostname), nullStr(version), now); err != nil {
 			return err
 		}
 		detail, _ := json.Marshal(map[string]string{"hostname": hostname, "agent_version": version})
 		_, err := tx.ExecContext(ctx, `INSERT INTO audit_log (created_at, actor_agent_id, network_id, action, target_type, target_id, source_ip, detail_json)
-			VALUES (?, ?, ?, 'agent.enrolled', 'agent', ?, ?, ?)`, now, id, DefaultNetwork, id, nullStr(sourceIP), string(detail))
+			VALUES (?, ?, ?, 'agent.enrolled', 'agent', ?, ?, ?)`, now, id, networkID, id, nullStr(sourceIP), string(detail))
 		return err
 	})
 }

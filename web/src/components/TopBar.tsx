@@ -21,6 +21,8 @@ interface Props {
   onNetwork: (id: string) => void;
   /** Abre "Renomear rede" (só quem tem network.manage vê a opção). */
   onRenameNetwork: () => void;
+  /** Abre "Agentes deste local" (só quem tem network.manage vê a opção). */
+  onAgents: () => void;
   canScan: boolean;
   scanning: boolean;
   onScan: () => void;
@@ -90,7 +92,7 @@ export function TopBar(p: Props) {
     <header className="flex min-h-14 items-center gap-4 *:shrink-0 border-b border-[#DCDCE1] bg-[#FBFBFD] px-[22px] py-[13px]">
       <h1 className="text-[17px] font-bold text-[#1D1D1F]">{p.title}</h1>
 
-      <NetworkMenu networks={p.networks} current={current} netName={netName} onNetwork={p.onNetwork} onRename={p.onRenameNetwork} />
+      <NetworkMenu networks={p.networks} current={current} netName={netName} onNetwork={p.onNetwork} onRename={p.onRenameNetwork} onAgents={p.onAgents} />
 
       <button
         type="button"
@@ -240,7 +242,7 @@ export function TopBar(p: Props) {
 
 /**
  * Seletor de rede ("local" da TopBarView): o botão abre um menu com as redes
- * e, para o admin da rede aberta, "Renomear esta rede…".
+ * e, para o admin da rede aberta, "Renomear esta rede…" e "Agentes deste local…".
  */
 function NetworkMenu({
   networks,
@@ -248,12 +250,14 @@ function NetworkMenu({
   netName,
   onNetwork,
   onRename,
+  onAgents,
 }: {
   networks: NetworkRole[];
   current: NetworkRole | undefined;
   netName: string;
   onNetwork: (id: string) => void;
   onRename: () => void;
+  onAgents: () => void;
 }) {
   const { t, lang } = useLang();
   const [open, setOpen] = useState(false);
@@ -327,6 +331,18 @@ function NetworkMenu({
               >
                 <span className="w-3" />
                 {t('Renomear esta rede…')}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={item}
+                onClick={() => {
+                  setOpen(false);
+                  onAgents();
+                }}
+              >
+                <span className="w-3" />
+                {t('Agentes deste local…')}
               </button>
             </>
           )}

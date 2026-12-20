@@ -171,13 +171,13 @@ func TestRunMigrateUpDown(t *testing.T) {
 		}
 	}
 	step("schema v0", "status")
-	step("schema v0 → v12", "up")
-	step("schema v12 → v11", "down")
-	if _, err := os.Stat(filepath.Join(dir, "asm.db.v0012.bak")); err != nil {
+	step("schema v0 → v13", "up")
+	step("schema v13 → v12", "down")
+	if _, err := os.Stat(filepath.Join(dir, "asm.db.v0013.bak")); err != nil {
 		t.Fatalf("backup .bak não gerado: %v", err)
 	}
-	step("schema v11 → v0", "down", "0")
-	step("schema v0 → v12", "up")
+	step("schema v12 → v0", "down", "0")
+	step("schema v0 → v13", "up")
 	var out, errOut bytes.Buffer
 	if code := run([]string{"migrate", "lateral"}, getenv, &out, &errOut); code != 2 {
 		t.Fatalf("subcomando inválido: código %d", code)
@@ -211,5 +211,24 @@ func TestRunAdminCreate(t *testing.T) {
 	}
 	if code, msg := admin("outra-senha-longa\n", "reset-password", "--username", "andre", "--password-stdin"); code != 0 {
 		t.Fatalf("reset-password: %d %s", code, msg)
+	}
+}
+
+func TestAgentPublicURL(t *testing.T) {
+	cases := []struct {
+		env  map[string]string
+		want string
+	}{
+		{map[string]string{}, ""},
+		{map[string]string{"ASM_TLS_SANS": " 192.168.0.10 ,asm.local"}, "wss://192.168.0.10:8443"},
+		{map[string]string{"ASM_TLS_SANS": "asm.local", "ASM_AGENT_PUBLIC_PORT": "18443"}, "wss://asm.local:18443"},
+		{map[string]string{"ASM_TLS_SANS": "fd00::1"}, "wss://[fd00::1]:8443"},
+		{map[string]string{"ASM_TLS_SANS": "x", "ASM_AGENT_PUBLIC_URL": "asm.exemplo.com:443/"}, "wss://asm.exemplo.com:443"},
+		{map[string]string{"ASM_AGENT_PUBLIC_URL": "wss://a.b:8443/ws/agent"}, "wss://a.b:8443/ws/agent"},
+	}
+	for _, tc := range cases {
+		if got := agentPublicURL(func(k string) string { return tc.env[k] }); got != tc.want {
+			t.Errorf("%v: %q, quer %q", tc.env, got, tc.want)
+		}
 	}
 }

@@ -42,7 +42,9 @@ var agentIDPattern = regexp.MustCompile(`^agt_[0-9a-f]{24}$`)
 type Options struct {
 	CA     *crypto.CA
 	Signer crypto.CommandSigner
-	Tokens *Tokens
+	// Tokens consome os tokens de pareamento (bootstrap em memória e os
+	// emitidos pela interface). Ver Redeemers.
+	Tokens Redeemer
 	Logger *slog.Logger
 	// Policy é a política padrão enviada a cada agente ao conectar.
 	Policy proto.Policy
@@ -65,11 +67,18 @@ type Sink interface {
 	// Ingest grava o resultado numa transação. dup = result_id já processado.
 	// Erro = nada gravado: o hub não manda ACK e o agente reenvia do buffer.
 	Ingest(ctx context.Context, agentID string, r *proto.Result) (dup bool, err error)
-	AgentEnrolled(ctx context.Context, id, hostname, version, sourceIP string) error
+	// AgentPaired grava o agente recém-pareado na rede do token (vazio = padrão).
+	AgentPaired(ctx context.Context, id, networkID, hostname, version, sourceIP string) error
 	AgentConnected(ctx context.Context, id, version string, protoVersion int) error
 	// AgentOffline é chamado uma vez quando o agente fica sem mensagens além de
 	// OfflineAfter (ARCHITECTURE.md §4.2).
 	AgentOffline(ctx context.Context, id string, lastSeen time.Time) error
+}
+
+// RevocationSink, se o Sink também o implementar, diz se um agente foi
+// removido pela interface: o certificado dele deixa de abrir o WebSocket.
+type RevocationSink interface {
+	AgentRevoked(ctx context.Context, id string) (bool, error)
 }
 
 // ProgressSink, se o Sink também o implementar, recebe o PROBE_PROGRESS do
@@ -129,6 +138,8 @@ type Hub struct {
 	agents map[string]*agentState
 	seen   map[string]bool
 	order  []string // FIFO de result_ids para limitar seen
+	// commandPub é a chave pública de comando (PEM), entregue no pareamento.
+	commandPub string
 }
 
 // New cria o Hub.
@@ -151,7 +162,25 @@ func New(o Options) (*Hub, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	return &Hub{o: o, agents: map[string]*agentState{}, seen: map[string]bool{}}, nil
+	pub, err := proto.MarshalPublicKeyPEM(o.Signer.PublicKey())
+	if err != nil {
+		return nil, fmt.Errorf("chave pública de comando: %w", err)
+	}
+	return &Hub{o: o, agents: map[string]*agentState{}, seen: map[string]bool{}, commandPub: string(pub)}, nil
+}
+
+// Forget derruba a conexão do agente e o tira da lista ao vivo (agente
+// removido pela interface). O WebSocket recusa as próximas tentativas pelo
+// RevocationSink.
+func (h *Hub) Forget(id string) {
+	h.mu.Lock()
+	st, ok := h.agents[id]
+	delete(h.agents, id)
+	h.mu.Unlock()
+	if ok && st.conn != nil {
+		conn := st.conn
+		go func() { _ = conn.Close(websocket.StatusPolicyViolation, "agente removido deste servidor") }()
+	}
 }
 
 // TLSConfig é a configuração do listener de agentes: TLS 1.3, certificado do
@@ -180,12 +209,18 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "requisição inválida", http.StatusBadRequest)
 		return
 	}
-	if !h.o.Tokens.Consume(req.Token) {
+	id := proto.NewID("agt")
+	netID, ok, err := h.o.Tokens.Redeem(r.Context(), req.Token, id)
+	if err != nil {
+		h.o.Logger.Error("falha ao consultar token de pareamento", "err", err)
+		http.Error(w, "erro interno", http.StatusInternalServerError)
+		return
+	}
+	if !ok {
 		h.o.Logger.Warn("pareamento recusado: token inválido, expirado ou já usado", "remote", r.RemoteAddr)
 		http.Error(w, "token de pareamento inválido", http.StatusUnauthorized)
 		return
 	}
-	id := proto.NewID("agt")
 	certPEM, err := h.o.CA.SignAgentCSR([]byte(req.CSRPEM), id, h.o.Now())
 	if err != nil {
 		// O token já foi consumido: um CSR ruim exige token novo, de propósito.
@@ -195,12 +230,12 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 	h.o.Logger.Info("agente pareado", "agent_id", id, "hostname", req.Hostname, "agent_version", req.AgentVersion, "remote", r.RemoteAddr)
 	if h.o.Sink != nil {
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)
-		if err := h.o.Sink.AgentEnrolled(r.Context(), id, req.Hostname, req.AgentVersion, host); err != nil {
+		if err := h.o.Sink.AgentPaired(r.Context(), id, netID, req.Hostname, req.AgentVersion, host); err != nil {
 			h.o.Logger.Error("falha ao gravar pareamento do agente", "agent_id", id, "err", err)
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(proto.EnrollResponse{AgentID: id, CertPEM: string(certPEM)})
+	_ = json.NewEncoder(w).Encode(proto.EnrollResponse{AgentID: id, CertPEM: string(certPEM), CommandPubPEM: h.commandPub})
 }
 
 func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request) {
@@ -212,6 +247,18 @@ func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request) {
 	if !agentIDPattern.MatchString(id) {
 		http.Error(w, "certificado de cliente sem agent_id válido", http.StatusForbidden)
 		return
+	}
+	if rs, ok := h.o.Sink.(RevocationSink); ok {
+		revoked, err := rs.AgentRevoked(r.Context(), id)
+		if err != nil {
+			http.Error(w, "erro interno", http.StatusInternalServerError)
+			return
+		}
+		if revoked {
+			h.o.Logger.Warn("agente removido tentou conectar", "agent_id", id, "remote", r.RemoteAddr)
+			http.Error(w, "agente removido deste servidor", http.StatusForbidden)
+			return
+		}
 	}
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {

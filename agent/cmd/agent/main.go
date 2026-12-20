@@ -39,6 +39,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/a190468/asm-discovery-docker/agent/internal/active"
 	"github.com/a190468/asm-discovery-docker/agent/internal/buffer"
 	"github.com/a190468/asm-discovery-docker/agent/internal/buildinfo"
 	"github.com/a190468/asm-discovery-docker/agent/internal/commands"
@@ -96,11 +97,13 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 		return runRouterOnce(ctx, args[1:], getenv, stdout, stderr)
 	case "isolation":
 		return runIsolationOnce(ctx, args[1:], getenv, stdout, stderr)
+	case "active":
+		return runActiveOnce(ctx, args[1:], getenv, stdout, stderr)
 	case "version":
 		_, _ = fmt.Fprintf(stdout, "asm-agent %s (%s)\n", buildinfo.Version, buildinfo.Commit)
 		return 0
 	default:
-		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use run, scan, probe, router, isolation ou version)\n", cmd)
+		_, _ = fmt.Fprintf(stderr, "comando desconhecido %q (use run, scan, probe, router, isolation, active ou version)\n", cmd)
 		return 2
 	}
 }
@@ -164,7 +167,7 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	routerChecker := router.New(router.Options{Logger: logger})
 	runner := &commands.Runner{Scanner: collector, Prober: portProber, Policy: g.Effective,
 		Router: routerChecker, Risk: risk.New(risk.Options{}), PublicIP: routerChecker.PublicIP,
-		Isolation: &isolation.Tester{Net: isolation.SystemNet{}}}
+		Isolation: &isolation.Tester{Net: isolation.SystemNet{}}, Active: &active.Checker{}}
 	// O Tracker envolve o Runner: comandos do servidor e varreduras automáticas
 	// contam como atividade do agente.
 	tracker := &scheduler.Tracker{Exec: runner}
@@ -581,6 +584,59 @@ func runIsolationOnce(ctx context.Context, args []string, getenv func(string) st
 	res, err := runner.Execute(ctx, "cli", &cmd)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "teste falhou:", err)
+		return 1
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(res.Data); err != nil {
+		return 1
+	}
+	return 0
+}
+
+// runActiveOnce roda uma verificação do Scan Ativo sem servidor, sob a mesma
+// política local (kill-switch active_scan_enabled, allowed_cidrs,
+// allowed_ports, lista de caminhos, 9100). Para a validação na LAN:
+//
+//	asm-agent active [-https] <ip> <tcp_connect|banner_grab|http_get> <porta> [caminho]
+func runActiveOnce(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("active", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	useTLS := fs.Bool("https", false, "http_get por https (aceita certificado autoassinado)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() < 3 || fs.NArg() > 4 {
+		_, _ = fmt.Fprintln(stderr, "uso: asm-agent active [-https] <ip> <tcp_connect|banner_grab|http_get> <porta> [caminho]")
+		return 2
+	}
+	port, err := strconv.Atoi(fs.Arg(2))
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "porta inválida %q\n", fs.Arg(2))
+		return 2
+	}
+	cmd := proto.ActiveCheck{Target: fs.Arg(0), Check: fs.Arg(1), Port: port, HTTPS: *useTLS}
+	if cmd.Check == proto.CheckHTTPGet {
+		cmd.Path = cmp.Or(fs.Arg(3), "/")
+	}
+	local, err := guard.LoadLocalPolicy(cmp.Or(getenv("ASM_POLICY_FILE"), config.DefaultPolicyFile))
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	eff, err := local.Resolve(local.ConnectedSubnets)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if err := eff.CheckActive(cmd); err != nil {
+		_, _ = fmt.Fprintln(stderr, "verificação recusada pela política local:", err)
+		return 2
+	}
+	runner := &commands.Runner{Active: &active.Checker{}}
+	res, err := runner.Execute(ctx, "cli", &cmd)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "verificação falhou:", err)
 		return 1
 	}
 	enc := json.NewEncoder(stdout)

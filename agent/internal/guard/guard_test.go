@@ -373,10 +373,26 @@ func TestServerPolicyNarrows(t *testing.T) {
 		{Check: proto.CheckBannerGrab, Target: "8.8.8.8", Port: 22},
 		{Check: proto.CheckBannerGrab, Target: "não-ip", Port: 22},
 		{Check: proto.CheckBannerGrab, Target: "192.168.0.10", Port: 22, TimeoutMS: 60_000},
+		{Check: proto.CheckHTTPGet, Target: "192.168.0.10", Port: 22, Path: "/etc/passwd"},
+		{Check: proto.CheckHTTPGet, Target: "192.168.0.10", Port: 22, Path: ""},
+		{Check: proto.CheckBannerGrab, Target: "192.168.0.10", Port: 22, Path: "/"},
+		{Check: proto.CheckTCPConnect, Target: "192.168.0.10", Port: 22, HTTPS: true},
 	} {
 		if err := eff.CheckActive(bad); err == nil {
 			t.Errorf("check %+v deveria ser recusado", bad)
 		}
+	}
+	if err := eff.CheckActive(proto.ActiveCheck{Check: proto.CheckHTTPGet, Target: "192.168.0.10", Port: 22, Path: "/robots.txt", HTTPS: true}); err != nil {
+		t.Errorf("http_get da lista recusado: %v", err)
+	}
+	// A 9100 fica bloqueada para http_get mesmo sem allowed_ports.
+	open := eff
+	open.AllowedPorts = nil
+	if err := open.CheckActive(proto.ActiveCheck{Check: proto.CheckHTTPGet, Target: "192.168.0.10", Port: 9100, Path: "/"}); err == nil {
+		t.Error("http_get na 9100 deveria ser recusado")
+	}
+	if err := open.CheckActive(proto.ActiveCheck{Check: proto.CheckBannerGrab, Target: "192.168.0.10", Port: 9100}); err != nil {
+		t.Errorf("banner na 9100 recusado: %v", err)
 	}
 }
 

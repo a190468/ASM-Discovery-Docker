@@ -84,7 +84,7 @@ um campo ou mudar seu significado exige nova versão maior.
 | `POLICY` | servidor → agente | **sim** | `scan_interval_seconds`, `allowed_cidrs`, `max_targets_per_cmd`, `max_concurrent_conns`, `allowed_ports`, `active_scan_enabled` e, opcional, `auto_scan_paused` (interruptor "Repetir a cada 10 min" da rede; o servidor reenvia a POLICY quando ele muda) |
 | `PING` | servidor → agente | **sim** | `{}` |
 | `RUN_SCAN` | servidor → agente | **sim** | `scan_id`, `cidrs` |
-| `EXEC_ACTIVE_CHECK` | servidor → agente | **sim** | `check` (`tcp_connect`, `banner_grab`, `http_get`), `target`, `port`, `timeout_ms` |
+| `EXEC_ACTIVE_CHECK` | servidor → agente | **sim** | `check` (`tcp_connect`, `banner_grab`, `http_get`), `target`, `port`, `timeout_ms`, e só no `http_get` `path` (lista fixa do agente) e `https` |
 | `PROBE_PORTS` | servidor → agente | **sim** | `probe_id`, `targets` (IPs), `tcp_ports?`, `udp_ports?` (subconjunto do catálogo; vazio = catálogo inteiro) |
 | `ROUTER_CHECK` | servidor → agente | **sim** | `check_id`, `gateway_ip`, `public_ip?` (pede o IP público; só vale com `internet_lookup_enabled: true` na política local) |
 | `RISK_CHECK` | servidor → agente | **sim** | `check_id`, `tasks[]` (`ip`, `check`, `port`; no máximo 4096), `public_ip?` (como no `ROUTER_CHECK`) |
@@ -105,8 +105,21 @@ durante a sondagem e devolve um `RESULT` com `kind: probe` (o `PROBE_RESULT`).
 `ROUTER_CHECK` verifica o roteador (só leitura) e devolve um `RESULT` com `kind: router` (o
 `ROUTER_RESULT`, abaixo). `RISK_CHECK` roda as checagens do Centro de Riscos e devolve um `RESULT` com
 `kind: risk` (o `RISK_RESULT`, abaixo). `ISOLATION_TEST` testa, pela interface de visitantes, se a rede de
-visitantes alcança a principal e devolve um `RESULT` com `kind: isolation` (o `ISOLATION_RESULT`, abaixo). `EXEC_ACTIVE_CHECK` ainda executa um stub (`"stub": true`, sem tocar a rede) até o marco do
-Scan Ativo.
+visitantes alcança a principal e devolve um `RESULT` com `kind: isolation` (o `ISOLATION_RESULT`, abaixo). `EXEC_ACTIVE_CHECK` roda uma verificação do Scan Ativo e devolve um `RESULT` com `kind: active_check` (o `ACTIVE_CHECK_RESULT`, abaixo).
+
+### `ACTIVE_CHECK_RESULT` (`RESULT.data` de `kind: active_check`)
+
+Uma verificação do Scan Ativo, como na v0.8.5. Nenhuma envia senha nem exploit:
+
+| `check` | O que faz | Prazo padrão |
+| :--- | :--- | :--- |
+| `tcp_connect` | Abre e fecha uma conexão TCP, sem enviar nada | 2,5 s |
+| `banner_grab` | Conecta e lê o que o serviço manda sozinho, até 1 KB, sem enviar nada | 3,5 s |
+| `http_get` | `GET` sem login nem cookie, sem seguir redirecionamento, num caminho da lista fixa (`/`, `/robots.txt`, `/index.html`, `/login.html`, `/login.htm`, `/admin`, `/cgi-bin/luci`, `/description.xml`, `/rootDesc.xml`, `/setup.xml`, `/server-status`, `/.well-known/security.txt`). Com `https: true` aceita certificado autoassinado. **Nunca na porta 9100** (impressão crua: a impressora imprimiria o pedido) | 8 s |
+
+`timeout_ms` troca o prazo (no máximo 10 s, teto local). O guard recusa com `REJECTED` o que estiver fora da política (kill-switch `active_scan_enabled`, `allowed_cidrs`, `denied_cidrs`, `allowed_ports`), caminho fora da lista, `http_get` na 9100 e `path`/`https` em outra verificação. A lista de caminhos e a trava da 9100 ficam no agente: o servidor não consegue ampliá-las.
+
+Campos: `check`, `port`, `path?`, `https?`, `state` (`open`, `closed`, `no_response`, `banner`, `http` ou `error`), `status?` (HTTP), `headers?` (só `Server`, `WWW-Authenticate`, `X-Powered-By`, `Content-Type`, `Location`, até 200 caracteres cada), `title?` (até 200), `body?` (começo da página, até 1500), `banner?` (até 1 KB), `truncated?`, `error?` e `elapsed_ms`. **Todo texto vindo do aparelho sai limpo do agente**, antes de deixar a rede local: só ASCII imprimível (CR vira espaço, o resto vira ponto), o IP do alvo e qualquer IPv4 viram `[IP]`, e MAC vira `[MAC]`. O servidor ainda trata esse texto como não confiável ao mandá-lo para a IA.
 
 ### `SCAN_RESULT` (`RESULT.data` de `kind: scan`)
 

@@ -218,3 +218,24 @@ func TestRunnerRiskCheck(t *testing.T) {
 		t.Fatalf("IP público: %s", res.Data)
 	}
 }
+
+type fakeActive struct{ got proto.ActiveCheck }
+
+func (f *fakeActive) Run(_ context.Context, c proto.ActiveCheck) *proto.ActiveCheckResult {
+	f.got = c
+	return &proto.ActiveCheckResult{Check: c.Check, Port: c.Port, State: proto.ActiveBanner, Banner: "SSH-2.0"}
+}
+
+func TestRunnerActiveCheck(t *testing.T) {
+	fa := &fakeActive{}
+	s := &Runner{Active: fa}
+	cmd := &proto.ActiveCheck{Check: proto.CheckBannerGrab, Target: "192.168.0.10", Port: 22}
+	r, err := s.Execute(context.Background(), "cmd_a", cmd)
+	if err != nil || r.Kind != proto.KindActiveCheck || fa.got != *cmd {
+		t.Fatalf("r=%+v err=%v got=%+v", r, err, fa.got)
+	}
+	var d proto.ActiveCheckResult
+	if err := json.Unmarshal(r.Data, &d); err != nil || d.State != proto.ActiveBanner || d.Banner != "SSH-2.0" {
+		t.Fatalf("dado = %s", r.Data)
+	}
+}

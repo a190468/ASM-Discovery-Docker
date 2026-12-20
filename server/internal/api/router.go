@@ -113,6 +113,13 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("GET /api/about", a.authed(a.about))
 	mux.HandleFunc("GET /api/me/prefs", a.authed(a.prefs))
 	mux.HandleFunc("PUT /api/me/prefs", a.sameOrigin(a.authed(a.setPref)))
+	// Usuários e acesso: só o dono do servidor; a troca da própria senha vale para todos.
+	mux.HandleFunc("POST /api/me/password", a.sameOrigin(a.authed(a.changeOwnPassword)))
+	mux.HandleFunc("GET /api/users", a.authed(a.ownerOnly(a.listUsers)))
+	mux.HandleFunc("POST /api/users", a.sameOrigin(a.authed(a.ownerOnly(a.createUser))))
+	mux.HandleFunc("PUT /api/users/{uid}/roles", a.sameOrigin(a.authed(a.ownerOnly(a.setUserRoles))))
+	mux.HandleFunc("PUT /api/users/{uid}/disabled", a.sameOrigin(a.authed(a.ownerOnly(a.setUserDisabled))))
+	mux.HandleFunc("POST /api/users/{uid}/password", a.sameOrigin(a.authed(a.ownerOnly(a.resetUserPassword))))
 	mux.HandleFunc("PUT /api/networks/{id}", a.sameOrigin(a.authed(a.onNetwork(authz.ActionManageNetwork, a.renameNetwork))))
 	mux.HandleFunc("GET /api/networks/{id}/auto-scan", a.authed(a.onNetwork(authz.ActionViewNetwork, a.autoScan)))
 	mux.HandleFunc("PUT /api/networks/{id}/auto-scan", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.setAutoScan))))

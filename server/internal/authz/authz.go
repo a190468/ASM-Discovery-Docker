@@ -97,8 +97,9 @@ const (
 	MaxFailures = 5
 	LockBase    = time.Minute
 	LockMax     = 15 * time.Minute
-	// MinPasswordLen é o tamanho mínimo de senha (em caracteres).
-	MinPasswordLen = 8
+	// MinPasswordLen é o tamanho mínimo de senha (em caracteres). Vale ao
+	// definir uma senha; quem já tinha uma mais curta continua entrando.
+	MinPasswordLen = 12
 	// maxPasswordBytes limita o custo de hashing de entradas enormes.
 	maxPasswordBytes = 1024
 	// maxParallelHashes limita quantos Argon2id (64 MiB cada) rodam juntos.
@@ -126,6 +127,9 @@ type User struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
 	IsOwner  bool   `json:"is_owner"`
+	// MustChangePassword: o dono criou a conta ou redefiniu a senha; até a
+	// pessoa trocar, a API só atende /api/me, a troca de senha e o logout.
+	MustChangePassword bool `json:"must_change_password"`
 }
 
 // Principal é o usuário autenticado de uma requisição, com seus papéis.
@@ -330,7 +334,8 @@ func (s *Service) SetPassword(ctx context.Context, username, password string) er
 			}
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL WHERE id = ?`, hash, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = ?, failed_logins = 0, locked_until = NULL,
+			must_change_password = 0 WHERE id = ?`, hash, id); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
@@ -484,8 +489,8 @@ func (s *Service) authenticate(ctx context.Context, token string, renew bool) (*
 
 func (s *Service) principal(ctx context.Context, userID, sessionHash string) (*Principal, error) {
 	p := &Principal{Roles: map[string]Role{}, SessionHash: sessionHash}
-	if err := s.db.QueryRowContext(ctx, `SELECT id, username, is_owner FROM users WHERE id = ?`, userID).
-		Scan(&p.ID, &p.Username, &p.IsOwner); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT id, username, is_owner, must_change_password FROM users WHERE id = ?`, userID).
+		Scan(&p.ID, &p.Username, &p.IsOwner, &p.MustChangePassword); err != nil {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT b.network_id, b.role FROM role_bindings b

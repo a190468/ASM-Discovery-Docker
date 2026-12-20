@@ -15,6 +15,27 @@ export interface User {
   id: string;
   username: string;
   is_owner: boolean;
+  /** Conta nova ou senha redefinida pelo dono: troca antes de usar o app. */
+  must_change_password?: boolean;
+}
+
+/** Linha da tela Usuários e acesso (só o dono do servidor vê). */
+export interface UserInfo {
+  id: string;
+  username: string;
+  is_owner: boolean;
+  disabled: boolean;
+  must_change_password: boolean;
+  created_at: string;
+  last_login_at?: string;
+  /** Papel em cada rede (network_id → papel); rede ausente = sem acesso. */
+  roles: Record<string, Role>;
+}
+
+export interface UsersResponse {
+  users: UserInfo[];
+  networks: { id: string; name: string }[];
+  min_password: number;
 }
 
 export interface NetworkRole {
@@ -925,6 +946,16 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     me: () => call<Me>(fetchFn, 'GET', '/api/me'),
     login: (username: string, password: string) => call<Me>(fetchFn, 'POST', '/api/auth/login', { username, password }),
     logout: () => call<void>(fetchFn, 'POST', '/api/auth/logout', {}),
+    changePassword: (current: string, next: string) => call<Me>(fetchFn, 'POST', '/api/me/password', { current, new: next }),
+    users: () => call<UsersResponse>(fetchFn, 'GET', '/api/users'),
+    createUser: (username: string, password: string, roles: Record<string, Role>) =>
+      call<UserInfo>(fetchFn, 'POST', '/api/users', { username, password, roles }),
+    setUserRoles: (id: string, roles: Record<string, Role>) =>
+      call<void>(fetchFn, 'PUT', `/api/users/${encodeURIComponent(id)}/roles`, { roles }),
+    setUserDisabled: (id: string, disabled: boolean) =>
+      call<void>(fetchFn, 'PUT', `/api/users/${encodeURIComponent(id)}/disabled`, { disabled }),
+    resetUserPassword: (id: string, password: string) =>
+      call<void>(fetchFn, 'POST', `/api/users/${encodeURIComponent(id)}/password`, { password }),
     devices: (net: string) =>
       call<{ devices: Device[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/devices`).then((r) => r.devices),
     summary: (net: string) => call<Summary>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/summary`),

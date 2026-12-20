@@ -36,6 +36,8 @@ import { EventsPanel } from './components/EventsPanel';
 import { HistoryView } from './components/HistoryView';
 import { SessionLog } from './components/SessionLog';
 import { Login, SetupNeeded } from './components/Login';
+import { ChangePassword } from './components/ChangePassword';
+import { UsersView } from './components/UsersView';
 import { Sidebar, type View } from './components/Sidebar';
 import { SummaryCards } from './components/SummaryCards';
 import { TopBar, type TopBarItem } from './components/TopBar';
@@ -97,6 +99,21 @@ function Root({ fetchFn }: { fetchFn?: typeof fetch }) {
         </p>
       );
     case 'in':
+      if (auth.me.user.must_change_password) {
+        return (
+          <ChangePassword
+            api={api}
+            me={auth.me}
+            onDone={(me) => setAuth({ kind: 'in', me })}
+            onLogout={() => {
+              void api
+                .logout()
+                .catch(() => undefined)
+                .finally(() => setAuth({ kind: 'login' }));
+            }}
+          />
+        );
+      }
       return <Main api={api} me={auth.me} onLogout={(notice?: string) => setAuth({ kind: 'login', notice })} />;
   }
 }
@@ -439,6 +456,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     isolamento: t('Rede de visitantes'),
     comparar: t('Comparar com DHCP'),
     guia: t('Guia do técnico'),
+    usuarios: t('Usuários e acesso'),
   };
 
   async function logout() {
@@ -492,6 +510,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
         vendorsFailed={vendorsFailed}
         lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at}
         autoScan={autoScan !== false}
+        isOwner={me.user.is_owner}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="relative">
@@ -768,6 +787,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
                 api.setPref('ui.guide_help', on ? '1' : '').catch(() => undefined);
               }}
             />
+          ) : view === 'usuarios' && me.user.is_owner ? (
+            <UsersView api={api} myId={me.user.id} />
           ) : view === 'riscos' ? (
             <RisksView
               api={api}

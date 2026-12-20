@@ -20,6 +20,8 @@ type fakeSink struct {
 	stored    map[string]bool
 	ingests   int
 	enrolled  []string
+	networks  []string
+	revoked   map[string]bool
 	connected []string
 	offline   []string
 	progress  []proto.ProbeProgress
@@ -54,11 +56,18 @@ func (s *fakeSink) Ingest(_ context.Context, _ string, r *proto.Result) (bool, e
 	return false, nil
 }
 
-func (s *fakeSink) AgentEnrolled(_ context.Context, id, _, _, _ string) error {
+func (s *fakeSink) AgentPaired(_ context.Context, id, networkID, _, _, _ string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.enrolled = append(s.enrolled, id)
+	s.networks = append(s.networks, networkID)
 	return nil
+}
+
+func (s *fakeSink) AgentRevoked(_ context.Context, id string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.revoked[id], nil
 }
 
 func (s *fakeSink) AgentConnected(_ context.Context, id, _ string, _ int) error {
@@ -221,4 +230,75 @@ func TestHeartbeatActivity(t *testing.T) {
 		}
 	}
 	t.Fatal("agente fora da lista")
+}
+
+// fakeRedeemer imita os tokens emitidos pela interface: cada um vale uma vez e
+// leva a rede de destino.
+type fakeRedeemer map[string]string
+
+func (f fakeRedeemer) Redeem(_ context.Context, tok, _ string) (string, bool, error) {
+	net, ok := f[tok]
+	delete(f, tok)
+	return net, ok, nil
+}
+
+// Token emitido pela interface leva o agente para a rede dele; o do bootstrap
+// continua indo para a padrão. O pareamento entrega a chave de comando.
+func TestEnrollNetworkAndCommandKey(t *testing.T) {
+	sink := newFakeSink()
+	ui := fakeRedeemer{"tok-cliente": "net_cliente"}
+	boot := NewTokens(nil)
+	e := newEnv(t, func(o *Options) { o.Sink = sink; o.Tokens = Redeemers{boot, ui} })
+	e.tokens = boot
+
+	if _, _, code := e.enroll(t, "tok-cliente"); code != 200 {
+		t.Fatalf("token da interface recusado: %d", code)
+	}
+	if _, _, code := e.enroll(t, "tok-cliente"); code != 401 {
+		t.Fatalf("token reutilizado deveria dar 401, deu %d", code)
+	}
+	if _, _, code := e.enroll(t, boot.Issue(0)); code != 200 {
+		t.Fatalf("token do bootstrap recusado: %d", code)
+	}
+	if got := sink.networks; !slices.Equal(got, []string{"net_cliente", ""}) {
+		t.Fatalf("redes no pareamento = %v", got)
+	}
+	want, _ := proto.MarshalPublicKeyPEM(e.signer.PublicKey())
+	if e.lastCommandPub != string(want) {
+		t.Fatalf("pareamento não entregou a chave de comando: %q", e.lastCommandPub)
+	}
+}
+
+// Agente removido não abre mais o WebSocket e Forget derruba a sessão aberta.
+func TestRevokedAgentIsRefused(t *testing.T) {
+	sink := newFakeSink()
+	e := newEnv(t, func(o *Options) { o.Sink = sink })
+	id, cert, _ := e.enroll(t, e.tokens.Issue(0))
+	conn, _, err := e.dial(t, cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	send(t, conn, proto.TypeHello, hello(1, 1))
+	for range 3 {
+		_ = recv(t, conn)
+	}
+
+	sink.mu.Lock()
+	sink.revoked = map[string]bool{id: true}
+	sink.mu.Unlock()
+	e.hub.Forget(id)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var m proto.Envelope
+	if err := wsjson.Read(ctx, conn, &m); websocket.CloseStatus(err) != websocket.StatusPolicyViolation {
+		t.Fatalf("Forget deveria fechar a sessão com PolicyViolation: %v", err)
+	}
+	for _, a := range e.hub.List() {
+		if a.ID == id {
+			t.Fatal("agente removido continua na lista ao vivo")
+		}
+	}
+	if _, resp, err := e.dial(t, cert); err == nil || resp == nil || resp.StatusCode != 403 {
+		t.Fatalf("agente removido deveria receber 403 no WebSocket: %v %v", resp, err)
+	}
 }

@@ -64,6 +64,9 @@ type Options struct {
 	ActiveScanner *ai.ActiveScanner
 	// Firmware: cruzamento do firmware do roteador com CVE/KEV. nil = rotas 503.
 	Firmware *fwvuln.Service
+	// Pairing: "Adicionar agente" (agentes remotos). nil = listener de agentes
+	// desligado; as rotas de token respondem 503.
+	Pairing *PairingConfig
 }
 
 // AgentLister é a parte do hub de agentes que a API consulta.
@@ -116,6 +119,10 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("GET /api/networks/{id}/summary", a.authed(a.onNetwork(authz.ActionViewNetwork, a.summary)))
 	mux.HandleFunc("GET /api/networks/{id}/session-log", a.authed(a.onNetwork(authz.ActionViewNetwork, a.sessionLog)))
 	mux.HandleFunc("GET /api/networks/{id}/agents", a.authed(a.onNetwork(authz.ActionViewNetwork, a.networkAgents)))
+	mux.HandleFunc("GET /api/networks/{id}/agent-tokens", a.authed(a.onNetwork(authz.ActionManageNetwork, a.pairingInfo)))
+	mux.HandleFunc("POST /api/networks/{id}/agent-tokens", a.sameOrigin(a.authed(a.onNetwork(authz.ActionManageNetwork, a.issuePairingToken))))
+	mux.HandleFunc("DELETE /api/networks/{id}/agent-tokens/{tid}", a.sameOrigin(a.authed(a.onNetwork(authz.ActionManageNetwork, a.cancelPairingToken))))
+	mux.HandleFunc("POST /api/networks/{id}/agents/{aid}/revoke", a.sameOrigin(a.authed(a.onNetwork(authz.ActionManageNetwork, a.revokeAgent))))
 	mux.HandleFunc("POST /api/networks/{id}/scan", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.runScan))))
 	mux.HandleFunc("POST /api/networks/{id}/probe", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.probeNow))))
 	mux.HandleFunc("GET /api/devices/{id}/history", a.authed(a.history))

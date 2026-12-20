@@ -324,7 +324,7 @@ type AgentStatus struct {
 // NetworkAgents lista os agentes da rede.
 func (e *Engine) NetworkAgents(ctx context.Context, networkID string) ([]AgentStatus, error) {
 	rows, err := e.db.QueryContext(ctx, `SELECT id, COALESCE(hostname,''), COALESCE(version,''), status,
-		COALESCE(last_seen_at,''), COALESCE(offline_since,'') FROM agents WHERE network_id = ? ORDER BY id`, networkID)
+		COALESCE(last_seen_at,''), COALESCE(offline_since,'') FROM agents WHERE network_id = ? AND revoked_at IS NULL ORDER BY id`, networkID)
 	if err != nil {
 		return nil, err
 	}

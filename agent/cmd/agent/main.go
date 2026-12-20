@@ -21,6 +21,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -121,18 +122,21 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		"active_scan_enabled", eff.ActiveScanEnabled, "internet_lookup_enabled", eff.InternetLookupEnabled,
 		"max_targets_per_cmd", eff.MaxTargetsPerCmd)
 
-	pubPEM, err := os.ReadFile(cfg.CommandPubKeyFile)
-	if err != nil {
-		return fmt.Errorf("ler chave de comando: %w", err)
-	}
-	keys, err := proto.ParsePublicKeysPEM(pubPEM)
-	if err != nil {
-		return fmt.Errorf("chave de comando: %w", err)
+	// Com ASM_COMMAND_PUBKEY_FILE, a chave é lida antes do pareamento (erro de
+	// configuração aparece já na partida). Sem ele, vem do pareamento.
+	if cfg.CommandPubKeyFile != "" {
+		if _, err := loadCommandKeys(cfg); err != nil {
+			return err
+		}
 	}
 
 	id, err := ensureIdentity(ctx, cfg, logger)
 	if err != nil || id == nil {
 		return err // nil, nil = contexto cancelado durante o pareamento
+	}
+	keys, err := loadCommandKeys(cfg)
+	if err != nil {
+		return err
 	}
 
 	g, err := guard.New(guard.Options{Keys: keys, AgentID: id.AgentID, Local: eff, HostAddrs: local.HostAddrs})
@@ -430,6 +434,28 @@ func lastAddr(p netip.Prefix) netip.Addr {
 	a := p.Addr().As4()
 	binary.BigEndian.PutUint32(a[:], binary.BigEndian.Uint32(a[:])|(uint32(1)<<(32-p.Bits())-1))
 	return netip.AddrFrom4(a)
+}
+
+// loadCommandKeys lê a chave de comando do arquivo configurado ou, sem ele, a
+// que o servidor entregou no pareamento.
+func loadCommandKeys(cfg config.Config) (map[string]ed25519.PublicKey, error) {
+	path := cfg.CommandPubKeyFile
+	if path == "" {
+		path = filepath.Join(cfg.DataDir, "identity", identity.CommandPubFile)
+	}
+	pubPEM, err := os.ReadFile(path) //nolint:gosec // caminho vem da configuração do operador
+	if errors.Is(err, os.ErrNotExist) && cfg.CommandPubKeyFile == "" {
+		return nil, errors.New("sem chave de comando: defina ASM_COMMAND_PUBKEY_FILE ou pareie de novo com um servidor " +
+			"que entregue a chave (apague o volume de dados do agente e use um token novo)")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("ler chave de comando: %w", err)
+	}
+	keys, err := proto.ParsePublicKeysPEM(pubPEM)
+	if err != nil {
+		return nil, fmt.Errorf("chave de comando: %w", err)
+	}
+	return keys, nil
 }
 
 // ensureIdentity carrega o certificado do agente ou faz o pareamento, tentando

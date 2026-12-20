@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -61,4 +62,34 @@ func (t *Tokens) Consume(tok string) bool {
 func hash(tok string) string {
 	sum := sha256.Sum256([]byte(tok))
 	return hex.EncodeToString(sum[:])
+}
+
+// Redeemer consome um token de pareamento e diz em qual rede o agente entra
+// (vazio = rede padrão). ok=false: token inválido, vencido ou já usado.
+type Redeemer interface {
+	Redeem(ctx context.Context, tok, agentID string) (networkID string, ok bool, err error)
+}
+
+// Redeem implementa Redeemer para os tokens em memória (bootstrap standalone,
+// sempre na rede padrão).
+func (t *Tokens) Redeem(_ context.Context, tok, _ string) (string, bool, error) {
+	return "", t.Consume(tok), nil
+}
+
+// Redeemers tenta cada Redeemer em ordem. Um token só existe num deles, então
+// o primeiro que aceitar é o dono.
+type Redeemers []Redeemer
+
+// Redeem implementa Redeemer.
+func (rs Redeemers) Redeem(ctx context.Context, tok, agentID string) (string, bool, error) {
+	for _, r := range rs {
+		if r == nil {
+			continue
+		}
+		net, ok, err := r.Redeem(ctx, tok, agentID)
+		if err != nil || ok {
+			return net, ok, err
+		}
+	}
+	return "", false, nil
 }

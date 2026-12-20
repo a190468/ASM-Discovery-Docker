@@ -10,6 +10,7 @@ import {
   type Me,
   type SessionLog as SessionLogData,
   type ServerParams,
+  type Site,
   type Summary,
 } from './api';
 import { AuthorizedView } from './components/AuthorizedView';
@@ -29,6 +30,7 @@ import { ActiveScanDialog } from './components/ActiveScanDialog';
 import { AnalysisDialog } from './components/AnalysisDialog';
 import { ProbeDialog } from './components/ProbeDialog';
 import { AgentsDialog } from './components/AgentsDialog';
+import { SitesDialog } from './components/SitesDialog';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
 import { applyFont } from './fonts';
 import { DeviceList } from './components/DeviceList';
@@ -125,6 +127,27 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
   const network = networks.find((n) => n.id === networkId);
   const [renaming, setRenaming] = useState(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
+  const [sitesOpen, setSitesOpen] = useState(false);
+  const [sites, setSites] = useState<Site[]>([]);
+  const loadSites = useCallback(() => {
+    api
+      .sites()
+      .then((r) => setSites(r.sites))
+      .catch(() => undefined);
+  }, [api]);
+  useEffect(loadSites, [loadSites]);
+  // Gerenciar locais mudou algo: relê as redes da sessão (nome, local novo,
+  // arquivado) e, se o local aberto foi arquivado, abre o primeiro que sobrou.
+  const sitesChanged = useCallback(() => {
+    loadSites();
+    api
+      .me()
+      .then((m) => {
+        setNetworks(m.networks);
+        setNetworkId((cur) => (m.networks.some((n) => n.id === cur) ? cur : (m.networks[0]?.id ?? '')));
+      })
+      .catch(() => undefined);
+  }, [api, loadSites]);
   const [view, setView] = useState<View>('aparelhos');
   const [devices, setDevices] = useState<Device[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -522,6 +545,9 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
             networks={networks}
             onRenameNetwork={() => setRenaming(true)}
             onAgents={() => setAgentsOpen(true)}
+            sites={sites}
+            onSitesMenu={loadSites}
+            onManageSites={() => setSitesOpen(true)}
             networkId={networkId}
             onNetwork={(id) => {
               setNetworkId(id);
@@ -572,6 +598,20 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
               setNetworks((list) => list.map((n) => (n.id === r.id ? { ...n, name: r.name } : n)));
               setRenaming(false);
             }}
+          />
+        )}
+        {sitesOpen && (
+          <SitesDialog
+            api={api}
+            currentId={networkId}
+            onChanged={sitesChanged}
+            onOpen={(id) => {
+              setNetworkId(id);
+              setProbeRunning(false);
+              setSelected(null);
+              setSitesOpen(false);
+            }}
+            onClose={() => setSitesOpen(false)}
           />
         )}
         {agentsOpen && network && (

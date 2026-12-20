@@ -1,0 +1,238 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/a190468/asm-discovery-docker/server/internal/authz"
+	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
+)
+
+// Gerenciar locais (Marco 2, PR 2). As rotas /api/sites valem também para
+// locais arquivados, então conferem o papel direto no banco (SiteRole) em vez
+// do RBAC da sessão, que só carrega os locais ativos.
+
+// Tamanhos máximos da ficha do local.
+const (
+	siteNameMax    = 64
+	siteContactMax = 200
+	siteAddressMax = 200
+	siteNotesMax   = 2000
+)
+
+// SitesResponse é o corpo de GET /api/sites.
+type SitesResponse struct {
+	Sites []inventory.Site `json:"sites"`
+	// CanCreate: só o owner cria locais.
+	CanCreate bool `json:"can_create"`
+}
+
+// siteRole devolve o papel do usuário no local {id}; escreve 404 e devolve
+// "" se ele não tem papel lá.
+func (a *app) siteRole(w http.ResponseWriter, r *http.Request) (string, bool) {
+	p := principalFrom(r.Context())
+	role, err := a.o.Inventory.SiteRole(r.Context(), p.ID, r.PathValue("id"))
+	if err != nil {
+		a.internal(w, "papel no local", err)
+		return "", false
+	}
+	if role == "" {
+		writeError(w, http.StatusNotFound, "not_found")
+		return "", false
+	}
+	return role, true
+}
+
+// siteAdmin exige papel admin no local {id} (404 sem papel, 403 sem admin).
+func (a *app) siteAdmin(w http.ResponseWriter, r *http.Request) bool {
+	role, ok := a.siteRole(w, r)
+	if !ok {
+		return false
+	}
+	if !authz.Role(role).Allows(authz.ActionManageNetwork) {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return false
+	}
+	return true
+}
+
+func (a *app) listSites(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	sites, err := a.o.Inventory.Sites(r.Context(), p.ID)
+	if err != nil {
+		a.internal(w, "listar locais", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, SitesResponse{Sites: sites, CanCreate: p.IsOwner})
+}
+
+func validSiteName(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	return s, s != "" && utf8.RuneCountInString(s) <= siteNameMax
+}
+
+// createSite: POST /api/sites {"name": "..."}. Só o owner.
+func (a *app) createSite(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	if !p.IsOwner {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	name, ok := validSiteName(body.Name)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "bad_name")
+		return
+	}
+	id, err := a.o.Inventory.CreateSite(r.Context(), name)
+	if err != nil {
+		a.internal(w, "criar local", err)
+		return
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: id, Action: "network.created",
+		TargetType: "network", TargetID: id, SourceIP: a.clientIP(r), Detail: map[string]any{"name": name}}); err != nil {
+		a.internal(w, "auditoria", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "name": name})
+}
+
+// updateSite: PUT /api/sites/{id} com a ficha inteira. Só admin do local.
+func (a *app) updateSite(w http.ResponseWriter, r *http.Request) {
+	if !a.siteAdmin(w, r) {
+		return
+	}
+	var d inventory.SiteDetails
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&d); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	var ok bool
+	if d.Name, ok = validSiteName(d.Name); !ok {
+		writeError(w, http.StatusBadRequest, "bad_name")
+		return
+	}
+	d.Contact, d.Address = strings.TrimSpace(d.Contact), strings.TrimSpace(d.Address)
+	if utf8.RuneCountInString(d.Contact) > siteContactMax || utf8.RuneCountInString(d.Address) > siteAddressMax ||
+		utf8.RuneCountInString(d.Notes) > siteNotesMax {
+		writeError(w, http.StatusBadRequest, "too_long")
+		return
+	}
+	p := principalFrom(r.Context())
+	id := r.PathValue("id")
+	old, err := a.o.Inventory.UpdateSite(r.Context(), id, d)
+	if err != nil {
+		a.internal(w, "gravar local", err)
+		return
+	}
+	changed := map[string]any{}
+	if old.Name != d.Name {
+		changed["name"] = map[string]string{"from": old.Name, "to": d.Name}
+	}
+	for k, v := range map[string][2]string{"contact": {old.Contact, d.Contact}, "address": {old.Address, d.Address}, "notes": {old.Notes, d.Notes}} {
+		if v[0] != v[1] {
+			changed[k] = true // só o fato: contato e notas podem ter dados pessoais
+		}
+	}
+	if len(changed) > 0 {
+		if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: id, Action: "network.update",
+			TargetType: "network", TargetID: id, SourceIP: a.clientIP(r), Detail: changed}); err != nil {
+			a.internal(w, "auditoria", err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "name": d.Name})
+}
+
+// archiveSite: PUT /api/sites/{id}/archived {"archived": true|false}.
+func (a *app) archiveSite(w http.ResponseWriter, r *http.Request) {
+	if !a.siteAdmin(w, r) {
+		return
+	}
+	var body struct {
+		Archived *bool `json:"archived"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil || body.Archived == nil {
+		writeError(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	p := principalFrom(r.Context())
+	id := r.PathValue("id")
+	err := a.o.Inventory.ArchiveSite(r.Context(), p.ID, id, *body.Archived)
+	if errors.Is(err, inventory.ErrLastSite) {
+		writeError(w, http.StatusConflict, "last_site")
+		return
+	}
+	if err != nil {
+		a.internal(w, "arquivar local", err)
+		return
+	}
+	action := "network.archived"
+	if !*body.Archived {
+		action = "network.unarchived"
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: id, Action: action,
+		TargetType: "network", TargetID: id, SourceIP: a.clientIP(r)}); err != nil {
+		a.internal(w, "auditoria", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "archived": *body.Archived})
+}
+
+// siteRouters: GET /api/sites/{id}/routers. Qualquer papel no local.
+func (a *app) siteRouters(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.siteRole(w, r); !ok {
+		return
+	}
+	list, err := a.o.Inventory.SiteRouters(r.Context(), r.PathValue("id"))
+	if err != nil {
+		a.internal(w, "roteadores do local", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"routers": list})
+}
+
+// setRouterNickname: PUT /api/sites/{id}/routers/{rid}/nickname {"nickname": "..."}.
+func (a *app) setRouterNickname(w http.ResponseWriter, r *http.Request) {
+	if !a.siteAdmin(w, r) {
+		return
+	}
+	var body struct {
+		Nickname string `json:"nickname"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	nick := strings.TrimSpace(body.Nickname)
+	if utf8.RuneCountInString(nick) > siteNameMax {
+		writeError(w, http.StatusBadRequest, "bad_name")
+		return
+	}
+	p := principalFrom(r.Context())
+	id, rid := r.PathValue("id"), r.PathValue("rid")
+	old, err := a.o.Inventory.SetRouterNickname(r.Context(), id, rid, nick)
+	if errors.Is(err, inventory.ErrRouterNotFound) {
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	}
+	if err != nil {
+		a.internal(w, "apelido do roteador", err)
+		return
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: id, Action: "router.nickname",
+		TargetType: "router", TargetID: rid, SourceIP: a.clientIP(r), Detail: map[string]any{"from": old, "to": nick}}); err != nil {
+		a.internal(w, "auditoria", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": rid, "nickname": nick})
+}

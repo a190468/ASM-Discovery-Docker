@@ -134,6 +134,42 @@ export interface AgentView {
   auto_scan_paused?: boolean;
 }
 
+/** Local (rede de cliente) em Gerenciar locais e no seletor. */
+export interface Site {
+  id: string;
+  name: string;
+  contact: string;
+  address: string;
+  notes: string;
+  archived: boolean;
+  /** Índice 0..6 na paleta SITE_COLORS. */
+  color: number;
+  role: Role;
+  routers: number;
+  devices: number;
+  last_scan_at?: string;
+  agents: number;
+  agents_online: number;
+}
+
+/** Roteador de um local (Gerenciar locais). */
+export interface SiteRouter {
+  id: string;
+  nickname?: string;
+  subnet?: string;
+  gateway_mac?: string;
+  gateway_ip?: string;
+  devices: number;
+  last_scan_at?: string;
+}
+
+export interface SiteDetails {
+  name: string;
+  contact: string;
+  address: string;
+  notes: string;
+}
+
 /** Convite de pareamento pendente (Agentes deste local). */
 export interface PairingToken {
   id: string;
@@ -962,6 +998,20 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     sessionLog: (net: string) => call<SessionLog>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/session-log`),
     agents: (net: string) =>
       call<{ agents: AgentView[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agents`).then((r) => r.agents),
+    sites: () => call<{ sites: Site[]; can_create: boolean }>(fetchFn, 'GET', '/api/sites'),
+    createSite: (name: string) => call<{ id: string; name: string }>(fetchFn, 'POST', '/api/sites', { name }),
+    updateSite: (id: string, d: SiteDetails) => call<{ id: string; name: string }>(fetchFn, 'PUT', `/api/sites/${encodeURIComponent(id)}`, d),
+    archiveSite: (id: string, archived: boolean) =>
+      call<{ id: string; archived: boolean }>(fetchFn, 'PUT', `/api/sites/${encodeURIComponent(id)}/archived`, { archived }),
+    siteRouters: (id: string) =>
+      call<{ routers: SiteRouter[] }>(fetchFn, 'GET', `/api/sites/${encodeURIComponent(id)}/routers`).then((r) => r.routers),
+    setRouterNickname: (id: string, router: string, nickname: string) =>
+      call<{ id: string; nickname: string }>(
+        fetchFn,
+        'PUT',
+        `/api/sites/${encodeURIComponent(id)}/routers/${encodeURIComponent(router)}/nickname`,
+        { nickname },
+      ),
     pairingInfo: (net: string) => call<PairingInfo>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agent-tokens`),
     issuePairingToken: (net: string, label: string, ttlHours: number) =>
       call<IssuedToken>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/agent-tokens`, { label, ttl_hours: ttlHours }),

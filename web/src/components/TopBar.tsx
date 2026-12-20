@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { NetworkRole } from '../api';
+import type { NetworkRole, Site } from '../api';
 import icAjustes from '../assets/topbar/ajustes.png';
 import icBug from '../assets/topbar/bug.png';
 import icEventos from '../assets/topbar/eventos.png';
@@ -9,6 +9,7 @@ import icSobre from '../assets/topbar/sobre.png';
 import icVarrer from '../assets/topbar/varrer.png';
 import { useLang } from '../i18n/i18n';
 import { networkLabel, type Filter } from '../model';
+import { AGENT_DOT, siteAgentState, siteColor } from '../sites';
 import { minutesText } from './ParamsDialog';
 
 export type TopBarItem = 'eventos' | 'fonte' | 'ajustes' | 'sobre' | 'bug';
@@ -23,6 +24,12 @@ interface Props {
   onRenameNetwork: () => void;
   /** Abre "Agentes deste local" (só quem tem network.manage vê a opção). */
   onAgents: () => void;
+  /** Locais (cor e agente de cada um); vazio enquanto carrega. */
+  sites?: Site[];
+  /** O menu do seletor abriu: o App relê os locais (estado dos agentes). */
+  onSitesMenu?: () => void;
+  /** Abre "Gerenciar locais". */
+  onManageSites: () => void;
   canScan: boolean;
   scanning: boolean;
   onScan: () => void;
@@ -92,7 +99,7 @@ export function TopBar(p: Props) {
     <header className="flex min-h-14 items-center gap-4 *:shrink-0 border-b border-[#DCDCE1] bg-[#FBFBFD] px-[22px] py-[13px]">
       <h1 className="text-[17px] font-bold text-[#1D1D1F]">{p.title}</h1>
 
-      <NetworkMenu networks={p.networks} current={current} netName={netName} onNetwork={p.onNetwork} onRename={p.onRenameNetwork} onAgents={p.onAgents} />
+      <NetworkMenu networks={p.networks} current={current} netName={netName} onNetwork={p.onNetwork} onRename={p.onRenameNetwork} onAgents={p.onAgents} sites={p.sites ?? []} onOpenMenu={p.onSitesMenu} onManage={p.onManageSites} />
 
       <button
         type="button"
@@ -241,8 +248,10 @@ export function TopBar(p: Props) {
 }
 
 /**
- * Seletor de rede ("local" da TopBarView): o botão abre um menu com as redes
- * e, para o admin da rede aberta, "Renomear esta rede…" e "Agentes deste local…".
+ * Seletor de local ("local" da TopBarView): o botão abre um menu com os locais
+ * (cor, agente online/offline), "Gerenciar locais…" e, para o admin do local
+ * aberto, "Renomear esta rede…" e "Agentes deste local…". Diferente da v0.8.5,
+ * não há "Aqui agora" nem "só leitura": todos os locais estão ao vivo.
  */
 function NetworkMenu({
   networks,
@@ -251,6 +260,9 @@ function NetworkMenu({
   onNetwork,
   onRename,
   onAgents,
+  sites,
+  onOpenMenu,
+  onManage,
 }: {
   networks: NetworkRole[];
   current: NetworkRole | undefined;
@@ -258,6 +270,9 @@ function NetworkMenu({
   onNetwork: (id: string) => void;
   onRename: () => void;
   onAgents: () => void;
+  sites: Site[];
+  onOpenMenu?: () => void;
+  onManage: () => void;
 }) {
   const { t, lang } = useLang();
   const [open, setOpen] = useState(false);
@@ -284,10 +299,16 @@ function NetworkMenu({
         aria-expanded={open}
         aria-label={`${t('Rede')}: ${netName}`}
         title={t('Rede aberta')}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          if (!open) onOpenMenu?.();
+          setOpen((o) => !o);
+        }}
         className="relative flex h-[30px] items-center gap-2 rounded-[5px] border border-[#D0D0D6] bg-white pr-7 pl-[6px] text-[12.5px] text-[#1D1D1F] hover:bg-[#F0F0F3]"
       >
-        <span className="flex h-5 w-5 items-center justify-center rounded-[3px] bg-[#1E7BFF] text-[11px] font-bold text-white">
+        <span
+          className="flex h-5 w-5 items-center justify-center rounded-[3px] text-[11px] font-bold text-white"
+          style={{ background: siteColor(sites.find((x) => x.id === current?.id)) }}
+        >
           {netName.slice(0, 1).toUpperCase()}
         </span>
         <span className="max-w-48 truncate">{netName}</span>
@@ -301,22 +322,44 @@ function NetworkMenu({
           aria-label={t('Rede')}
           className="absolute top-[34px] left-0 z-30 min-w-56 rounded-[10px] border border-[#D2D2D7] bg-white/95 p-1 shadow-xl backdrop-blur"
         >
-          {networks.map((n) => (
-            <button
-              key={n.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={n.id === current?.id}
-              className={item}
-              onClick={() => {
-                setOpen(false);
-                onNetwork(n.id);
-              }}
-            >
-              <span className="w-3 text-center">{n.id === current?.id ? '✓' : ''}</span>
-              <span className="truncate">{networkLabel(n, lang)}</span>
-            </button>
-          ))}
+          <div className="px-2 pt-1 pb-0.5 text-[10.5px] font-semibold tracking-wide text-[#8E8E93]">{t('LOCAIS')}</div>
+          {networks.map((n) => {
+            const s = sites.find((x) => x.id === n.id);
+            const st = s ? siteAgentState(s) : null;
+            const stText = st === 'online' ? t('Agente online') : st === 'offline' ? t('Agente offline') : st === 'none' ? t('Sem agente nesta rede') : '';
+            return (
+              <button
+                key={n.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={n.id === current?.id}
+                title={stText}
+                className={item}
+                onClick={() => {
+                  setOpen(false);
+                  onNetwork(n.id);
+                }}
+              >
+                <span className="w-3 text-center">{n.id === current?.id ? '✓' : ''}</span>
+                <span aria-hidden className="h-3.5 w-3.5 shrink-0 rounded-[3px]" style={{ background: siteColor(s) }} />
+                <span className="flex-1 truncate">{networkLabel(n, lang)}</span>
+                {st && <span aria-hidden className="ml-3 h-2 w-2 shrink-0 rounded-full" style={{ background: AGENT_DOT[st] }} />}
+              </button>
+            );
+          })}
+          <div className="mx-2 my-1 h-px bg-[#E5E5EA]" />
+          <button
+            type="button"
+            role="menuitem"
+            className={item}
+            onClick={() => {
+              setOpen(false);
+              onManage();
+            }}
+          >
+            <span className="w-3" />
+            {t('Gerenciar locais…')}
+          </button>
           {canRename && (
             <>
               <div className="mx-2 my-1 h-px bg-[#E5E5EA]" />

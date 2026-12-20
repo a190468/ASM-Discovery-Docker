@@ -108,7 +108,7 @@ func isGenericModel(s string) bool {
 	if strings.Trim(strings.TrimLeft(l, "v"), "0123456789.") == "" {
 		return true
 	}
-	for _, w := range strings.FieldsFunc(l, func(r rune) bool { return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')) }) {
+	for _, w := range strings.FieldsFunc(l, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') }) {
 		if !genericWords[w] {
 			return false
 		}

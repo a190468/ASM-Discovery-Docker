@@ -226,7 +226,7 @@ func (k *KEV) ByProduct(vendor string, models []string) []KEVEntry {
 func containsModel(product, model string) bool {
 	words := func(s string) []string {
 		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
-			return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
+			return (r < 'a' || r > 'z') && (r < '0' || r > '9')
 		})
 	}
 	p, m := words(product), words(model)

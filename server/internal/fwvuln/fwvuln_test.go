@@ -88,12 +88,12 @@ type fake struct {
 func newFake(t *testing.T) *fake {
 	f := &fake{}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.URL.Path == "/rest/json/cpes/2.0":
+		switch r.URL.Path {
+		case "/rest/json/cpes/2.0":
 			f.cpe.Add(1)
 			f.cpeQueries = append(f.cpeQueries, r.URL.Query().Get("keywordSearch"))
 			_, _ = w.Write([]byte(cpeBody))
-		case r.URL.Path == "/rest/json/cves/2.0":
+		case "/rest/json/cves/2.0":
 			f.cve.Add(1)
 			if !strings.HasPrefix(r.URL.Query().Get("virtualMatchString"), "cpe:2.3:o:tp-link:archer_c6_firmware") &&
 				!strings.HasPrefix(r.URL.Query().Get("virtualMatchString"), "cpe:2.3:h:tp-link:archer_c6") {
@@ -101,7 +101,7 @@ func newFake(t *testing.T) *fake {
 				return
 			}
 			_, _ = w.Write([]byte(cveBody))
-		case r.URL.Path == "/kev.json":
+		case "/kev.json":
 			f.kev.Add(1)
 			if f.kevFail.Load() {
 				http.Error(w, "x", http.StatusBadGateway)

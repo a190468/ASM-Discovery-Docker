@@ -50,6 +50,15 @@ type agentConfig struct {
 	HTTPSPublicPort string
 	// WebTLSDir: pasta do certificado próprio do cliente (ASM_WEB_TLS_DIR).
 	WebTLSDir string
+	// Chave mestra que cifra a chave da API da Anthropic no banco:
+	// ASM_MASTER_KEY_FILE (Docker secret ou arquivo montado) ou
+	// ASM_MASTER_KEY. Sem nenhuma, o servidor cria DataDir/keys/master.key.
+	MasterKeyFile string
+	MasterKey     string
+	// AnthropicKey: ANTHROPIC_API_KEY, usada quando não há chave guardada pela tela.
+	AnthropicKey string
+	// AnthropicBaseURL troca o endereço da API (ASM_ANTHROPIC_BASE_URL, só para testes).
+	AnthropicBaseURL string
 }
 
 func agentConfigFromEnv(getenv func(string) string) agentConfig {
@@ -63,6 +72,11 @@ func agentConfigFromEnv(getenv func(string) string) agentConfig {
 		SupportEmail:   getenv("ASM_SUPPORT_EMAIL"),
 		HTTPSAddr:      getenv("ASM_HTTPS_ADDR"),
 		WebTLSDir:      getenv("ASM_WEB_TLS_DIR"),
+
+		MasterKeyFile:    getenv("ASM_MASTER_KEY_FILE"),
+		MasterKey:        getenv("ASM_MASTER_KEY"),
+		AnthropicKey:     getenv("ANTHROPIC_API_KEY"),
+		AnthropicBaseURL: getenv("ASM_ANTHROPIC_BASE_URL"),
 	}
 	if c.HTTPSAddr == "" {
 		c.HTTPSAddr = defaultHTTPSAddr

@@ -20,6 +20,8 @@ import { IndicatorsView } from './components/IndicatorsView';
 import { RouterView } from './components/RouterView';
 import { ExportDialog } from './components/ExportDialog';
 import { VendorsDialog } from './components/VendorsDialog';
+import { AISettingsDialog } from './components/AISettingsDialog';
+import { UsageDialog } from './components/UsageDialog';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
 import { applyFont } from './fonts';
 import { DeviceList } from './components/DeviceList';
@@ -128,6 +130,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [riskKey, setRiskKey] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [vendorsOpen, setVendorsOpen] = useState(false);
+  const [usageOpen, setUsageOpen] = useState(false);
   const [vendorsFailed, setVendorsFailed] = useState(false);
   const [csvFormat, setCsvFormat] = useState<CsvFormat>('excel');
   const [riskChecking, setRiskChecking] = useState(false);
@@ -390,7 +393,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
       <Sidebar
         view={view}
         onView={setView}
-        onAction={(a) => (a === 'exportar' ? setExporting(true) : setVendorsOpen(true))}
+        onAction={(a) => (a === 'exportar' ? setExporting(true) : a === 'consumo' ? setUsageOpen(true) : setVendorsOpen(true))}
         total={total}
         newCount={newCount}
         agents={agents}
@@ -460,6 +463,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             }}
           />
         )}
+        {open === 'ajustes' && <AISettingsDialog api={api} onClose={() => setOpen(null)} onChanged={() => undefined} />}
+        {usageOpen && <UsageDialog api={api} networks={networks} networkId={networkId} onClose={() => setUsageOpen(false)} />}
         {open === 'fonte' && (
           <FontDialog font={font.family} size={font.size} onSave={(f, z) => void saveFont(f, z)} onClose={() => setOpen(null)} />
         )}

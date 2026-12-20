@@ -55,6 +55,10 @@ services:
       ASM_SUPPORT_EMAIL: ${ASM_SUPPORT_EMAIL:-}
       # Fuso que define o "dia" das visitas no painel Indicadores.
       TZ: ${TZ:-America/Sao_Paulo}
+      # Análise com Claude: chave mestra em arquivo (opcional; sem ela o servidor
+      # gera uma na pasta de dados) e chave da API pelo ambiente (opcional).
+      ASM_MASTER_KEY_FILE: ${ASM_MASTER_KEY_FILE:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       # CA interna (pki/) e chave de comando (keys/). Faça backup: perder este
       # volume obriga a parear os agentes de novo.

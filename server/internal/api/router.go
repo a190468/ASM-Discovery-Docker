@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/a190468/asm-discovery-docker/server/internal/agents"
+	"github.com/a190468/asm-discovery-docker/server/internal/ai"
 	"github.com/a190468/asm-discovery-docker/server/internal/authz"
 	"github.com/a190468/asm-discovery-docker/server/internal/control"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
@@ -54,6 +55,8 @@ type Options struct {
 	SupportEmail string
 	// Vendors é a base de fabricantes (Atualizar fabricantes). nil = rotas 503.
 	Vendors *vendors.Store
+	// AI é a análise com Claude (chave, níveis, Consumo). nil = rotas 503.
+	AI *ai.Service
 }
 
 // AgentLister é a parte do hub de agentes que a API consulta.
@@ -144,6 +147,13 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("POST /api/networks/{id}/merge-rejects", a.sameOrigin(a.authed(a.onNetwork(authz.ActionApproveDevices, a.rejectMerge))))
 	mux.HandleFunc("POST /api/devices/{id}/approval", a.sameOrigin(a.authed(a.setApproval)))
 	mux.HandleFunc("PUT /api/devices/{id}", a.sameOrigin(a.authed(a.editDevice)))
+	// Análise com Claude (Marco 5, PR 1): ajustes do servidor e Consumo da API.
+	mux.HandleFunc("GET /api/ai/settings", a.authed(a.aiGuard(a.aiSettings)))
+	mux.HandleFunc("PUT /api/ai/settings", a.sameOrigin(a.authed(a.aiOwner(a.setAISettings))))
+	mux.HandleFunc("PUT /api/ai/key", a.sameOrigin(a.authed(a.aiOwner(a.setAIKey))))
+	mux.HandleFunc("DELETE /api/ai/key", a.sameOrigin(a.authed(a.aiOwner(a.deleteAIKey))))
+	mux.HandleFunc("POST /api/ai/key/test", a.sameOrigin(a.authed(a.aiGuard(a.testAIKey))))
+	mux.HandleFunc("GET /api/ai/usage", a.authed(a.aiGuard(a.aiUsage)))
 	mux.HandleFunc("GET /api/ws", a.authed(a.uiWebSocket))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found")

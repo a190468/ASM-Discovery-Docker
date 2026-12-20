@@ -562,6 +562,62 @@ export interface Guide {
   client_hint?: string;
 }
 
+/** Texto nos dois idiomas, pronto no servidor. */
+export interface AIText {
+  pt: string;
+  en: string;
+}
+
+/** Nível da análise com Claude (Rápida, Padrão, Profunda). */
+export interface AILevel {
+  id: 'rapida' | 'padrao' | 'profunda';
+  model: string;
+  max_cves: number;
+  desc_len: number;
+  effort: string;
+  max_tokens: number;
+  out_guess: number;
+  fallback: boolean;
+  title: AIText;
+  summary: AIText;
+}
+
+/** Ajustes da análise com Claude (GET /api/ai/settings). */
+export interface AISettings {
+  enabled: boolean;
+  key_source: 'none' | 'db' | 'env';
+  key_masked?: string;
+  can_store: boolean;
+  vault_source?: 'file' | 'env' | 'generated';
+  vault_error?: string;
+  key_error?: boolean;
+  can_manage: boolean;
+  levels: AILevel[];
+  scan_model: string;
+  prices_date: string;
+  prices: { model: string; in: number; out: number }[];
+}
+
+/** Teste da chave (GET /v1/models na Anthropic, sem custo). */
+export interface AIKeyTest {
+  state: 'ok' | 'invalid' | 'error' | 'no_key';
+  status?: number;
+}
+
+export interface AIUsageTotal {
+  count: number;
+  cost_usd: number;
+}
+
+/** Consumo da API no mês corrente e últimos usos (GET /api/ai/usage). */
+export interface AIUsage {
+  month: string;
+  all: AIUsageTotal;
+  analysis: AIUsageTotal;
+  scan: AIUsageTotal;
+  recent: { at: string; kind: 'analise' | 'scan'; network_id?: string; device_name: string; model: string; cost_usd: number }[];
+}
+
 /** Endereço do relatório A4 de uma verificação (HTML autocontido do servidor). */
 export function guideReportURL(net: string, run: number | 'latest', lang: 'pt' | 'en', download = false): string {
   return `/api/networks/${encodeURIComponent(net)}/guide/runs/${run}/report?lang=${lang}` + (download ? '&download=1' : '');
@@ -697,6 +753,12 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     concludeGuide: (net: string, body: { technician: string; client: string; reason: string }) =>
       call<{ run: GuideRun; snapshot: Guide }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/guide/conclude`, body),
     guideRuns: (net: string) => call<{ runs: GuideRun[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/guide/runs`),
+    aiSettings: () => call<AISettings>(fetchFn, 'GET', '/api/ai/settings'),
+    setAIEnabled: (enabled: boolean) => call<AISettings>(fetchFn, 'PUT', '/api/ai/settings', { enabled }),
+    setAIKey: (key: string) => call<AISettings>(fetchFn, 'PUT', '/api/ai/key', { key }),
+    deleteAIKey: () => call<AISettings>(fetchFn, 'DELETE', '/api/ai/key', {}),
+    testAIKey: () => call<AIKeyTest>(fetchFn, 'POST', '/api/ai/key/test', {}),
+    aiUsage: (net?: string) => call<AIUsage>(fetchFn, 'GET', '/api/ai/usage' + (net ? `?network=${encodeURIComponent(net)}` : '')),
     rejectMerge: (net: string, a: string, b: string) =>
       call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/merge-rejects`, { a, b }),
   };

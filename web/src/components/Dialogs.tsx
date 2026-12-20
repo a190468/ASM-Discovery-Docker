@@ -23,7 +23,7 @@ export function Modal({ label, onClose, children, width = 440 }: { label: string
         aria-modal="true"
         aria-label={label}
         style={{ width }}
-        className="max-w-[calc(100vw-32px)] rounded-2xl bg-[#F5F5F7] p-6 shadow-2xl"
+        className="max-h-[calc(100vh-32px)] max-w-[calc(100vw-32px)] overflow-y-auto rounded-2xl bg-[#F5F5F7] p-6 shadow-2xl"
       >
         {children}
       </div>

@@ -76,7 +76,48 @@ export const extra: Record<string, string> = {
   diária: 'daily',
   Resumo: 'Summary',
   // Barra superior (botões da TopBarView).
-  'Ajustes da análise com Claude (chega com a análise por IA)': 'Claude analysis settings (arrives with AI analysis)',
+  'Ajustes da análise com Claude':
+    'Claude analysis settings',
+  'Essa chave não parece válida: cole a chave inteira, sem espaços.':
+    'That key doesn\'t look valid: paste the whole key, with no spaces.',
+  'O servidor está sem chave mestra para guardar a chave. Veja o aviso acima.':
+    'The server has no master key to store the key. See the warning above.',
+  'Só o dono do servidor muda estes ajustes.':
+    'Only the server owner can change these settings.',
+  'Na lista ou no Histórico, Analisar aparelho busca no NVD (o catálogo público de falhas conhecidas, as CVEs) o que existe para o fabricante e o modelo do aparelho. Antes de enviar, o ASM mostra exatamente o texto que vai para o Claude, e você pode editar. Nada sai sem o seu clique.':
+    'In the list or in History, Analyze device searches the NVD (the public catalog of known flaws, the CVEs) for the device\'s maker and model. Before sending, ASM shows exactly the text that goes to Claude, and you can edit it. Nothing leaves without your click.',
+  'A chave é da sua conta na Anthropic (crie em console.anthropic.com). Ela fica cifrada no servidor do ASM e nunca volta para a tela. Cada análise sai na sua conta, em geral de US$ 0,05 a 0,30; o Scan ativo, de US$ 0,20 a 1,50.':
+    'The key belongs to your Anthropic account (create it at console.anthropic.com). It is stored encrypted on the ASM server and never comes back to the screen. Each analysis is billed to your account, usually US$ 0.05 to 0.30; Active scan, US$ 0.20 to 1.50.',
+  'Ligada: os técnicos podem usar Analisar aparelho e Scan ativo, sempre revisando antes o que vai ser enviado.':
+    'On: technicians can use Analyze device and Active scan, always reviewing what will be sent first.',
+  'Desligada: nenhum dado da rede vai para a Anthropic.':
+    'Off: no network data goes to Anthropic.',
+  'Guardada no servidor, cifrada':
+    'Stored on the server, encrypted',
+  'Definida no servidor (ANTHROPIC_API_KEY)':
+    'Set on the server (ANTHROPIC_API_KEY)',
+  'A chave guardada não abre com a chave mestra atual do servidor (ela foi trocada). Cole a chave da API de novo.':
+    'The stored key can\'t be opened with the server\'s current master key (it was changed). Paste the API key again.',
+  'O servidor está sem chave mestra, então não dá para guardar a chave por aqui. Defina ASM_MASTER_KEY_FILE (ou ASM_MASTER_KEY, com 32 caracteres ou mais) no servidor e reinicie, ou ponha a chave em ANTHROPIC_API_KEY no arquivo .env.':
+    'The server has no master key, so the key can\'t be stored from here. Set ASM_MASTER_KEY_FILE (or ASM_MASTER_KEY, 32 characters or more) on the server and restart, or put the key in ANTHROPIC_API_KEY in the .env file.',
+  'Guardar assim mesmo':
+    'Store anyway',
+  'Guardar chave':
+    'Store key',
+  'A chave mestra que cifra esta chave foi criada pelo servidor na pasta de dados. Para guardá-la separada dos backups do banco, use ASM_MASTER_KEY_FILE.':
+    'The master key that encrypts this key was created by the server in the data folder. To keep it apart from database backups, use ASM_MASTER_KEY_FILE.',
+  'Testar chave':
+    'Test key',
+  'Níveis da análise e preço de cada modelo':
+    'Analysis levels and price of each model',
+  'Preço em dólar por milhão de tokens enviados / recebidos. Token é um pedaço de texto de 3 a 4 letras; uma análise usa poucos milhares. Tabela de ':
+    'Price in dollars per million tokens sent / received. A token is a piece of text of 3 to 4 letters; an analysis uses a few thousand. Table from ',
+  'Todas as redes':
+    'All networks',
+  '(atual)':
+    '(current)',
+  'Valores estimados pelos tokens de cada resposta e pelo preço do modelo que respondeu. Recusas e respostas cortadas também são cobradas e entram aqui. A Anthropic não informa o saldo pela API.':
+    'Amounts estimated from each response\'s tokens and the price of the model that answered. Refusals and cut-off responses are billed too and are counted here. Anthropic doesn\'t report the balance through the API.',
   'Rede aberta': 'Open network',
   Ferramentas: 'Tools',
   'Fonte do sistema': 'System font',

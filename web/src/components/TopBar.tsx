@@ -77,8 +77,7 @@ export function TopBar(p: Props) {
     {
       key: 'ajustes',
       icon: icAjustes,
-      tip: t('Ajustes da análise com Claude (chega com a análise por IA)'),
-      disabled: true,
+      tip: t('Ajustes da análise com Claude'),
     },
     { key: 'sobre', icon: icSobre, tip: t('Sobre o ASM - Discovery') },
     { key: 'bug', icon: icBug, tip: t('Relatar um problema') },

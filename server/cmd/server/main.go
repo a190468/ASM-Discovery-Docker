@@ -113,6 +113,7 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 		logger.Warn("nenhum usuário cadastrado: crie o administrador com scripts/primeiro-acesso.sh " +
 			"(ou `asm-server admin create`) antes de entrar na interface web")
 	}
+	aiSvc := setupAI(db, ac, logger)
 	broker := control.NewBroker()
 	ctrl := control.New(engine, broker, logger)
 
@@ -147,6 +148,7 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 		TrustProxy:   ac.TrustProxy,
 		SupportEmail: ac.SupportEmail,
 		Vendors:      vend,
+		AI:           aiSvc,
 	}
 	if hub != nil {
 		opts.Agents = hub

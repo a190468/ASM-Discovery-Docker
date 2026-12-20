@@ -460,4 +460,32 @@ export const extra: Record<string, string> = {
     "The app searches the NVD for the known flaws of the vendor and model, shows exactly what it will send and only sends it to Claude after your click.",
   'Selecione um aparelho na lista e clique em Analisar aparelho de novo.': 'Select a device in the list and click Analyze device again.',
   'Análise de vulnerabilidade: ': 'Vulnerability analysis: ',
+  'Ainda não foi sondado.': 'Not probed yet.',
+  'Descobre quais serviços cada aparelho deixa abertos na rede.': 'Finds which services each device leaves open on the network.',
+  'Esse aparelho está offline agora.': 'This device is offline right now.',
+  'Esse aparelho não está online agora. Faça uma varredura e tente de novo.':
+    'This device is not online right now. Run a scan and try again.',
+  'Não por si só. Veja em Riscos da rede quais merecem atenção e o que fazer.':
+    'Not by itself. See Network risks for which ones need attention and what to do.',
+  'O QUE SONDAR': 'WHAT TO PROBE',
+  'O que acontece: ': 'What happens: ',
+  'Porta aberta é problema? ': 'Is an open port a problem? ',
+  'Quanto demora: ': 'How long it takes: ',
+  'Recomendado na primeira visita ao cliente.': 'Recommended on the first visit to a customer.',
+  'Selecione um aparelho online na lista para sondar só ele.': 'Select an online device in the list to probe only that one.',
+  'Seu papel nesta rede não permite sondar portas.': 'Your role on this network does not allow probing ports.',
+  'Sondagem concluída. As portas abertas já aparecem na lista de aparelhos.':
+    'Probing finished. The open ports already show in the device list.',
+  'Sondando...': 'Probing...',
+  'Sondar agora': 'Probe now',
+  'Sondar de novo': 'Probe again',
+  'Só o aparelho selecionado': 'Only the selected device',
+  'Só o selecionado: ': 'Only the selected one: ',
+  'Todos os aparelhos online': 'All online devices',
+  'alguns minutos. Pode fechar esta janela: a sondagem continua e as portas aparecem na lista de aparelhos.':
+    'a few minutes. You can close this window: probing goes on and the ports show up in the device list.',
+  'portas abertas até agora': 'open ports so far',
+  'Última sondagem: ': 'Last probe: ',
+  'o agente tenta 94 portas TCP e 10 UDP comuns em casa. Só testa se a porta responde: não manda senha nem muda nada no aparelho.':
+    'the agent tries 94 TCP and 10 UDP ports common at home. It only checks whether the port answers: it sends no password and changes nothing on the device.',
 };

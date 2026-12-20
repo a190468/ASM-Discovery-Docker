@@ -397,6 +397,35 @@ func (e *Engine) ProbeTargets(ctx context.Context, agentID string, maxAge time.D
 	return out, rows.Err()
 }
 
+// ManualProbeTargets devolve os IPs para a sondagem pedida pela tela "Sondar
+// portas": todos os aparelhos online cobertos pelo agente, sem olhar a idade
+// da última sondagem (como o SidebarProbe da v0.8.5, full=True). Com deviceID,
+// só aquele aparelho, se estiver online e coberto pelo agente.
+func (e *Engine) ManualProbeTargets(ctx context.Context, agentID, deviceID string) ([]string, error) {
+	q := `SELECT d.current_ip FROM devices d
+		WHERE d.merged_into IS NULL AND d.current_ip IS NOT NULL AND d.presence_state IN ('new','online')
+		  AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)`
+	args := []any{agentID}
+	if deviceID != "" {
+		q += ` AND d.id = ?`
+		args = append(args, deviceID)
+	}
+	rows, err := e.db.QueryContext(ctx, q+` ORDER BY d.current_ip`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []string{}
+	for rows.Next() {
+		var ip string
+		if err := rows.Scan(&ip); err != nil {
+			return nil, err
+		}
+		out = append(out, ip)
+	}
+	return out, rows.Err()
+}
+
 func firstNonEmpty(a, b string) string {
 	if a != "" {
 		return a

@@ -331,3 +331,18 @@ func TestScanWithoutAgentAndAudit(t *testing.T) {
 		t.Fatalf("varrer de outro site: %d", rec.Code)
 	}
 }
+
+func TestProbeWithoutAgent(t *testing.T) {
+	env := newAPI(t, true, func(o *Options) {})
+	c := env.login("admin", adminPass)
+	rec := env.do(http.MethodPost, "/api/networks/net_default/probe", `{"device_id":""}`, withCookie(c))
+	if rec.Code != http.StatusConflict || decode[map[string]string](t, rec)["error"] != "no_agent" {
+		t.Fatalf("sondar sem agente: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := env.do(http.MethodPost, "/api/networks/net_default/probe", `{`, withCookie(c)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("json ruim: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPost, "/api/networks/net_default/probe", "{}", withCookie(c), withHeader("Origin", "https://evil.example")); rec.Code != http.StatusForbidden {
+		t.Fatalf("sondar de outro site: %d", rec.Code)
+	}
+}

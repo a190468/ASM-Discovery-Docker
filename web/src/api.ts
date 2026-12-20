@@ -749,6 +749,13 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     agents: (net: string) =>
       call<{ agents: AgentView[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agents`).then((r) => r.agents),
     scan: (net: string) => call<{ scans: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/scan`, {}),
+    probe: (net: string, deviceId: string) =>
+      call<{ probes: { agent_id: string; probe_id: string; targets: number }[] }>(
+        fetchFn,
+        'POST',
+        `/api/networks/${encodeURIComponent(net)}/probe`,
+        deviceId ? { device_id: deviceId } : {},
+      ),
     history: (device: string, period: '24h' | '7d') =>
       call<{ lines: HistoryLine[] }>(fetchFn, 'GET', `/api/devices/${encodeURIComponent(device)}/history?period=${period}`).then(
         (r) => r.lines,

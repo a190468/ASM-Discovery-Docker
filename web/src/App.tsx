@@ -23,6 +23,7 @@ import { VendorsDialog } from './components/VendorsDialog';
 import { AISettingsDialog } from './components/AISettingsDialog';
 import { UsageDialog } from './components/UsageDialog';
 import { AnalysisDialog } from './components/AnalysisDialog';
+import { ProbeDialog } from './components/ProbeDialog';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
 import { applyFont } from './fonts';
 import { DeviceList } from './components/DeviceList';
@@ -117,6 +118,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [guideStep, setGuideStep] = useState(1);
   const [sessionLog, setSessionLog] = useState<SessionLogData | null>(null);
   const [probeProgress, setProbeProgress] = useState<ProbeProgress | null>(null);
+  const [probeRunning, setProbeRunning] = useState(false);
+  const [probeOpen, setProbeOpen] = useState(false);
   const [open, setOpen] = useState<TopBarItem | null>(null);
   const [eventCount, setEventCount] = useState(0);
   const [about, setAbout] = useState<About | null>(null);
@@ -267,10 +270,17 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
         setRiskKey((k) => k + 1);
         return;
       }
-      if (e.type === 'probe_progress' && e.total) {
-        setProbeProgress({ done: e.done ?? 0, total: e.total });
+      if (e.type === 'probe_started') {
+        setProbeRunning(true);
+        setProbeProgress(null);
         return;
       }
+      if (e.type === 'probe_progress' && e.total) {
+        setProbeRunning(true);
+        setProbeProgress({ done: e.done ?? 0, total: e.total, open: e.open ?? 0 });
+        return;
+      }
+      if (e.type === 'probe_finished') setProbeRunning(false);
       if (e.type === 'probe_finished' || e.type === 'scan_started') setProbeProgress(null);
       if (e.type === 'scan_finished') setScanning(false);
       if (e.type === 'scan_finished' || e.type === 'probe_finished' || e.type === 'agent_status') void load();
@@ -413,6 +423,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
           if (a === 'exportar') setExporting(true);
           else if (a === 'consumo') setUsageOpen(true);
           else if (a === 'analisar') analyze(selected);
+          else if (a === 'probe') setProbeOpen(true);
           else setVendorsOpen(true);
         }}
         total={total}
@@ -437,6 +448,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             networkId={networkId}
             onNetwork={(id) => {
               setNetworkId(id);
+              setProbeRunning(false);
               setSelected(null);
             }}
             canScan={network.can.includes('scan.run')}
@@ -485,6 +497,22 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
           />
         )}
         {open === 'ajustes' && <AISettingsDialog api={api} onClose={() => setOpen(null)} onChanged={() => undefined} />}
+        {probeOpen && (
+          <ProbeDialog
+            api={api}
+            networkId={networkId}
+            devices={devices}
+            selected={selected}
+            selectedName={(() => {
+              const d = devices.find((x) => x.id === selected);
+              return d ? displayName(d, lang).text : '';
+            })()}
+            canRun={network.can.includes('scan.run')}
+            running={probeRunning}
+            progress={probeProgress}
+            onClose={() => setProbeOpen(false)}
+          />
+        )}
         {analyzing && (
           <AnalysisDialog
             api={api}

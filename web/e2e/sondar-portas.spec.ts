@@ -1,0 +1,35 @@
+import { expect, test } from '@playwright/test';
+
+const user = process.env.E2E_USER ?? 'admin';
+const password = process.env.E2E_PASSWORD ?? 'senha-e2e-123';
+const shots = process.env.E2E_SHOTS_DIR;
+
+// Prints para revisão saem em 2x.
+test.use({ deviceScaleFactor: shots ? 2 : 1 });
+
+// O E2E não tem agente conectado: a janela explica, deixa escolher e o pedido
+// volta "nenhum agente" (o envio ao agente é testado em Go, control_test.go).
+test('sondar portas: janela explica, escolhe todos ou o selecionado e pede ao servidor', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Usuário').fill(user);
+  await page.getByLabel('Senha').fill(password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+  await expect(page.locator('[data-ip="192.168.50.12"]')).toBeVisible();
+
+  await page.locator('[data-ip="192.168.50.12"]').click();
+  await page.getByRole('button', { name: 'Sondar portas', exact: true }).click();
+  const dlg = page.getByRole('dialog', { name: 'Sondar portas' });
+  await expect(dlg.getByText(/não manda senha nem muda nada no aparelho/)).toBeVisible();
+  await expect(dlg.getByText(/^Todos os aparelhos online \(\d+\)$/)).toBeVisible();
+  const one = dlg.getByLabel(/Só o selecionado: MacBook-Pro/);
+  await expect(one).toBeEnabled();
+  await one.check();
+  if (shots) await page.screenshot({ path: `${shots}/sondar-janela.png` });
+
+  const req = page.waitForRequest((r) => r.url().endsWith('/api/networks/net_default/probe') && r.method() === 'POST');
+  await dlg.getByRole('button', { name: 'Sondar agora' }).click();
+  expect((await req).postDataJSON()).toHaveProperty('device_id');
+  await expect(dlg.getByText('Nenhum agente conectado nesta rede.')).toBeVisible();
+  await dlg.getByRole('button', { name: 'Fechar' }).click();
+  await expect(dlg).toBeHidden();
+});

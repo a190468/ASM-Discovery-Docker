@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -132,6 +134,50 @@ func (a *app) runScan(w http.ResponseWriter, r *http.Request) {
 		a.o.Logger.Error("auditoria de scan.requested", "err", err)
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"scans": reqs})
+}
+
+// probeNow: POST /api/networks/{id}/probe {"device_id": opcional}, a tela
+// "Sondar portas". Sem device_id, sonda todos os aparelhos online da rede.
+func (a *app) probeNow(w http.ResponseWriter, r *http.Request) {
+	netID := r.PathValue("id")
+	p := principalFrom(r.Context())
+	var body struct {
+		DeviceID string `json:"device_id"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_json")
+			return
+		}
+	}
+	if a.o.Control == nil {
+		writeError(w, http.StatusConflict, "no_agent")
+		return
+	}
+	reqs, err := a.o.Control.ProbeNow(r.Context(), netID, body.DeviceID)
+	switch {
+	case errors.Is(err, control.ErrNoAgent):
+		writeError(w, http.StatusConflict, "no_agent")
+		return
+	case errors.Is(err, control.ErrNoTargets):
+		writeError(w, http.StatusConflict, "no_targets")
+		return
+	case errors.Is(err, control.ErrProbeRunning):
+		writeError(w, http.StatusConflict, "probe_running")
+		return
+	case err != nil:
+		a.internal(w, "sondar portas", err)
+		return
+	}
+	detail := map[string]any{"probes": reqs}
+	if body.DeviceID != "" {
+		detail["device_id"] = body.DeviceID
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: netID, Action: "probe.requested",
+		TargetType: "network", TargetID: netID, SourceIP: a.clientIP(r), Detail: detail}); err != nil {
+		a.o.Logger.Error("auditoria de probe.requested", "err", err)
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"probes": reqs})
 }
 
 // HistoryLine é uma linha da linha do tempo de um aparelho. text está em

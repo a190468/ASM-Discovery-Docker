@@ -65,6 +65,7 @@ flowchart TD
 > - **Shodan InternetDB:** consultado pelo **`asm-server`** com o IP público que o agente trouxe, e só se o admin da rede consentiu (`inet_consent`, como na v0.8.5). Revisão 2.14: antes estava no agente; mudou para o agente só falar com o ipify e o servidor decidir, pelo consentimento auditado, se o IP sai.
 > - **NVD & Anthropic API:** executados pelo **`asm-server`**, após higienização de IPs/MACs e (no caso de *Analisar aparelho*) aprovação explícita do texto editável na tela *"Revisar o que vai para a Anthropic"*.
 > - **Firmware do roteador × CVE/KEV (revisão 2.38):** também no **`asm-server`**, e só depois que o técnico confirma a janela que mostra o que vai sair: o nome do modelo para o NVD e o download anônimo do catálogo KEV da CISA (decisão do André, 2026-12-20: "perguntar antes de sair"). A versão do firmware não sai; a comparação é local.
+> - **Lista para o firewall do cliente:** todos os destinos de saída, quem acessa, quando e com qual trava estão no README, em *Acesso à internet (firewall)* (revisão 2.39).
 
 > **Pré-requisito de implantação:** o agente exige um host Linux com acesso L2 à rede monitorada (bare metal, VM em bridge ou Raspberry Pi). O `asm-server` pode rodar em qualquer host Docker.
 
@@ -798,6 +799,7 @@ flowchart LR
 | 2.26 | 2026-12-19 | Atualizar fabricantes: base OUI movida para `proto/oui` (agente e servidor), §2 e §3.3 descrevem o download com permissão (IEEE, reserva do projeto), a importação de arquivo, a validação e o recálculo; auditoria `oui.update`. Sem migration. |
 | 2.27 | 2026-12-19 | Atualizar fabricantes automaticamente a cada 15 dias (§3.3): interruptor ligado por padrão, nova tentativa em 1 dia após falha, selo *falhou* na barra lateral, auditoria `oui.auto` e `oui.update_failed`. Sem migration. |
 | 2.28 | 2026-12-19 | Guia: selo e faixa de retorno verdes só com 10/10; com pendência ficam laranja (decisão do André). |
+| 2.39 | 2026-12-20 | README ganha *Acesso à internet (firewall)*: destinos de saída do servidor e do agente, para quê, quando saem, trava e o que é enviado; §2 aponta para lá. Sem mudança de código. |
 | 2.38 | 2026-12-20 | Firmware do roteador × CVE (NVD) e KEV (CISA): §2 acrescenta o KEV e a confirmação antes de sair; §3.3 descreve `fwvuln`, as rotas `router/firmware` e `router/vulns(/preview)`, os estados, os achados `router_kev`/`router_cve` e o selo KEV no Analisar e no Shodan; §8 marca o item. Sem migration: `SETTINGS` (`router_fw.*`, `router_vulns.*`) e `NVD_CACHE` (`cpe:*`, `cves-cpe:*`, `kev:catalog`). `ASM_KEV_URL` só para testes. |
 | 2.37 | 2026-12-20 | Indicadores por semana (segunda a domingo) em vez de por dia: §3.3 descreve o agrupamento na leitura (estado = última foto da semana, resolvidos/novos somados), 8 semanas no painel; §8 atualizado. Sem migration. |
 | 2.36 | 2026-12-20 | §3.2: janela *Portas de cada modo* no Sondar portas, campo `group` no catálogo e `web/src/probePorts.json` conferido pelo `TestWebPortList`. |

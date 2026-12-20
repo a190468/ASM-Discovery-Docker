@@ -5,6 +5,8 @@ import { translate, type Lang } from './i18n/i18n';
 export interface ProbeProgress {
   done: number;
   total: number;
+  /** Portas abertas achadas até agora. */
+  open?: number;
 }
 
 function secs(ms: number, lang: Lang): string {

@@ -48,6 +48,7 @@ const layout: string[] = [
 const enabled = new Set<string>([
   'aparelhos',
   'indicadores',
+  'probe',
   'historico',
   'autorizados',
   'riscos',
@@ -57,8 +58,8 @@ const enabled = new Set<string>([
   'guia',
 ]);
 /** Itens que abrem uma janela em vez de trocar a tela. */
-export type SidebarAction = 'exportar' | 'oui' | 'consumo' | 'analisar';
-const actions = new Set<string>(['exportar', 'oui', 'consumo', 'analisar']);
+export type SidebarAction = 'exportar' | 'oui' | 'consumo' | 'analisar' | 'probe';
+const actions = new Set<string>(['exportar', 'oui', 'consumo', 'analisar', 'probe']);
 
 /** Ícones da SidebarView.IconData do original (PNG 2x, desenhados a 18 px). */
 const icons: Record<string, string> = {

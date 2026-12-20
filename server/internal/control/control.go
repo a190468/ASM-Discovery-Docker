@@ -43,6 +43,7 @@ type Control struct {
 	hub     Sender
 	base    proto.Policy
 	pending map[string]time.Time // scan_id pedido pela UI → quando
+	probing map[string]time.Time // agent_id com sondagem de portas em andamento → início
 
 	inetURL    string       // InternetDB (vazio = InternetDBURL)
 	inetClient *http.Client // nil = cliente padrão com timeout
@@ -54,7 +55,7 @@ func New(engine *inventory.Engine, broker *Broker, log *slog.Logger) *Control {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Control{engine: engine, broker: broker, log: log, now: time.Now, pending: map[string]time.Time{}}
+	return &Control{engine: engine, broker: broker, log: log, now: time.Now, pending: map[string]time.Time{}, probing: map[string]time.Time{}}
 }
 
 // SetHub liga o hub de agentes.
@@ -234,6 +235,9 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 		return false, nil
 	}
 	if r.Kind == proto.KindProbe {
+		c.mu.Lock()
+		delete(c.probing, agentID)
+		c.mu.Unlock()
 		c.broker.Publish(Event{Type: EventProbeFinished, NetworkID: netID, AgentID: agentID, ProbeID: ids.ProbeID})
 		return false, nil
 	}
@@ -267,13 +271,115 @@ func (c *Control) probeAfterScan(ctx context.Context, netID, agentID string) {
 	if h == nil {
 		return
 	}
+	if c.isProbing(agentID) {
+		return
+	}
 	probeID := proto.NewID("probe")
 	if _, err := h.Send(ctx, agentID, proto.TypeProbePorts, proto.ProbePorts{ProbeID: probeID, Targets: targets}); err != nil {
 		c.log.Warn("PROBE_PORTS não enviado", "agent_id", agentID, "err", err)
 		return
 	}
+	c.markProbing(agentID)
 	c.log.Info("sondagem de portas pedida após varredura", "agent_id", agentID, "probe_id", probeID, "targets", len(targets))
-	c.broker.Publish(Event{Type: EventProbeStarted, NetworkID: netID, AgentID: agentID, ProbeID: probeID})
+	c.broker.Publish(Event{Type: EventProbeStarted, NetworkID: netID, AgentID: agentID, ProbeID: probeID, Total: len(targets)})
+}
+
+// probeTTL: sem resultado depois disto, a sondagem é dada como perdida (o
+// agente caiu no meio) e uma nova pode ser pedida.
+const probeTTL = 15 * time.Minute
+
+func (c *Control) isProbing(agentID string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t, ok := c.probing[agentID]
+	return ok && c.now().Sub(t) < probeTTL
+}
+
+func (c *Control) markProbing(agentID string) {
+	c.mu.Lock()
+	c.probing[agentID] = c.now()
+	c.mu.Unlock()
+}
+
+// ErrNoTargets indica que não há aparelho online para sondar (nenhuma
+// varredura ainda, ou o aparelho escolhido está offline).
+var ErrNoTargets = errors.New("nenhum aparelho online para sondar")
+
+// ErrProbeRunning indica que já há sondagem de portas em andamento.
+var ErrProbeRunning = errors.New("sondagem de portas já em andamento")
+
+// ProbeRequest é uma sondagem de portas enviada a um agente.
+type ProbeRequest struct {
+	AgentID string `json:"agent_id"`
+	ProbeID string `json:"probe_id"`
+	Targets int    `json:"targets"`
+}
+
+// ProbeNow é o "Sondar portas" da tela: manda PROBE_PORTS aos agentes
+// conectados da rede com todos os aparelhos online (deviceID vazio) ou só
+// deviceID. Não olha a idade da última sondagem.
+func (c *Control) ProbeNow(ctx context.Context, networkID, deviceID string) ([]ProbeRequest, error) {
+	h := c.sender()
+	if h == nil {
+		return nil, ErrNoAgent
+	}
+	connected := map[string]bool{}
+	for _, a := range h.List() {
+		if a.Connected {
+			connected[a.ID] = true
+		}
+	}
+	list, err := c.engine.NetworkAgents(ctx, networkID)
+	if err != nil {
+		return nil, err
+	}
+	type job struct {
+		agentID string
+		targets []string
+	}
+	var jobs []job
+	anyAgent, running := false, false
+	for _, a := range list {
+		if !connected[a.ID] {
+			continue
+		}
+		anyAgent = true
+		targets, err := c.engine.ManualProbeTargets(ctx, a.ID, deviceID)
+		if err != nil {
+			return nil, err
+		}
+		if len(targets) == 0 {
+			continue
+		}
+		if c.isProbing(a.ID) {
+			running = true
+			continue
+		}
+		jobs = append(jobs, job{a.ID, targets})
+	}
+	switch {
+	case !anyAgent:
+		return nil, ErrNoAgent
+	case len(jobs) == 0 && running:
+		return nil, ErrProbeRunning
+	case len(jobs) == 0:
+		return nil, ErrNoTargets
+	}
+	var out []ProbeRequest
+	for _, j := range jobs {
+		probeID := proto.NewID("probe")
+		if _, err := h.Send(ctx, j.agentID, proto.TypeProbePorts, proto.ProbePorts{ProbeID: probeID, Targets: j.targets}); err != nil {
+			c.log.Warn("PROBE_PORTS não enviado", "agent_id", j.agentID, "err", err)
+			continue
+		}
+		c.markProbing(j.agentID)
+		out = append(out, ProbeRequest{AgentID: j.agentID, ProbeID: probeID, Targets: len(j.targets)})
+		c.broker.Publish(Event{Type: EventProbeStarted, NetworkID: networkID, AgentID: j.agentID, ProbeID: probeID, Total: len(j.targets)})
+	}
+	if len(out) == 0 {
+		return nil, ErrNoAgent
+	}
+	return out, nil
 }
 
 // ProbeProgress implementa agents.ProgressSink: repassa o andamento da

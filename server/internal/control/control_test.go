@@ -285,3 +285,83 @@ func TestCheckRouter(t *testing.T) {
 		t.Fatalf("roteador desconhecido: %v", err)
 	}
 }
+
+// "Sondar portas" da tela: todos os online ou só um aparelho, sem olhar a
+// idade da última sondagem; uma segunda sondagem espera a primeira acabar.
+func TestProbeNow(t *testing.T) {
+	ctx := context.Background()
+	c, e, b := setup(t)
+	hub := &fakeHub{connected: []string{devseed.AgentID}}
+	c.SetHub(hub)
+	if err := e.AgentEnrolled(ctx, devseed.AgentID, "pi", "t", ""); err != nil {
+		t.Fatal(err)
+	}
+	// Sem varredura ainda: nada para sondar.
+	if _, err := c.ProbeNow(ctx, "net_default", ""); !errors.Is(err, ErrNoTargets) {
+		t.Fatalf("sem varredura: %v", err)
+	}
+	sr := proto.ScanResult{Scopes: []proto.ScanScope{{Interface: "eth0", Subnet: "192.168.9.0/24",
+		AgentIP: "192.168.9.2", GatewayIP: "192.168.9.1", GatewayMAC: "00:11:22:33:44:55", Swept: true,
+		Devices: []proto.ScanDevice{{IP: "192.168.9.1", MAC: "00:11:22:33:44:55", IsGateway: true, Sources: []string{proto.SourceARPSweep}},
+			{IP: "192.168.9.5", MAC: "00:11:22:33:44:66", Sources: []string{proto.SourceARPSweep}}}}}}
+	data, _ := json.Marshal(sr)
+	// Rodada antiga (não dispara a sondagem automática).
+	if _, err := c.Ingest(ctx, devseed.AgentID, &proto.Result{ResultID: "res_1", Kind: proto.KindScan,
+		ObservedAt: time.Now().Add(-time.Hour).UnixMilli(), Data: data}); err != nil {
+		t.Fatal(err)
+	}
+	sub := b.Subscribe([]string{"net_default"})
+	defer sub.Close()
+
+	reqs, err := c.ProbeNow(ctx, "net_default", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reqs) != 1 || reqs[0].Targets != 2 {
+		t.Fatalf("pedidos = %+v", reqs)
+	}
+	if ev := <-sub.C; ev.Type != EventProbeStarted || ev.ProbeID != reqs[0].ProbeID || ev.Total != 2 {
+		t.Fatalf("evento = %+v", ev)
+	}
+	if _, err := c.ProbeNow(ctx, "net_default", ""); !errors.Is(err, ErrProbeRunning) {
+		t.Fatalf("segunda sondagem: %v", err)
+	}
+	// Resultado da sondagem libera a próxima.
+	pd, _ := json.Marshal(proto.ProbeResult{ProbeID: reqs[0].ProbeID, StartedAt: time.Now().UnixMilli(), FinishedAt: time.Now().UnixMilli()})
+	if _, err := c.Ingest(ctx, devseed.AgentID, &proto.Result{ResultID: "res_2", Kind: proto.KindProbe,
+		ObservedAt: time.Now().UnixMilli(), Data: pd}); err != nil {
+		t.Fatal(err)
+	}
+	devs, err := e.ManualProbeTargets(ctx, devseed.AgentID, "")
+	if err != nil || len(devs) != 2 {
+		t.Fatalf("alvos = %v %v", devs, err)
+	}
+	list, err := e.Devices(ctx, "net_default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var devID string
+	for _, d := range list {
+		if d.IP == "192.168.9.5" {
+			devID = d.ID
+		}
+	}
+	reqs, err = c.ProbeNow(ctx, "net_default", devID)
+	if err != nil || len(reqs) != 1 || reqs[0].Targets != 1 {
+		t.Fatalf("só um aparelho: %+v %v", reqs, err)
+	}
+	last := hub.sent[len(hub.sent)-1].payload.(proto.ProbePorts)
+	if len(last.Targets) != 1 || last.Targets[0] != "192.168.9.5" {
+		t.Fatalf("alvos enviados = %v", last.Targets)
+	}
+	c.mu.Lock()
+	delete(c.probing, devseed.AgentID)
+	c.mu.Unlock()
+	if _, err := c.ProbeNow(ctx, "net_default", "dev_inexistente"); !errors.Is(err, ErrNoTargets) {
+		t.Fatalf("aparelho inexistente: %v", err)
+	}
+	hub.connected = nil
+	if _, err := c.ProbeNow(ctx, "net_default", ""); !errors.Is(err, ErrNoAgent) {
+		t.Fatalf("sem agente: %v", err)
+	}
+}

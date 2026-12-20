@@ -22,6 +22,7 @@ import { ExportDialog } from './components/ExportDialog';
 import { VendorsDialog } from './components/VendorsDialog';
 import { AISettingsDialog } from './components/AISettingsDialog';
 import { UsageDialog } from './components/UsageDialog';
+import { AnalysisDialog } from './components/AnalysisDialog';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
 import { applyFont } from './fonts';
 import { DeviceList } from './components/DeviceList';
@@ -35,7 +36,7 @@ import { TopBar, type TopBarItem } from './components/TopBar';
 import { LangProvider, useLang } from './i18n/i18n';
 import { useLiveEvents } from './live';
 import { deviceRows, csvText, downloadText, fileSafe, today, type CsvFormat } from './csv';
-import { matchesFilter, matchesSearch, networkLabel, type Filter } from './model';
+import { displayName, matchesFilter, matchesSearch, networkLabel, type Filter } from './model';
 import type { ProbeProgress } from './sessionLog';
 
 type Auth = { kind: 'loading' } | { kind: 'setup' } | { kind: 'login' } | { kind: 'in'; me: Me } | { kind: 'error' };
@@ -131,6 +132,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [exporting, setExporting] = useState(false);
   const [vendorsOpen, setVendorsOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
+  const [analyzing, setAnalyzing] = useState<string | null>(null);
   const [vendorsFailed, setVendorsFailed] = useState(false);
   const [csvFormat, setCsvFormat] = useState<CsvFormat>('excel');
   const [riskChecking, setRiskChecking] = useState(false);
@@ -289,6 +291,20 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     }
   }
 
+  /** Analisar aparelho com Claude: precisa de um aparelho selecionado e do papel certo. */
+  function analyze(id: string | null) {
+    setNotice(null);
+    if (!network?.can.includes('ai.analyze')) {
+      setNotice(t('O seu papel nesta rede não permite analisar aparelhos.'));
+      return;
+    }
+    if (!id || !devices.some((d) => d.id === id)) {
+      setNotice(t('Selecione um aparelho na lista e clique em Analisar aparelho de novo.'));
+      return;
+    }
+    setAnalyzing(id);
+  }
+
   function openItem(item: TopBarItem) {
     if (item === open) {
       setOpen(null);
@@ -393,7 +409,12 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
       <Sidebar
         view={view}
         onView={setView}
-        onAction={(a) => (a === 'exportar' ? setExporting(true) : a === 'consumo' ? setUsageOpen(true) : setVendorsOpen(true))}
+        onAction={(a) => {
+          if (a === 'exportar') setExporting(true);
+          else if (a === 'consumo') setUsageOpen(true);
+          else if (a === 'analisar') analyze(selected);
+          else setVendorsOpen(true);
+        }}
         total={total}
         newCount={newCount}
         agents={agents}
@@ -464,6 +485,22 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
           />
         )}
         {open === 'ajustes' && <AISettingsDialog api={api} onClose={() => setOpen(null)} onChanged={() => undefined} />}
+        {analyzing && (
+          <AnalysisDialog
+            api={api}
+            deviceId={analyzing}
+            deviceName={(() => {
+              const d = devices.find((x) => x.id === analyzing);
+              return d ? displayName(d, lang).text : '';
+            })()}
+            onClose={() => setAnalyzing(null)}
+            onOpenSettings={() => {
+              setAnalyzing(null);
+              setOpen('ajustes');
+            }}
+            onSaved={() => setRefreshKey((k) => k + 1)}
+          />
+        )}
         {usageOpen && <UsageDialog api={api} networks={networks} networkId={networkId} onClose={() => setUsageOpen(false)} />}
         {open === 'fonte' && (
           <FontDialog font={font.family} size={font.size} onSave={(f, z) => void saveFont(f, z)} onClose={() => setOpen(null)} />
@@ -636,6 +673,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               networkId={network.id}
               csvFormat={csvFormat}
               onCsvFormat={rememberCsvFormat}
+              onAnalyze={network.can.includes('ai.analyze') ? () => analyze(selected) : undefined}
             />
           )}
         </main>

@@ -3,8 +3,8 @@ import { expect, test } from '@playwright/test';
 const user = process.env.E2E_USER ?? 'admin';
 const password = process.env.E2E_PASSWORD ?? 'senha-e2e-123';
 
-// A API da Anthropic do E2E aponta para uma porta fechada (start-server.sh):
-// nada sai para a rede, e o teste da chave responde "Sem conexão para testar".
+// A API da Anthropic do E2E é um servidor falso (e2e/fake-ai.mjs) que derruba
+// o teste da chave: nada sai para a rede e o resultado é "Sem conexão para testar".
 test('ajustes da IA: liga, guarda a chave cifrada e vê o consumo', async ({ page }) => {
   await page.goto('/');
   await page.getByLabel('Usuário').fill(user);

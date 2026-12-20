@@ -439,4 +439,25 @@ export const extra: Record<string, string> = {
   ', concluída com ': ', concluded with ',
   ' pendência': ' pending item',
   ' pendências': ' pending items',
+  // Analisar aparelho com Claude (Marco 5, PR 2)
+  'Há análises demais abertas no servidor. Feche alguma e tente de novo.': 'There are too many analyses open on the server. Close one and try again.',
+  'O seu papel nesta rede não permite analisar aparelhos.': 'Your role on this network does not allow analyzing devices.',
+  'O texto está vazio ou grande demais.': 'The text is empty or too large.',
+  'A análise com Claude foi desligada nos Ajustes.': 'Analysis with Claude was turned off in Settings.',
+  'Esta análise já foi enviada.': 'This analysis was already sent.',
+  'Esta análise expirou. Feche a janela e comece de novo.': 'This analysis expired. Close the window and start again.',
+  'É opcional e sai na sua conta Anthropic, em geral de US$ 0,05 a 0,30 por análise. Só o dono do servidor liga o recurso e guarda a chave.':
+    'It is optional and billed to your Anthropic account, usually US$ 0.05 to 0.30 per analysis. Only the server owner turns the feature on and stores the key.',
+  'Profundidade da análise': 'Analysis depth',
+  'custo estimado ': 'estimated cost ',
+  'Não encontrei IP, MAC nem nomes da sua rede no texto.': 'I found no IP, MAC or names from your network in the text.',
+  'Destino: a API da Anthropic (/v1/messages), enviado pelo servidor do ASM. Cabeçalhos: x-api-key (sua chave, não mostrada), anthropic-version 2026-10-21':
+    'Destination: the Anthropic API (/v1/messages), sent by the ASM server. Headers: x-api-key (your key, not shown), anthropic-version 2026-10-21',
+  'A busca leva só o fabricante e o modelo.': 'The search carries only the vendor and the model.',
+  'Análise concluída, mas não consegui gravar no banco.': 'Analysis finished, but I could not save it to the database.',
+  ' candidata(s). Clique numa linha para ver o motivo.': ' candidate(s). Click a row to see the reason.',
+  'O app busca no NVD as falhas conhecidas do fabricante e do modelo, mostra exatamente o que vai mandar e só envia ao Claude depois do seu clique.':
+    "The app searches the NVD for the known flaws of the vendor and model, shows exactly what it will send and only sends it to Claude after your click.",
+  'Selecione um aparelho na lista e clique em Analisar aparelho de novo.': 'Select a device in the list and click Analyze device again.',
+  'Análise de vulnerabilidade: ': 'Vulnerability analysis: ',
 };

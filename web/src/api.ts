@@ -1,7 +1,7 @@
 /** Cliente da API do asm-server. A sessão vai no cookie HttpOnly (same-origin). */
 
 export type Role = 'admin' | 'technician' | 'viewer';
-export type Action = 'network.view' | 'scan.run' | 'devices.approve' | 'network.manage' | 'internet.consent' | 'guide.run';
+export type Action = 'network.view' | 'scan.run' | 'devices.approve' | 'network.manage' | 'internet.consent' | 'guide.run' | 'ai.analyze';
 
 export interface User {
   id: string;
@@ -618,6 +618,87 @@ export interface AIUsage {
   recent: { at: string; kind: 'analise' | 'scan'; network_id?: string; device_name: string; model: string; cost_usd: number }[];
 }
 
+export type AILevelID = 'rapida' | 'padrao' | 'profunda';
+
+/** Uma CVE avaliada pelo Claude (com a nota do NVD preenchida pelo servidor). */
+export interface AIFinding {
+  cve_id: string;
+  applies: 'sim' | 'provavel' | 'improvavel';
+  reason: string;
+  plain_explanation: string;
+  recommendation: string;
+  cvss: number;
+  severity: string;
+}
+
+/** Resultado de uma análise (o que a tela mostra depois do envio). */
+export interface AIResult {
+  summary: string;
+  findings: AIFinding[];
+  general_recommendations: string[];
+  not_verified: string[];
+  dropped: string[] | null;
+  level: AILevelID;
+  served_model: string;
+  cost_usd: number;
+  yes: number;
+  likely: number;
+  sent: number;
+  analysis_id: number;
+  saved: boolean;
+}
+
+/** Análise aberta no servidor (Analisar aparelho). */
+export interface AnalysisSession {
+  id: string;
+  state: 'nvd' | 'ready' | 'sending' | 'done';
+  network_id: string;
+  device_id: string;
+  device_name: string;
+  lang: 'pt' | 'en';
+  queries: string[];
+  query_index: number;
+  waiting: boolean;
+  notes: string[];
+  dossier: string[];
+  candidates: number;
+  texts?: Partial<Record<AILevelID, string>>;
+  costs?: Partial<Record<AILevelID, number>>;
+  level: AILevelID;
+  fixed_bytes: number;
+  known: string[] | null;
+  system_prompt: string;
+  schema: string;
+  last_text?: string;
+  sent_level?: AILevelID;
+  error?: string;
+  result?: AIResult;
+}
+
+/** Análise gravada (GET /api/devices/{id}/analyses e /api/analyses/{id}). */
+export interface SavedAnalysis {
+  id: number;
+  network_id: string;
+  device_id: string;
+  analyzed_at: string;
+  level: AILevelID;
+  model: string;
+  served_model: string;
+  status: 'ok' | 'failed';
+  error?: string;
+  summary: string;
+  yes: number;
+  likely: number;
+  cves_sent: number;
+  sent_text: string | null;
+  sent_hash: string;
+  sent_bytes: number;
+  private_warning?: string;
+  cost_usd: number;
+  text_purged_at?: string;
+  result?: AIResult;
+}
+
 /** Endereço do relatório A4 de uma verificação (HTML autocontido do servidor). */
 export function guideReportURL(net: string, run: number | 'latest', lang: 'pt' | 'en', download = false): string {
   return `/api/networks/${encodeURIComponent(net)}/guide/runs/${run}/report?lang=${lang}` + (download ? '&download=1' : '');
@@ -759,6 +840,14 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     deleteAIKey: () => call<AISettings>(fetchFn, 'DELETE', '/api/ai/key', {}),
     testAIKey: () => call<AIKeyTest>(fetchFn, 'POST', '/api/ai/key/test', {}),
     aiUsage: (net?: string) => call<AIUsage>(fetchFn, 'GET', '/api/ai/usage' + (net ? `?network=${encodeURIComponent(net)}` : '')),
+    startAnalysis: (deviceId: string, lang: 'pt' | 'en') =>
+      call<AnalysisSession>(fetchFn, 'POST', `/api/devices/${encodeURIComponent(deviceId)}/analysis`, { lang }),
+    analysisSession: (sid: string) => call<AnalysisSession>(fetchFn, 'GET', `/api/ai/analyses/${encodeURIComponent(sid)}`),
+    sendAnalysis: (sid: string, level: AILevelID, text: string) =>
+      call<AnalysisSession>(fetchFn, 'POST', `/api/ai/analyses/${encodeURIComponent(sid)}/send`, { level, text }),
+    cancelAnalysis: (sid: string) => call<void>(fetchFn, 'DELETE', `/api/ai/analyses/${encodeURIComponent(sid)}`, {}),
+    deviceAnalyses: (deviceId: string) => call<SavedAnalysis[]>(fetchFn, 'GET', `/api/devices/${encodeURIComponent(deviceId)}/analyses`),
+    savedAnalysis: (id: number) => call<SavedAnalysis>(fetchFn, 'GET', `/api/analyses/${id}`),
     rejectMerge: (net: string, a: string, b: string) =>
       call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/merge-rejects`, { a, b }),
   };

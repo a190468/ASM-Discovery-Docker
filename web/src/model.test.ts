@@ -79,6 +79,9 @@ describe('i18n com o dicionário do v0.8.5', () => {
   it('traduz linhas do histórico mantendo os valores', () => {
     expect(translateLine('en', 'IP mudou: 192.168.0.5 → 192.168.0.9')).toBe('IP changed: 192.168.0.5 → 192.168.0.9');
     expect(translateLine('en', 'Saiu da rede')).toBe('Left the network');
+    expect(translateLine('en', 'Análise de vulnerabilidade: 1 se aplica(m), 2 provável(is), de 9 CVE(s) candidata(s)')).toBe(
+      'Vulnerability analysis: 1 apply, 2 likely, out of 9 candidate CVE(s)',
+    );
     expect(translateLine('en', 'Saiu e voltou à rede 4 vezes')).toBe('Left and came back to the network 4 times');
     expect(translateLine('en', 'Autorizado por Ana')).toBe('Authorized by Ana');
     expect(translateLine('en', 'Fora da lista aprovada')).toBe('Not on the approved list');

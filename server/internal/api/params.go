@@ -11,9 +11,26 @@ import (
 )
 
 // Parâmetros do servidor: tempo de inatividade da interface web e intervalo
-// da varredura automática. Valem para o servidor inteiro, então só o owner
-// muda; qualquer usuário lê (a tela usa o tempo de inatividade e mostra o
-// intervalo no interruptor "Repetir a cada N min").
+// da varredura automática. Valem para o servidor inteiro. Muda quem tem o
+// papel admin (em alguma rede) e o owner, que é admin em todas; qualquer
+// usuário lê (a tela usa o tempo de inatividade e mostra o intervalo no
+// interruptor "Repetir a cada N min").
+
+// canManageParams: owner ou papel admin em pelo menos uma rede.
+func canManageParams(p *authz.Principal) bool {
+	if p == nil {
+		return false
+	}
+	if p.IsOwner {
+		return true
+	}
+	for _, r := range p.Roles {
+		if r == authz.RoleAdmin {
+			return true
+		}
+	}
+	return false
+}
 
 type paramsLimits struct {
 	MinIdle int `json:"min_idle_minutes"`
@@ -45,7 +62,7 @@ func (a *app) writeParams(w http.ResponseWriter, r *http.Request) {
 		Defaults: params.Defaults(),
 		Limits: paramsLimits{MinIdle: params.MinIdleMinutes, MaxIdle: params.MaxIdleMinutes,
 			MinScan: params.MinScanIntervalMinutes, MaxScan: params.MaxScanIntervalMinutes},
-		CanManage: principalFrom(r.Context()).IsOwner,
+		CanManage: canManageParams(principalFrom(r.Context())),
 	})
 }
 
@@ -55,7 +72,7 @@ func (a *app) getParams(w http.ResponseWriter, r *http.Request) { a.writeParams(
 // PUT /api/params {"idle_minutes":30,"scan_interval_minutes":10}
 func (a *app) setParams(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
-	if !p.IsOwner {
+	if !canManageParams(p) {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}

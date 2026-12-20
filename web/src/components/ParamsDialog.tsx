@@ -88,8 +88,8 @@ function Field(p: {
 
 /**
  * Parâmetros do servidor: tempo de inatividade da interface web e intervalo da
- * varredura automática. Valem para todos os usuários e todas as redes; só o
- * dono do servidor muda.
+ * varredura automática. Valem para todos os usuários e todas as redes; só quem
+ * tem o papel admin muda.
  */
 export function ParamsDialog({
   api,
@@ -147,7 +147,7 @@ export function ParamsDialog({
       onChanged(p);
       setSaved(true);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 403) setErr(t('Só o dono do servidor muda estes ajustes.'));
+      if (e instanceof ApiError && e.status === 403) setErr(t('Só um administrador muda estes parâmetros.'));
       else if (e instanceof ApiError && e.code === 'out_of_range') setErr(t('Algum valor está fora dos limites. Confira os números abaixo de cada campo.'));
       else setErr(t('Não consegui falar com o servidor.'));
     } finally {
@@ -210,7 +210,7 @@ export function ParamsDialog({
               'Para que serve: menos tempo mostra mais rápido quem entrou ou saiu da rede, mas gera mais tráfego e mais registros. Mais tempo deixa a rede mais quieta, e aparelhos que ficam pouco tempo conectados podem passar sem ser vistos.',
             )}
           />
-          {!can && <p className="text-[12px] text-[#6E6E73]">{t('Só o dono do servidor muda estes ajustes.')}</p>}
+          {!can && <p className="text-[12px] text-[#6E6E73]">{t('Só um administrador muda estes parâmetros.')}</p>}
         </div>
       )}
 

@@ -39,25 +39,37 @@ func TestParams(t *testing.T) {
 			t.Fatalf("%s: %d", body, rec.Code)
 		}
 	}
-	var n int
-	if err := env.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'params.update'`).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("auditoria: %d %v", n, err)
-	}
 
-	// Quem não é dono lê, mas não muda.
-	if _, err := env.auth.CreateAdmin(ctx, "tec", "senha-do-tecnico-1"); err != nil {
+	// Admin que não é dono também muda; técnico só lê.
+	for _, u := range []string{"adm2", "tec"} {
+		if _, err := env.auth.CreateAdmin(ctx, u, "senha-do-usuario-1"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := env.db.ExecContext(ctx, `UPDATE users SET is_owner = 0 WHERE username = ?`, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := env.db.ExecContext(ctx, `UPDATE role_bindings SET role = 'technician' WHERE user_id = (SELECT id FROM users WHERE username = 'tec')`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.db.ExecContext(ctx, `UPDATE users SET is_owner = 0 WHERE username = 'tec'`); err != nil {
-		t.Fatal(err)
+	adm := env.login("adm2", "senha-do-usuario-1")
+	if ag := decode[map[string]any](t, env.do(http.MethodGet, "/api/params", "", withCookie(adm))); ag["can_manage"] != true {
+		t.Fatalf("admin: %+v", ag)
 	}
-	tec := env.login("tec", "senha-do-tecnico-1")
+	if rec := env.do(http.MethodPut, "/api/params", `{"idle_minutes":20,"scan_interval_minutes":15}`, withCookie(adm)); rec.Code != http.StatusOK {
+		t.Fatalf("admin não gravou: %d %s", rec.Code, rec.Body.String())
+	}
+	tec := env.login("tec", "senha-do-usuario-1")
 	tg := decode[map[string]any](t, env.do(http.MethodGet, "/api/params", "", withCookie(tec)))
-	if tg["idle_minutes"] != 15.0 || tg["can_manage"] != false {
+	if tg["idle_minutes"] != 20.0 || tg["can_manage"] != false {
 		t.Fatalf("técnico: %+v", tg)
 	}
-	if rec := env.do(http.MethodPut, "/api/params", `{"idle_minutes":20,"scan_interval_minutes":10}`, withCookie(tec)); rec.Code != http.StatusForbidden {
+	if rec := env.do(http.MethodPut, "/api/params", `{"idle_minutes":25,"scan_interval_minutes":10}`, withCookie(tec)); rec.Code != http.StatusForbidden {
 		t.Fatalf("técnico gravou: %d", rec.Code)
+	}
+	var n int
+	if err := env.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'params.update'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("auditoria: %d %v", n, err)
 	}
 	if rec := env.do(http.MethodGet, "/api/params", ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("sem sessão: %d", rec.Code)

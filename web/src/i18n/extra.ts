@@ -684,6 +684,7 @@ export const extra: Record<string, string> = {
   'Atualize o firmware para a versão corrigida (aparece no detalhe da caixa Firmware) e procure de novo na tela Roteador.': 'Update the firmware to the fixed version (shown in the Firmware box detail) and look up again on the Router screen.',
   ': atacantes já usam esta falha de verdade.': ': attackers already use this flaw for real.',
   // Parâmetros: tempo de inatividade e intervalo da varredura.
+  'Só um administrador muda estes parâmetros.': 'Only an administrator can change these parameters.',
   'Ajustes: parâmetros e análise com Claude': 'Settings: parameters and Claude analysis',
   'Ajustes': 'Settings',
   'Parâmetros': 'Parameters',

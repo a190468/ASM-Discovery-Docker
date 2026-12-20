@@ -89,10 +89,14 @@ test('login e lista de aparelhos agrupada', async ({ page, context }) => {
   // Interruptor de repetição: desliga, sobrevive ao recarregar e religa.
   const sw = page.getByTestId('auto-scan');
   await expect(sw).toHaveAttribute('aria-checked', 'true');
+  await expect(sw).toBeEnabled();
   await sw.click();
   await expect(sw).toHaveAccessibleName('Repetição desligada');
   await page.reload();
-  await expect(page.getByTestId('auto-scan')).toHaveAttribute('aria-checked', 'false');
+  // Enquanto carrega, o interruptor fica desativado com aria-checked "false"; o
+  // nome "Repetição desligada" só aparece com o valor do servidor já lido.
+  await expect(page.getByTestId('auto-scan')).toHaveAccessibleName('Repetição desligada');
+  await expect(page.getByTestId('auto-scan')).toBeEnabled();
   await page.getByTestId('auto-scan').click();
   await expect(page.getByTestId('auto-scan')).toHaveAttribute('aria-checked', 'true');
 

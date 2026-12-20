@@ -214,6 +214,9 @@ export function AboutDialog({ about, onClose }: { about: About | null; onClose: 
           </div>
         ))}
       </dl>
+      <p className="mt-3 text-center text-[11.5px] leading-snug text-[#6E6E73]" data-testid="about-trademark">
+        {t('O código é livre. O nome ASM - Discovery e o ícone são marcas: versões modificadas precisam usar outro nome.')}
+      </p>
       <div className="mt-5 flex justify-end">
         <button type="button" className={btn} onClick={onClose}>
           {t('Fechar')}

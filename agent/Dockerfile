@@ -29,6 +29,7 @@ LABEL org.opencontainers.image.title="asm-agent" \
 COPY --from=build /out/asm-agent /asm-agent
 # A base OUI embutida no binário vem do pacote oui-data (BSD-2-Clause), cuja nota de
 # copyright acompanha a distribuição binária.
+COPY LICENSE NOTICE TRADEMARKS.md /licenses/
 COPY proto/oui/data/LICENSE.oui-data /licenses/oui-data.LICENSE
 # O agente roda como UID 0 dentro do container, mas com cap_drop: [ALL] e
 # cap_add: [NET_RAW] no compose (ARCHITECTURE.md §6.1). Um usuário não-root não

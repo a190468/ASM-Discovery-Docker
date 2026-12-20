@@ -161,6 +161,9 @@ esse modo de desenvolvimento roda em HTTP, e só em loopback.
 Veja [CONTRIBUTING.md](CONTRIBUTING.md) para o fluxo de PR, a Definition of Done e os
 comandos `make`.
 
-## Licença
+## Licença e marca
 
-[Apache 2.0](LICENSE).
+O código é livre, sob a [Apache 2.0](LICENSE): qualquer pessoa pode usar, modificar e
+redistribuir. O nome "ASM-Discovery" e o ícone são marcas e não vêm com a licença. Um
+fork modificado precisa de outro nome. Veja [TRADEMARKS.md](TRADEMARKS.md) e
+[NOTICE](NOTICE).

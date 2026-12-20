@@ -1,0 +1,22 @@
+ASM-Discovery
+Copyright 2026 André (github.com/a190468)
+
+Este produto é distribuído sob a Apache License, Version 2.0 (arquivo LICENSE).
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+"ASM-Discovery" e "ASM - Discovery" são marcas de André (github.com/a190468).
+A licença Apache 2.0 não concede direito de uso dessas marcas (seção 6 da licença).
+Veja TRADEMARKS.md para o que é permitido.
+"ASM-Discovery" and "ASM - Discovery" are trademarks of André (github.com/a190468).
+The Apache 2.0 license grants no trademark rights (section 6). See TRADEMARKS.md.
+
+Este produto inclui componentes de terceiros, cada um sob a própria licença:
+This product includes third-party components, each under its own license:
+
+- Base de fabricantes (OUI) da IEEE Registration Authority; nota de copyright do
+  pacote oui-data (BSD-2-Clause) em proto/oui/data/LICENSE.oui-data, copiada nas
+  imagens em /licenses/oui-data.LICENSE.
+- Fontes Inter, Noto Sans, IBM Plex Sans e Atkinson Hyperlegible (via Fontsource),
+  sob a SIL Open Font License 1.1.
+- Bibliotecas Go e npm sob licenças MIT, ISC, BSD e Apache-2.0, listadas em
+  server/go.mod, agent/go.mod e web/package-lock.json.

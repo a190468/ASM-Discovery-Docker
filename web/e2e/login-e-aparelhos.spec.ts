@@ -84,6 +84,7 @@ test('login e lista de aparelhos agrupada', async ({ page, context }) => {
   await page.keyboard.press('Escape');
   await page.getByTestId('topbar-sobre').click();
   await expect(page.getByTestId('about-rows')).toContainText('Versão do banco');
+  await expect(page.getByTestId('about-trademark')).toContainText('marcas');
   await page.keyboard.press('Escape');
 
   // Interruptor de repetição: desliga, sobrevive ao recarregar e religa.

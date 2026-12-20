@@ -386,3 +386,27 @@ func TestAnalysisFailures(t *testing.T) {
 		t.Fatalf("desligada: %v", err)
 	}
 }
+
+// Aparelho sem modelo nem software: nenhuma busca, e as listas saem como [] no
+// JSON (null derrubava a tela).
+func TestAnalysisNoQueriesJSON(t *testing.T) {
+	an, _, _, nvdHits := setupAnalysis(t, &fakeClaude{model: "claude-opus-5-5"})
+	tg := Target{NetworkID: "net_default", DeviceID: "d1", DeviceName: "Roteador", Dossier: Dossier{Type: "Roteador"}}
+	v, err := an.Start(context.Background(), "u1", "en", tg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, view := range []SessionView{v, waitState(t, an, v.ID, StateReady)} {
+		b, _ := json.Marshal(view)
+		if strings.Contains(string(b), "null") {
+			t.Fatalf("null no JSON: %s", b)
+		}
+	}
+	if nvdHits.Load() != 0 {
+		t.Fatal("buscou no NVD sem modelo")
+	}
+	r := filterAnswer(Answer{Summary: "x"}, map[string]bool{}, nil)
+	if b, _ := json.Marshal(r); strings.Contains(string(b), "null") {
+		t.Fatalf("null no resultado: %s", b)
+	}
+}

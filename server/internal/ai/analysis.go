@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -203,6 +204,13 @@ func (a *Analyzer) Start(ctx context.Context, userID, lang string, t Target) (Se
 		FixedBytes: FixedBytes(lang), System: SystemPrompt(lang), Schema: SchemaText,
 	}}
 	s.view.Known = t.Known // filtrado quando o texto fica pronto
+	// Lista vazia sai como [] no JSON, nunca null (a tela conta os itens).
+	if s.view.Queries == nil {
+		s.view.Queries = []string{}
+	}
+	if s.view.Known == nil {
+		s.view.Known = []string{}
+	}
 	a.mu.Lock()
 	a.gc()
 	if len(a.sessions) >= maxSessions {
@@ -221,8 +229,9 @@ func (a *Analyzer) Start(ctx context.Context, userID, lang string, t Target) (Se
 
 func (a *Analyzer) viewOf(s *session) SessionView {
 	v := s.view
-	v.Queries = append([]string(nil), v.Queries...)
-	v.Notes = append([]string(nil), v.Notes...)
+	// slices.Clone mantém [] como [] (append em nil virava null no JSON).
+	v.Queries = slices.Clone(v.Queries)
+	v.Notes = slices.Clone(v.Notes)
 	return v
 }
 
@@ -287,6 +296,9 @@ func (a *Analyzer) runNVD(ctx context.Context, s *session) {
 	s.view.Texts = texts
 	s.view.Costs = costs
 	s.view.Known = KnownNotIn(s.view.Known, texts[s.view.Level])
+	if s.view.Known == nil {
+		s.view.Known = []string{}
+	}
 	s.view.State = StateReady
 }
 
@@ -501,6 +513,15 @@ func filterAnswer(ans Answer, sent map[string]bool, cands []Candidate) Result {
 	out := Result{Answer: Answer{Summary: ans.Summary, GeneralRecommendations: ans.GeneralRecommendations, NotVerified: ans.NotVerified},
 		Dropped: dropped, Sent: len(sent)}
 	out.Findings = []Finding{}
+	if out.GeneralRecommendations == nil {
+		out.GeneralRecommendations = []string{}
+	}
+	if out.NotVerified == nil {
+		out.NotVerified = []string{}
+	}
+	if out.Dropped == nil {
+		out.Dropped = []string{}
+	}
 	for _, k := range []string{"sim", "provavel", "improvavel"} {
 		for _, f := range kept {
 			if f.Applies != k {

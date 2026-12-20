@@ -28,6 +28,13 @@ test('analisar aparelho: busca no NVD, revisa o envio, envia e grava no históri
   await page.getByRole('button', { name: 'Analisar aparelho', exact: true }).click();
   await expect(page.getByText('Selecione um aparelho na lista e clique em Analisar aparelho de novo.')).toBeVisible();
 
+  // Aparelho sem modelo (o roteador da demonstração): sem busca no NVD, e a tela não quebra.
+  await page.locator('[data-ip="192.168.50.1"]').click();
+  await page.getByRole('button', { name: 'Analisar aparelho', exact: true }).click();
+  const bare = page.getByRole('dialog', { name: /Analisar com Claude: Roteador Sala/ });
+  await expect(bare.getByTestId('analysis-step')).toContainText('Sem modelo nem software identificado', { timeout: 20_000 });
+  await bare.getByRole('button', { name: 'Fechar' }).click();
+
   await page.locator('[data-ip="192.168.50.12"]').click();
   await page.getByRole('button', { name: 'Analisar aparelho', exact: true }).click();
   const dlg = page.getByRole('dialog', { name: /Analisar com Claude: MacBook-Pro/ });

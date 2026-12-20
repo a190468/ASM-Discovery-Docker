@@ -18,6 +18,8 @@
 #            Marcadores: {rand:N} no hex; {target_ip}, {local_ip}, {local_port},
 #            {uuid} e {tag} no texto.
 #            O payload nunca leva senha de escrita nem altera estado do aparelho.
+#   group    grupo da porta na janela "Portas de cada modo" da interface (remoto, web, camera,
+#            impressao, arquivos, casa, roteador, email, banco, rede, industria).
 #   mode     em qual modo da sondagem a porta entra: quick (padrão, se omitido), standard
 #            ou deep. Cada modo inclui os anteriores: Padrão = Rápido + standard; Profundo =
 #            Padrão + deep + deep_ranges.
@@ -35,315 +37,329 @@ deep_ranges:
   - {from: 1, to: 1024}
 
 tcp:
-  - {port: 21, service: ftp, why: "FTP: transferência de arquivos sem criptografia (regra de risco FTP)"}
-  - {port: 22, service: ssh, why: "SSH: acesso remoto (prioridade no Guia, etapa 3)"}
-  - {port: 23, service: telnet, why: "Telnet: acesso remoto sem criptografia (regra de risco Telnet)"}
-  - {port: 25, service: smtp, why: "e-mail (SMTP)"}
-  - {port: 53, service: dns, why: "DNS"}
-  - {port: 80, service: http, why: "web (HTTP); checagem de painel em HTTP"}
-  - {port: 81, service: http-81, why: "web alternativo (câmeras); checagem de painel em HTTP"}
-  - {port: 88, service: http-88, why: "web alternativo (câmeras)"}
-  - {port: 110, service: pop3, why: "e-mail (POP3)"}
-  - {port: 111, service: rpcbind, why: "RPC (Linux/NAS)"}
-  - {port: 135, service: msrpc, why: "RPC do Windows"}
-  - {port: 139, service: netbios-ssn, why: "NetBIOS (compartilhamento do Windows)"}
-  - {port: 143, service: imap, why: "e-mail (IMAP)"}
-  - {port: 443, service: https, why: "web (HTTPS); checagem de TLS 1.0 e certificado vencido"}
-  - {port: 445, service: smb, why: "compartilhamento de arquivos (SMB); regra de risco SMBv1"}
-  - {port: 515, service: lpd, why: "impressão (LPD)"}
-  - {port: 548, service: afp, why: "compartilhamento Apple (AFP)"}
-  - {port: 554, service: rtsp, why: "vídeo (RTSP, câmeras)"}
-  - {port: 587, service: submission, why: "e-mail (envio)"}
-  - {port: 631, service: ipp, why: "impressão (IPP)"}
-  - {port: 873, service: rsync, why: "backup (rsync)"}
-  - {port: 993, service: imaps, why: "e-mail seguro (IMAPS)"}
-  - {port: 995, service: pop3s, why: "e-mail seguro (POP3S)"}
-  - {port: 1080, service: socks, why: "proxy SOCKS"}
-  - {port: 1194, service: openvpn, why: "VPN (OpenVPN)"}
-  - {port: 1400, service: sonos, why: "Sonos"}
-  - {port: 1723, service: pptp, why: "VPN antiga (PPTP)"}
-  - {port: 1880, service: node-red, why: "Node-RED (automação)"}
-  - {port: 1883, service: mqtt, why: "MQTT (casa inteligente)"}
-  - {port: 1900, service: upnp, why: "UPnP"}
-  - {port: 2049, service: nfs, why: "compartilhamento NFS"}
-  - {port: 2222, service: ssh-alt, why: "SSH alternativo"}
-  - {port: 2323, service: telnet-alt, why: "Telnet alternativo (IoT); regra de risco Telnet"}
-  - {port: 2869, service: upnp-windows, why: "UPnP do Windows"}
-  - {port: 3000, service: http-3000, why: "painel web de desenvolvimento"}
-  - {port: 3074, service: xbox-live, why: "Xbox Live"}
-  - {port: 3128, service: http-proxy, why: "proxy web"}
-  - {port: 3283, service: apple-remote-desktop, why: "Apple Remote Desktop"}
-  - {port: 3306, service: mysql, why: "banco de dados MySQL"}
-  - {port: 3389, service: rdp, why: "área de trabalho remota (RDP)"}
-  - {port: 3689, service: daap, why: "compartilhamento de música (DAAP)"}
-  - {port: 4567, service: tr069-alt, why: "gerência remota da operadora (TR-069)"}
-  - {port: 5000, service: http-5000, why: "painel web / UPnP / AirPlay; checagem de painel em HTTP"}
-  - {port: 5001, service: https-5001, why: "painel web seguro (NAS); checagem de TLS"}
-  - {port: 5353, service: mdns, why: "mDNS"}
-  - {port: 5357, service: wsd, why: "descoberta do Windows (WSD)"}
-  - {port: 5431, service: upnp-router, why: "UPnP do roteador"}
-  - {port: 5432, service: postgresql, why: "banco de dados PostgreSQL"}
-  - {port: 5555, service: adb, why: "depuração Android (ADB); regra de risco ADB"}
-  - {port: 5900, service: vnc, why: "tela remota (VNC)"}
-  - {port: 5938, service: teamviewer, why: "TeamViewer"}
-  - {port: 5985, service: winrm, why: "gerência remota do Windows (WinRM)"}
-  - {port: 6379, service: redis, why: "banco de dados Redis"}
-  - {port: 6466, service: androidtv-remote, why: "controle remoto Android TV"}
-  - {port: 6467, service: androidtv-remote-2, why: "controle remoto Android TV"}
-  - {port: 6668, service: tuya, why: "Tuya (tomadas e lâmpadas)"}
-  - {port: 7000, service: airplay, why: "AirPlay"}
-  - {port: 7547, service: tr069, why: "gerência remota da operadora (TR-069)"}
-  - {port: 8000, service: http-8000, why: "web alternativo / câmeras Hikvision; checagem de painel em HTTP"}
-  - {port: 8001, service: samsung-tv, why: "TV Samsung / web alternativo"}
-  - {port: 8002, service: samsung-tv-tls, why: "TV Samsung (seguro)"}
-  - {port: 8008, service: googlecast, why: "Chromecast / Google Cast; checagem de painel em HTTP"}
-  - {port: 8009, service: googlecast-tls, why: "Chromecast / Google Cast"}
-  - {port: 8060, service: roku, why: "Roku"}
-  - {port: 8080, service: http-8080, why: "web alternativo; checagem de painel em HTTP"}
-  - {port: 8081, service: http-8081, why: "web alternativo; checagem de painel em HTTP"}
-  - {port: 8088, service: http-8088, why: "web alternativo; checagem de painel em HTTP"}
-  - {port: 8090, service: http-8090, why: "web alternativo; checagem de painel em HTTP"}
-  - {port: 8096, service: jellyfin, why: "Jellyfin (mídia)"}
-  - {port: 8123, service: home-assistant, why: "Home Assistant"}
-  - {port: 8200, service: dlna, why: "servidor de mídia (DLNA)"}
-  - {port: 8291, service: winbox, why: "MikroTik Winbox"}
-  - {port: 8443, service: https-8443, why: "web seguro alternativo; checagem de TLS"}
-  - {port: 8554, service: rtsp-alt, why: "vídeo (RTSP alternativo)"}
-  - {port: 8728, service: mikrotik-api, why: "MikroTik API"}
-  - {port: 8883, service: mqtt-tls, why: "MQTT seguro"}
-  - {port: 8888, service: http-8888, why: "web alternativo; checagem de painel em HTTP"}
-  - {port: 8899, service: onvif, why: "câmera (ONVIF)"}
-  - {port: 9000, service: http-9000, why: "web alternativo; checagem de painel em HTTP"}
-  - {port: 9090, service: http-9090, why: "web alternativo"}
-  - {port: 9091, service: transmission, why: "Transmission (torrent)"}
-  - {port: 9100, service: jetdirect, why: "impressão direta"}
-  - {port: 9443, service: https-9443, why: "web seguro alternativo; checagem de TLS"}
-  - {port: 10000, service: webmin, why: "Webmin (administração); checagem de painel em HTTP"}
-  - {port: 27017, service: mongodb, why: "banco de dados MongoDB"}
-  - {port: 32400, service: plex, why: "Plex (mídia)"}
-  - {port: 34567, service: xmeye, why: "DVR/câmera (XMEye)"}
-  - {port: 37215, service: huawei-mgmt, why: "roteador Huawei (gerência)"}
-  - {port: 37777, service: dahua, why: "DVR/câmera Dahua"}
-  - {port: 49152, service: upnp-49152, why: "UPnP"}
-  - {port: 49153, service: upnp-49153, why: "UPnP"}
-  - {port: 52869, service: miniupnp, why: "UPnP do roteador (miniupnp)"}
-  - {port: 55443, service: yeelight, why: "lâmpada Yeelight"}
-  - {port: 62078, service: iphone-sync, why: "sincronização iPhone/iPad"}
+  - {port: 21, service: ftp, why: "FTP: transferência de arquivos sem criptografia (regra de risco FTP)", group: arquivos}
+  - {port: 22, service: ssh, why: "SSH: acesso remoto (prioridade no Guia, etapa 3)", group: remoto}
+  - {port: 23, service: telnet, why: "Telnet: acesso remoto sem criptografia (regra de risco Telnet)", group: remoto}
+  - {port: 25, service: smtp, why: "e-mail (SMTP)", group: email}
+  - {port: 53, service: dns, why: "DNS", group: roteador}
+  - {port: 80, service: http, why: "web (HTTP); checagem de painel em HTTP", group: web}
+  - {port: 81, service: http-81, why: "web alternativo (câmeras); checagem de painel em HTTP", group: camera}
+  - {port: 88, service: http-88, why: "web alternativo (câmeras)", group: camera}
+  - {port: 110, service: pop3, why: "e-mail (POP3)", group: email}
+  - {port: 111, service: rpcbind, why: "RPC (Linux/NAS)", group: arquivos}
+  - {port: 135, service: msrpc, why: "RPC do Windows", group: arquivos}
+  - {port: 139, service: netbios-ssn, why: "NetBIOS (compartilhamento do Windows)", group: arquivos}
+  - {port: 143, service: imap, why: "e-mail (IMAP)", group: email}
+  - {port: 443, service: https, why: "web (HTTPS); checagem de TLS 1.0 e certificado vencido", group: web}
+  - {port: 445, service: smb, why: "compartilhamento de arquivos (SMB); regra de risco SMBv1", group: arquivos}
+  - {port: 515, service: lpd, why: "impressão (LPD)", group: impressao}
+  - {port: 548, service: afp, why: "compartilhamento Apple (AFP)", group: arquivos}
+  - {port: 554, service: rtsp, why: "vídeo (RTSP, câmeras)", group: camera}
+  - {port: 587, service: submission, why: "e-mail (envio)", group: email}
+  - {port: 631, service: ipp, why: "impressão (IPP)", group: impressao}
+  - {port: 873, service: rsync, why: "backup (rsync)", group: arquivos}
+  - {port: 993, service: imaps, why: "e-mail seguro (IMAPS)", group: email}
+  - {port: 995, service: pop3s, why: "e-mail seguro (POP3S)", group: email}
+  - {port: 1080, service: socks, why: "proxy SOCKS", group: remoto}
+  - {port: 1194, service: openvpn, why: "VPN (OpenVPN)", group: roteador}
+  - {port: 1400, service: sonos, why: "Sonos", group: casa}
+  - {port: 1723, service: pptp, why: "VPN antiga (PPTP)", group: roteador}
+  - {port: 1880, service: node-red, why: "Node-RED (automação)", group: casa}
+  - {port: 1883, service: mqtt, why: "MQTT (casa inteligente)", group: casa}
+  - {port: 1900, service: upnp, why: "UPnP", group: roteador}
+  - {port: 2049, service: nfs, why: "compartilhamento NFS", group: arquivos}
+  - {port: 2222, service: ssh-alt, why: "SSH alternativo", group: remoto}
+  - {port: 2323, service: telnet-alt, why: "Telnet alternativo (IoT); regra de risco Telnet", group: remoto}
+  - {port: 2869, service: upnp-windows, why: "UPnP do Windows", group: roteador}
+  - {port: 3000, service: http-3000, why: "painel web de desenvolvimento", group: web}
+  - {port: 3074, service: xbox-live, why: "Xbox Live", group: casa}
+  - {port: 3128, service: http-proxy, why: "proxy web", group: web}
+  - {port: 3283, service: apple-remote-desktop, why: "Apple Remote Desktop", group: remoto}
+  - {port: 3306, service: mysql, why: "banco de dados MySQL", group: banco}
+  - {port: 3389, service: rdp, why: "área de trabalho remota (RDP)", group: remoto}
+  - {port: 3689, service: daap, why: "compartilhamento de música (DAAP)", group: arquivos}
+  - {port: 4567, service: tr069-alt, why: "gerência remota da operadora (TR-069)", group: roteador}
+  - {port: 5000, service: http-5000, why: "painel web / UPnP / AirPlay; checagem de painel em HTTP", group: web}
+  - {port: 5001, service: https-5001, why: "painel web seguro (NAS); checagem de TLS", group: web}
+  - {port: 5353, service: mdns, why: "mDNS", group: rede}
+  - {port: 5357, service: wsd, why: "descoberta do Windows (WSD)", group: rede}
+  - {port: 5431, service: upnp-router, why: "UPnP do roteador", group: roteador}
+  - {port: 5432, service: postgresql, why: "banco de dados PostgreSQL", group: banco}
+  - {port: 5555, service: adb, why: "depuração Android (ADB); regra de risco ADB", group: remoto}
+  - {port: 5900, service: vnc, why: "tela remota (VNC)", group: remoto}
+  - {port: 5938, service: teamviewer, why: "TeamViewer", group: remoto}
+  - {port: 5985, service: winrm, why: "gerência remota do Windows (WinRM)", group: remoto}
+  - {port: 6379, service: redis, why: "banco de dados Redis", group: banco}
+  - {port: 6466, service: androidtv-remote, why: "controle remoto Android TV", group: casa}
+  - {port: 6467, service: androidtv-remote-2, why: "controle remoto Android TV", group: casa}
+  - {port: 6668, service: tuya, why: "Tuya (tomadas e lâmpadas)", group: casa}
+  - {port: 7000, service: airplay, why: "AirPlay", group: casa}
+  - {port: 7547, service: tr069, why: "gerência remota da operadora (TR-069)", group: roteador}
+  - {port: 8000, service: http-8000, why: "web alternativo / câmeras Hikvision; checagem de painel em HTTP", group: camera}
+  - {port: 8001, service: samsung-tv, why: "TV Samsung / web alternativo", group: casa}
+  - {port: 8002, service: samsung-tv-tls, why: "TV Samsung (seguro)", group: casa}
+  - {port: 8008, service: googlecast, why: "Chromecast / Google Cast; checagem de painel em HTTP", group: casa}
+  - {port: 8009, service: googlecast-tls, why: "Chromecast / Google Cast", group: casa}
+  - {port: 8060, service: roku, why: "Roku", group: casa}
+  - {port: 8080, service: http-8080, why: "web alternativo; checagem de painel em HTTP", group: web}
+  - {port: 8081, service: http-8081, why: "web alternativo; checagem de painel em HTTP", group: web}
+  - {port: 8088, service: http-8088, why: "web alternativo; checagem de painel em HTTP", group: web}
+  - {port: 8090, service: http-8090, why: "web alternativo; checagem de painel em HTTP", group: web}
+  - {port: 8096, service: jellyfin, why: "Jellyfin (mídia)", group: arquivos}
+  - {port: 8123, service: home-assistant, why: "Home Assistant", group: casa}
+  - {port: 8200, service: dlna, why: "servidor de mídia (DLNA)", group: arquivos}
+  - {port: 8291, service: winbox, why: "MikroTik Winbox", group: roteador}
+  - {port: 8443, service: https-8443, why: "web seguro alternativo; checagem de TLS", group: web}
+  - {port: 8554, service: rtsp-alt, why: "vídeo (RTSP alternativo)", group: camera}
+  - {port: 8728, service: mikrotik-api, why: "MikroTik API", group: roteador}
+  - {port: 8883, service: mqtt-tls, why: "MQTT seguro", group: casa}
+  - {port: 8888, service: http-8888, why: "web alternativo; checagem de painel em HTTP", group: web}
+  - {port: 8899, service: onvif, why: "câmera (ONVIF)", group: camera}
+  - {port: 9000, service: http-9000, why: "web alternativo; checagem de painel em HTTP", group: web}
+  - {port: 9090, service: http-9090, why: "web alternativo", group: web}
+  - {port: 9091, service: transmission, why: "Transmission (torrent)", group: arquivos}
+  - {port: 9100, service: jetdirect, why: "impressão direta", group: impressao}
+  - {port: 9443, service: https-9443, why: "web seguro alternativo; checagem de TLS", group: web}
+  - {port: 10000, service: webmin, why: "Webmin (administração); checagem de painel em HTTP", group: web}
+  - {port: 27017, service: mongodb, why: "banco de dados MongoDB", group: banco}
+  - {port: 32400, service: plex, why: "Plex (mídia)", group: arquivos}
+  - {port: 34567, service: xmeye, why: "DVR/câmera (XMEye)", group: camera}
+  - {port: 37215, service: huawei-mgmt, why: "roteador Huawei (gerência)", group: roteador}
+  - {port: 37777, service: dahua, why: "DVR/câmera Dahua", group: camera}
+  - {port: 49152, service: upnp-49152, why: "UPnP", group: roteador}
+  - {port: 49153, service: upnp-49153, why: "UPnP", group: roteador}
+  - {port: 52869, service: miniupnp, why: "UPnP do roteador (miniupnp)", group: roteador}
+  - {port: 55443, service: yeelight, why: "lâmpada Yeelight", group: casa}
+  - {port: 62078, service: iphone-sync, why: "sincronização iPhone/iPad", group: arquivos}
   # Padrão (mode: standard)
-  - {port: 222, service: ssh-222, why: "SSH alternativo", mode: standard}
-  - {port: 992, service: telnets, why: "Telnet com TLS", mode: standard}
-  - {port: 2000, service: cisco-sccp, why: "telefonia Cisco (SCCP) / MikroTik bandwidth-test", mode: standard}
-  - {port: 2082, service: cpanel, why: "painel cPanel", mode: standard}
-  - {port: 2083, service: cpanel-tls, why: "painel cPanel (seguro)", mode: standard}
-  - {port: 2086, service: whm, why: "painel WHM", mode: standard}
-  - {port: 2087, service: whm-tls, why: "painel WHM (seguro)", mode: standard}
-  - {port: 4443, service: https-4443, why: "web seguro alternativo", mode: standard}
-  - {port: 4444, service: krb524, why: "web alternativo / porta usada por malware", mode: standard}
-  - {port: 4899, service: radmin, why: "Radmin (acesso remoto)", mode: standard}
-  - {port: 4949, service: munin, why: "Munin (monitoramento)", mode: standard}
-  - {port: 5631, service: pcanywhere, why: "pcAnywhere (acesso remoto antigo)", mode: standard}
-  - {port: 5632, service: pcanywhere-st, why: "pcAnywhere (acesso remoto antigo)", mode: standard}
-  - {port: 5800, service: vnc-http, why: "tela remota VNC pela web", mode: standard}
-  - {port: 5901, service: vnc-1, why: "tela remota (VNC, tela 1)", mode: standard}
-  - {port: 5902, service: vnc-2, why: "tela remota (VNC, tela 2)", mode: standard}
-  - {port: 5903, service: vnc-3, why: "tela remota (VNC, tela 3)", mode: standard}
-  - {port: 6000, service: x11, why: "tela remota X11 (Linux)", mode: standard}
-  - {port: 6001, service: x11-1, why: "tela remota X11 (Linux)", mode: standard}
-  - {port: 7443, service: https-7443, why: "web seguro alternativo (UniFi, câmeras)", mode: standard}
-  - {port: 8022, service: ssh-8022, why: "SSH alternativo", mode: standard}
-  - {port: 8834, service: nessus, why: "painel Nessus", mode: standard}
-  - {port: 10001, service: ubiquiti, why: "Ubiquiti (gerência)", mode: standard}
-  - {port: 10443, service: https-10443, why: "web seguro alternativo (VPN SSL)", mode: standard}
-  - {port: 1554, service: rtsp-1554, why: "vídeo (RTSP alternativo)", mode: standard}
-  - {port: 4370, service: zkteco, why: "ponto eletrônico / controle de acesso (ZKTeco)", mode: standard}
-  - {port: 5150, service: camera-5150, why: "câmera / DVR", mode: standard}
-  - {port: 6036, service: camera-6036, why: "DVR/NVR", mode: standard}
-  - {port: 7001, service: http-7001, why: "web alternativo / DVR", mode: standard}
-  - {port: 7070, service: rtsp-7070, why: "vídeo (RTSP alternativo)", mode: standard}
-  - {port: 8086, service: influxdb, why: "banco InfluxDB / web alternativo", mode: standard}
-  - {port: 8091, service: http-8091, why: "web alternativo", mode: standard}
-  - {port: 8180, service: http-8180, why: "web alternativo", mode: standard}
-  - {port: 8282, service: http-8282, why: "web alternativo", mode: standard}
-  - {port: 8670, service: camera-8670, why: "câmera", mode: standard}
-  - {port: 9009, service: alarme-9009, why: "central de alarme (monitoramento remoto)", mode: standard}
-  - {port: 9010, service: alarme-9010, why: "central de alarme (monitoramento remoto)", mode: standard}
-  - {port: 9527, service: camera-9527, why: "câmera / DVR (console de depuração)", mode: standard}
-  - {port: 10554, service: rtsp-10554, why: "vídeo (RTSP alternativo)", mode: standard}
-  - {port: 34599, service: xmeye-2, why: "DVR/câmera (XMEye)", mode: standard}
-  - {port: 37778, service: dahua-2, why: "DVR/câmera Dahua / Intelbras", mode: standard}
-  - {port: 8611, service: canon-bjnp, why: "impressora Canon", mode: standard}
-  - {port: 8612, service: canon-bjnp-2, why: "impressora Canon", mode: standard}
-  - {port: 9101, service: jetdirect-2, why: "impressão direta", mode: standard}
-  - {port: 9102, service: jetdirect-3, why: "impressão direta", mode: standard}
-  - {port: 9103, service: jetdirect-4, why: "impressão direta", mode: standard}
-  - {port: 9220, service: hp-scan, why: "digitalização HP", mode: standard}
-  - {port: 9500, service: printer-9500, why: "impressora / scanner", mode: standard}
-  - {port: 4000, service: http-4000, why: "web alternativo", mode: standard}
-  - {port: 4001, service: http-4001, why: "web alternativo", mode: standard}
-  - {port: 5005, service: synology-webdav, why: "Synology WebDAV", mode: standard}
-  - {port: 5006, service: synology-webdav-tls, why: "Synology WebDAV (seguro)", mode: standard}
-  - {port: 6690, service: synology-drive, why: "Synology Drive", mode: standard}
-  - {port: 6881, service: bittorrent, why: "BitTorrent", mode: standard}
-  - {port: 7359, service: jellyfin-disc, why: "Jellyfin", mode: standard}
-  - {port: 8095, service: http-8095, why: "web alternativo", mode: standard}
-  - {port: 8097, service: http-8097, why: "web alternativo", mode: standard}
-  - {port: 8384, service: syncthing, why: "Syncthing (painel)", mode: standard}
-  - {port: 8920, service: jellyfin-tls, why: "Jellyfin (seguro)", mode: standard}
-  - {port: 9001, service: http-9001, why: "web alternativo", mode: standard}
-  - {port: 9002, service: http-9002, why: "web alternativo", mode: standard}
-  - {port: 22000, service: syncthing-sync, why: "Syncthing (sincronização)", mode: standard}
-  - {port: 32469, service: plex-dlna, why: "Plex DLNA", mode: standard}
-  - {port: 51413, service: transmission-peer, why: "Transmission (torrent)", mode: standard}
-  - {port: 1012, service: smart-1012, why: "casa inteligente", mode: standard}
-  - {port: 1443, service: sonos-tls, why: "Sonos (seguro)", mode: standard}
-  - {port: 3400, service: sonos-3400, why: "Sonos", mode: standard}
-  - {port: 3401, service: sonos-3401, why: "Sonos", mode: standard}
-  - {port: 3500, service: sonos-3500, why: "Sonos", mode: standard}
-  - {port: 4911, service: niagara-fox-tls, why: "automação predial (Niagara)", mode: standard}
-  - {port: 5540, service: matter, why: "Matter (casa inteligente)", mode: standard}
-  - {port: 5580, service: matter-server, why: "Matter (servidor)", mode: standard}
-  - {port: 6053, service: esphome, why: "ESPHome", mode: standard}
-  - {port: 6970, service: smart-6970, why: "casa inteligente", mode: standard}
-  - {port: 8581, service: homebridge, why: "Homebridge", mode: standard}
-  - {port: 8889, service: http-8889, why: "web alternativo", mode: standard}
-  - {port: 9197, service: samsung-tv-2, why: "TV Samsung", mode: standard}
-  - {port: 9295, service: playstation, why: "PlayStation (Remote Play)", mode: standard}
-  - {port: 27036, service: steam, why: "Steam (jogos em rede)", mode: standard}
-  - {port: 27037, service: steam-2, why: "Steam (jogos em rede)", mode: standard}
-  - {port: 51826, service: homekit, why: "HomeKit", mode: standard}
-  - {port: 51827, service: homekit-2, why: "HomeKit", mode: standard}
-  - {port: 57621, service: spotify, why: "Spotify Connect", mode: standard}
-  - {port: 179, service: bgp, why: "roteamento BGP", mode: standard}
-  - {port: 500, service: isakmp, why: "VPN IPsec (TCP)", mode: standard}
-  - {port: 1701, service: l2tp, why: "VPN L2TP (TCP)", mode: standard}
-  - {port: 2601, service: zebra, why: "roteador Linux (Zebra)", mode: standard}
-  - {port: 2602, service: ripd, why: "roteador Linux (RIP)", mode: standard}
-  - {port: 2604, service: ospfd, why: "roteador Linux (OSPF)", mode: standard}
-  - {port: 4433, service: https-4433, why: "web seguro alternativo", mode: standard}
-  - {port: 4500, service: ipsec-nat, why: "VPN IPsec NAT-T (TCP)", mode: standard}
-  - {port: 7548, service: tr069-2, why: "gerência remota da operadora (TR-069)", mode: standard}
-  - {port: 8082, service: http-8082, why: "web alternativo", mode: standard}
-  - {port: 8083, service: http-8083, why: "web alternativo", mode: standard}
-  - {port: 8085, service: http-8085, why: "web alternativo", mode: standard}
-  - {port: 8089, service: http-8089, why: "web alternativo", mode: standard}
-  - {port: 9998, service: http-9998, why: "web alternativo", mode: standard}
-  - {port: 9999, service: http-9999, why: "web alternativo / gerência", mode: standard}
-  - {port: 30005, service: tr069-3, why: "gerência remota da operadora (TR-069)", mode: standard}
-  - {port: 49000, service: tr064, why: "gerência do roteador (TR-064)", mode: standard}
-  - {port: 58000, service: router-58000, why: "gerência do roteador", mode: standard}
-  - {port: 60000, service: router-60000, why: "gerência do roteador", mode: standard}
-  - {port: 1025, service: msrpc-1025, why: "RPC do Windows", mode: standard}
-  - {port: 1026, service: msrpc-1026, why: "RPC do Windows", mode: standard}
-  - {port: 1027, service: msrpc-1027, why: "RPC do Windows", mode: standard}
-  - {port: 1433, service: mssql, why: "banco de dados SQL Server", mode: standard}
-  - {port: 1521, service: oracle, why: "banco de dados Oracle", mode: standard}
-  - {port: 1720, service: h323, why: "videoconferência (H.323)", mode: standard}
-  - {port: 2375, service: docker, why: "Docker API sem criptografia", mode: standard}
-  - {port: 2376, service: docker-tls, why: "Docker API", mode: standard}
-  - {port: 2427, service: mgcp, why: "telefonia (MGCP)", mode: standard}
-  - {port: 3001, service: http-3001, why: "painel web de desenvolvimento", mode: standard}
-  - {port: 3307, service: mysql-alt, why: "banco de dados MySQL alternativo", mode: standard}
-  - {port: 4369, service: epmd, why: "Erlang (RabbitMQ/CouchDB)", mode: standard}
-  - {port: 5038, service: asterisk-ami, why: "Asterisk (gerência do PABX)", mode: standard}
-  - {port: 5050, service: http-5050, why: "web alternativo", mode: standard}
-  - {port: 5060, service: sip-tcp, why: "telefonia VoIP (SIP)", mode: standard}
-  - {port: 5061, service: sip-tls, why: "telefonia VoIP (SIP seguro)", mode: standard}
-  - {port: 5433, service: postgresql-alt, why: "banco de dados PostgreSQL alternativo", mode: standard}
-  - {port: 5601, service: kibana, why: "Kibana", mode: standard}
-  - {port: 5672, service: amqp, why: "fila de mensagens (RabbitMQ)", mode: standard}
-  - {port: 5984, service: couchdb, why: "banco de dados CouchDB", mode: standard}
-  - {port: 6443, service: kubernetes, why: "Kubernetes API", mode: standard}
-  - {port: 6667, service: irc, why: "IRC (comum em botnet)", mode: standard}
-  - {port: 7777, service: http-7777, why: "web alternativo", mode: standard}
-  - {port: 8010, service: http-8010, why: "web alternativo", mode: standard}
-  - {port: 8099, service: http-8099, why: "web alternativo", mode: standard}
-  - {port: 8161, service: activemq-web, why: "ActiveMQ (painel)", mode: standard}
-  - {port: 8181, service: http-8181, why: "web alternativo", mode: standard}
-  - {port: 8880, service: http-8880, why: "web alternativo", mode: standard}
-  - {port: 9042, service: cassandra, why: "banco de dados Cassandra", mode: standard}
-  - {port: 9080, service: http-9080, why: "web alternativo", mode: standard}
-  - {port: 9200, service: elasticsearch, why: "Elasticsearch", mode: standard}
-  - {port: 9300, service: elasticsearch-node, why: "Elasticsearch (cluster)", mode: standard}
-  - {port: 10250, service: kubelet, why: "Kubernetes (kubelet)", mode: standard}
-  - {port: 11211, service: memcached, why: "cache memcached", mode: standard}
-  - {port: 15672, service: rabbitmq-web, why: "RabbitMQ (painel)", mode: standard}
-  - {port: 27018, service: mongodb-2, why: "banco de dados MongoDB", mode: standard}
-  - {port: 28017, service: mongodb-web, why: "MongoDB (painel antigo)", mode: standard}
-  - {port: 49154, service: msrpc-49154, why: "RPC do Windows", mode: standard}
-  - {port: 49155, service: msrpc-49155, why: "RPC do Windows", mode: standard}
-  - {port: 50000, service: http-50000, why: "web alternativo", mode: standard}
-  - {port: 61616, service: activemq, why: "fila de mensagens (ActiveMQ)", mode: standard}
-  - {port: 102, service: s7, why: "automação industrial (Siemens S7)", mode: standard}
-  - {port: 502, service: modbus, why: "automação industrial (Modbus)", mode: standard}
-  - {port: 789, service: redlion, why: "automação industrial (Red Lion)", mode: standard}
-  - {port: 1911, service: niagara-fox, why: "automação predial (Niagara)", mode: standard}
-  - {port: 1962, service: pcworx, why: "automação industrial (PCWorx)", mode: standard}
-  - {port: 2404, service: iec104, why: "automação elétrica (IEC 104)", mode: standard}
-  - {port: 4840, service: opcua, why: "automação industrial (OPC UA)", mode: standard}
-  - {port: 9600, service: omron, why: "automação industrial (Omron FINS)", mode: standard}
-  - {port: 20000, service: dnp3, why: "automação elétrica (DNP3)", mode: standard}
-  - {port: 44818, service: enip, why: "automação industrial (EtherNet/IP)", mode: standard}
+  - {port: 222, service: ssh-222, why: "SSH alternativo", mode: standard, group: remoto}
+  - {port: 992, service: telnets, why: "Telnet com TLS", mode: standard, group: remoto}
+  - {port: 2000, service: cisco-sccp, why: "telefonia Cisco (SCCP) / MikroTik bandwidth-test", mode: standard, group: roteador}
+  - {port: 2082, service: cpanel, why: "painel cPanel", mode: standard, group: web}
+  - {port: 2083, service: cpanel-tls, why: "painel cPanel (seguro)", mode: standard, group: web}
+  - {port: 2086, service: whm, why: "painel WHM", mode: standard, group: web}
+  - {port: 2087, service: whm-tls, why: "painel WHM (seguro)", mode: standard, group: web}
+  - {port: 4443, service: https-4443, why: "web seguro alternativo", mode: standard, group: web}
+  - {port: 4444, service: krb524, why: "web alternativo / porta usada por malware", mode: standard, group: web}
+  - {port: 4899, service: radmin, why: "Radmin (acesso remoto)", mode: standard, group: remoto}
+  - {port: 4949, service: munin, why: "Munin (monitoramento)", mode: standard, group: banco}
+  - {port: 5631, service: pcanywhere, why: "pcAnywhere (acesso remoto antigo)", mode: standard, group: remoto}
+  - {port: 5632, service: pcanywhere-st, why: "pcAnywhere (acesso remoto antigo)", mode: standard, group: remoto}
+  - {port: 5800, service: vnc-http, why: "tela remota VNC pela web", mode: standard, group: remoto}
+  - {port: 5901, service: vnc-1, why: "tela remota (VNC, tela 1)", mode: standard, group: remoto}
+  - {port: 5902, service: vnc-2, why: "tela remota (VNC, tela 2)", mode: standard, group: remoto}
+  - {port: 5903, service: vnc-3, why: "tela remota (VNC, tela 3)", mode: standard, group: remoto}
+  - {port: 6000, service: x11, why: "tela remota X11 (Linux)", mode: standard, group: remoto}
+  - {port: 6001, service: x11-1, why: "tela remota X11 (Linux)", mode: standard, group: remoto}
+  - {port: 7443, service: https-7443, why: "web seguro alternativo (UniFi, câmeras)", mode: standard, group: web}
+  - {port: 8022, service: ssh-8022, why: "SSH alternativo", mode: standard, group: remoto}
+  - {port: 8834, service: nessus, why: "painel Nessus", mode: standard, group: banco}
+  - {port: 10001, service: ubiquiti, why: "Ubiquiti (gerência)", mode: standard, group: roteador}
+  - {port: 10443, service: https-10443, why: "web seguro alternativo (VPN SSL)", mode: standard, group: web}
+  - {port: 1554, service: rtsp-1554, why: "vídeo (RTSP alternativo)", mode: standard, group: camera}
+  - {port: 4370, service: zkteco, why: "ponto eletrônico / controle de acesso (ZKTeco)", mode: standard, group: camera}
+  - {port: 5150, service: camera-5150, why: "câmera / DVR", mode: standard, group: camera}
+  - {port: 6036, service: camera-6036, why: "DVR/NVR", mode: standard, group: camera}
+  - {port: 7001, service: http-7001, why: "web alternativo / DVR", mode: standard, group: camera}
+  - {port: 7070, service: rtsp-7070, why: "vídeo (RTSP alternativo)", mode: standard, group: camera}
+  - {port: 8086, service: influxdb, why: "banco InfluxDB / web alternativo", mode: standard, group: banco}
+  - {port: 8091, service: http-8091, why: "web alternativo", mode: standard, group: web}
+  - {port: 8180, service: http-8180, why: "web alternativo", mode: standard, group: web}
+  - {port: 8282, service: http-8282, why: "web alternativo", mode: standard, group: web}
+  - {port: 8670, service: camera-8670, why: "câmera", mode: standard, group: camera}
+  - {port: 9009, service: alarme-9009, why: "central de alarme (monitoramento remoto)", mode: standard, group: camera}
+  - {port: 9010, service: alarme-9010, why: "central de alarme (monitoramento remoto)", mode: standard, group: camera}
+  - {port: 9527, service: camera-9527, why: "câmera / DVR (console de depuração)", mode: standard, group: camera}
+  - {port: 10554, service: rtsp-10554, why: "vídeo (RTSP alternativo)", mode: standard, group: camera}
+  - {port: 34599, service: xmeye-2, why: "DVR/câmera (XMEye)", mode: standard, group: camera}
+  - {port: 37778, service: dahua-2, why: "DVR/câmera Dahua / Intelbras", mode: standard, group: camera}
+  - {port: 8611, service: canon-bjnp, why: "impressora Canon", mode: standard, group: impressao}
+  - {port: 8612, service: canon-bjnp-2, why: "impressora Canon", mode: standard, group: impressao}
+  - {port: 9101, service: jetdirect-2, why: "impressão direta", mode: standard, group: impressao}
+  - {port: 9102, service: jetdirect-3, why: "impressão direta", mode: standard, group: impressao}
+  - {port: 9103, service: jetdirect-4, why: "impressão direta", mode: standard, group: impressao}
+  - {port: 9220, service: hp-scan, why: "digitalização HP", mode: standard, group: impressao}
+  - {port: 9500, service: printer-9500, why: "impressora / scanner", mode: standard, group: impressao}
+  - {port: 4000, service: http-4000, why: "web alternativo", mode: standard, group: web}
+  - {port: 4001, service: http-4001, why: "web alternativo", mode: standard, group: web}
+  - {port: 5005, service: synology-webdav, why: "Synology WebDAV", mode: standard, group: arquivos}
+  - {port: 5006, service: synology-webdav-tls, why: "Synology WebDAV (seguro)", mode: standard, group: arquivos}
+  - {port: 6690, service: synology-drive, why: "Synology Drive", mode: standard, group: arquivos}
+  - {port: 6881, service: bittorrent, why: "BitTorrent", mode: standard, group: arquivos}
+  - {port: 7359, service: jellyfin-disc, why: "Jellyfin", mode: standard, group: arquivos}
+  - {port: 8095, service: http-8095, why: "web alternativo", mode: standard, group: web}
+  - {port: 8097, service: http-8097, why: "web alternativo", mode: standard, group: web}
+  - {port: 8384, service: syncthing, why: "Syncthing (painel)", mode: standard, group: arquivos}
+  - {port: 8920, service: jellyfin-tls, why: "Jellyfin (seguro)", mode: standard, group: arquivos}
+  - {port: 9001, service: http-9001, why: "web alternativo", mode: standard, group: web}
+  - {port: 9002, service: http-9002, why: "web alternativo", mode: standard, group: web}
+  - {port: 22000, service: syncthing-sync, why: "Syncthing (sincronização)", mode: standard, group: arquivos}
+  - {port: 32469, service: plex-dlna, why: "Plex DLNA", mode: standard, group: arquivos}
+  - {port: 51413, service: transmission-peer, why: "Transmission (torrent)", mode: standard, group: arquivos}
+  - {port: 1012, service: smart-1012, why: "casa inteligente", mode: standard, group: casa}
+  - {port: 1443, service: sonos-tls, why: "Sonos (seguro)", mode: standard, group: casa}
+  - {port: 3400, service: sonos-3400, why: "Sonos", mode: standard, group: casa}
+  - {port: 3401, service: sonos-3401, why: "Sonos", mode: standard, group: casa}
+  - {port: 3500, service: sonos-3500, why: "Sonos", mode: standard, group: casa}
+  - {port: 4911, service: niagara-fox-tls, why: "automação predial (Niagara)", mode: standard, group: industria}
+  - {port: 5540, service: matter, why: "Matter (casa inteligente)", mode: standard, group: casa}
+  - {port: 5580, service: matter-server, why: "Matter (servidor)", mode: standard, group: casa}
+  - {port: 6053, service: esphome, why: "ESPHome", mode: standard, group: casa}
+  - {port: 6970, service: smart-6970, why: "casa inteligente", mode: standard, group: casa}
+  - {port: 8581, service: homebridge, why: "Homebridge", mode: standard, group: casa}
+  - {port: 8889, service: http-8889, why: "web alternativo", mode: standard, group: web}
+  - {port: 9197, service: samsung-tv-2, why: "TV Samsung", mode: standard, group: casa}
+  - {port: 9295, service: playstation, why: "PlayStation (Remote Play)", mode: standard, group: casa}
+  - {port: 27036, service: steam, why: "Steam (jogos em rede)", mode: standard, group: casa}
+  - {port: 27037, service: steam-2, why: "Steam (jogos em rede)", mode: standard, group: casa}
+  - {port: 51826, service: homekit, why: "HomeKit", mode: standard, group: casa}
+  - {port: 51827, service: homekit-2, why: "HomeKit", mode: standard, group: casa}
+  - {port: 57621, service: spotify, why: "Spotify Connect", mode: standard, group: casa}
+  - {port: 179, service: bgp, why: "roteamento BGP", mode: standard, group: roteador}
+  - {port: 500, service: isakmp, why: "VPN IPsec (TCP)", mode: standard, group: roteador}
+  - {port: 1701, service: l2tp, why: "VPN L2TP (TCP)", mode: standard, group: roteador}
+  - {port: 2601, service: zebra, why: "roteador Linux (Zebra)", mode: standard, group: roteador}
+  - {port: 2602, service: ripd, why: "roteador Linux (RIP)", mode: standard, group: roteador}
+  - {port: 2604, service: ospfd, why: "roteador Linux (OSPF)", mode: standard, group: roteador}
+  - {port: 4433, service: https-4433, why: "web seguro alternativo", mode: standard, group: roteador}
+  - {port: 4500, service: ipsec-nat, why: "VPN IPsec NAT-T (TCP)", mode: standard, group: roteador}
+  - {port: 7548, service: tr069-2, why: "gerência remota da operadora (TR-069)", mode: standard, group: roteador}
+  - {port: 8082, service: http-8082, why: "web alternativo", mode: standard, group: web}
+  - {port: 8083, service: http-8083, why: "web alternativo", mode: standard, group: web}
+  - {port: 8085, service: http-8085, why: "web alternativo", mode: standard, group: web}
+  - {port: 8089, service: http-8089, why: "web alternativo", mode: standard, group: web}
+  - {port: 9998, service: http-9998, why: "web alternativo", mode: standard, group: web}
+  - {port: 9999, service: http-9999, why: "web alternativo / gerência", mode: standard, group: web}
+  - {port: 30005, service: tr069-3, why: "gerência remota da operadora (TR-069)", mode: standard, group: roteador}
+  - {port: 49000, service: tr064, why: "gerência do roteador (TR-064)", mode: standard, group: roteador}
+  - {port: 58000, service: router-58000, why: "gerência do roteador", mode: standard, group: roteador}
+  - {port: 60000, service: router-60000, why: "gerência do roteador", mode: standard, group: roteador}
+  - {port: 1025, service: msrpc-1025, why: "RPC do Windows", mode: standard, group: banco}
+  - {port: 1026, service: msrpc-1026, why: "RPC do Windows", mode: standard, group: banco}
+  - {port: 1027, service: msrpc-1027, why: "RPC do Windows", mode: standard, group: banco}
+  - {port: 1433, service: mssql, why: "banco de dados SQL Server", mode: standard, group: banco}
+  - {port: 1521, service: oracle, why: "banco de dados Oracle", mode: standard, group: banco}
+  - {port: 1720, service: h323, why: "videoconferência (H.323)", mode: standard, group: banco}
+  - {port: 2375, service: docker, why: "Docker API sem criptografia", mode: standard, group: banco}
+  - {port: 2376, service: docker-tls, why: "Docker API", mode: standard, group: banco}
+  - {port: 2427, service: mgcp, why: "telefonia (MGCP)", mode: standard, group: banco}
+  - {port: 3001, service: http-3001, why: "painel web de desenvolvimento", mode: standard, group: web}
+  - {port: 3307, service: mysql-alt, why: "banco de dados MySQL alternativo", mode: standard, group: banco}
+  - {port: 4369, service: epmd, why: "Erlang (RabbitMQ/CouchDB)", mode: standard, group: banco}
+  - {port: 5038, service: asterisk-ami, why: "Asterisk (gerência do PABX)", mode: standard, group: banco}
+  - {port: 5050, service: http-5050, why: "web alternativo", mode: standard, group: web}
+  - {port: 5060, service: sip-tcp, why: "telefonia VoIP (SIP)", mode: standard, group: banco}
+  - {port: 5061, service: sip-tls, why: "telefonia VoIP (SIP seguro)", mode: standard, group: banco}
+  - {port: 5433, service: postgresql-alt, why: "banco de dados PostgreSQL alternativo", mode: standard, group: banco}
+  - {port: 5601, service: kibana, why: "Kibana", mode: standard, group: banco}
+  - {port: 5672, service: amqp, why: "fila de mensagens (RabbitMQ)", mode: standard, group: banco}
+  - {port: 5984, service: couchdb, why: "banco de dados CouchDB", mode: standard, group: banco}
+  - {port: 6443, service: kubernetes, why: "Kubernetes API", mode: standard, group: banco}
+  - {port: 6667, service: irc, why: "IRC (comum em botnet)", mode: standard, group: banco}
+  - {port: 7777, service: http-7777, why: "web alternativo", mode: standard, group: web}
+  - {port: 8010, service: http-8010, why: "web alternativo", mode: standard, group: web}
+  - {port: 8099, service: http-8099, why: "web alternativo", mode: standard, group: web}
+  - {port: 8161, service: activemq-web, why: "ActiveMQ (painel)", mode: standard, group: banco}
+  - {port: 8181, service: http-8181, why: "web alternativo", mode: standard, group: web}
+  - {port: 8880, service: http-8880, why: "web alternativo", mode: standard, group: web}
+  - {port: 9042, service: cassandra, why: "banco de dados Cassandra", mode: standard, group: banco}
+  - {port: 9080, service: http-9080, why: "web alternativo", mode: standard, group: web}
+  - {port: 9200, service: elasticsearch, why: "Elasticsearch", mode: standard, group: banco}
+  - {port: 9300, service: elasticsearch-node, why: "Elasticsearch (cluster)", mode: standard, group: banco}
+  - {port: 10250, service: kubelet, why: "Kubernetes (kubelet)", mode: standard, group: banco}
+  - {port: 11211, service: memcached, why: "cache memcached", mode: standard, group: banco}
+  - {port: 15672, service: rabbitmq-web, why: "RabbitMQ (painel)", mode: standard, group: banco}
+  - {port: 27018, service: mongodb-2, why: "banco de dados MongoDB", mode: standard, group: banco}
+  - {port: 28017, service: mongodb-web, why: "MongoDB (painel antigo)", mode: standard, group: banco}
+  - {port: 49154, service: msrpc-49154, why: "RPC do Windows", mode: standard, group: banco}
+  - {port: 49155, service: msrpc-49155, why: "RPC do Windows", mode: standard, group: banco}
+  - {port: 50000, service: http-50000, why: "web alternativo", mode: standard, group: web}
+  - {port: 61616, service: activemq, why: "fila de mensagens (ActiveMQ)", mode: standard, group: banco}
+  - {port: 102, service: s7, why: "automação industrial (Siemens S7)", mode: standard, group: industria}
+  - {port: 502, service: modbus, why: "automação industrial (Modbus)", mode: standard, group: industria}
+  - {port: 789, service: redlion, why: "automação industrial (Red Lion)", mode: standard, group: industria}
+  - {port: 1911, service: niagara-fox, why: "automação predial (Niagara)", mode: standard, group: industria}
+  - {port: 1962, service: pcworx, why: "automação industrial (PCWorx)", mode: standard, group: industria}
+  - {port: 2404, service: iec104, why: "automação elétrica (IEC 104)", mode: standard, group: industria}
+  - {port: 4840, service: opcua, why: "automação industrial (OPC UA)", mode: standard, group: industria}
+  - {port: 9600, service: omron, why: "automação industrial (Omron FINS)", mode: standard, group: industria}
+  - {port: 20000, service: dnp3, why: "automação elétrica (DNP3)", mode: standard, group: industria}
+  - {port: 44818, service: enip, why: "automação industrial (EtherNet/IP)", mode: standard, group: industria}
 
 udp:
   - port: 53
+    group: roteador
     service: dns
     why: "DNS. Pergunta pelos servidores da raiz (NS de \".\"), sem recursão; qualquer resposta, até \"recusado\", conta"
     payload_hex: "{rand:2} 0000 0001 0000 0000 0000 00 0002 0001"
   - port: 123
+    group: rede
     service: ntp
     why: "NTP (hora). Pedido de cliente v4 modo 3, 48 bytes, com transmit timestamp sorteado"
     payload_hex: "23 00 00 00 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 {rand:8}"
   - port: 137
+    group: arquivos
     service: netbios-ns
     why: "NetBIOS. Tabela de nomes (NBSTAT para \"*\"), o mesmo pedido da descoberta"
     payload_hex: "{rand:2} 00 00 00 01 00 00 00 00 00 00 20 43 4b 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 41 00 00 21 00 01"
   - port: 161
+    group: roteador
     service: snmp
     why: "SNMP. (1) Descoberta SNMPv3 sem usuário nem senha (RFC 3414 §4), que todo agente v3 responde; (2) GetRequest v2c de sysDescr com a comunidade padrão public. Só leitura"
     payloads:
       - hex: "30 3e 02 01 03 30 11 02 04 12 34 56 78 02 03 00 ff e3 04 01 04 02 01 03 04 10 30 0e 04 00 02 01 00 02 01 00 04 00 04 00 04 00 30 14 04 00 04 00 a0 0e 02 04 12 34 56 78 02 01 00 02 01 00 30 00"
       - hex: "30 29 02 01 01 04 06 70 75 62 6c 69 63 a0 1c 02 04 12 34 56 78 02 01 00 02 01 00 30 0e 30 0c 06 08 2b 06 01 02 01 01 01 00 05 00"
   - port: 1900
+    group: roteador
     service: ssdp
     why: "SSDP/UPnP. M-SEARCH direto para o aparelho, com o IP dele no HOST"
     payload_text: "M-SEARCH * HTTP/1.1\r\nHOST: {target_ip}:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n"
   - port: 3702
+    group: rede
     service: ws-discovery
     why: "WS-Discovery (câmeras ONVIF, impressoras). Probe direto, com MessageID sorteado"
     payload_text: "<?xml version=\"1.0\" encoding=\"UTF-8\"?><e:Envelope xmlns:e=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:w=\"http://schemas.xmlsoap.org/ws/2004/08/addressing\" xmlns:d=\"http://schemas.xmlsoap.org/ws/2005/04/discovery\"><e:Header><w:MessageID>uuid:{uuid}</w:MessageID><w:To e:mustUnderstand=\"true\">urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To><w:Action e:mustUnderstand=\"true\">http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action></e:Header><e:Body><d:Probe/></e:Body></e:Envelope>"
   - port: 5060
+    group: casa
     service: sip
     why: "SIP (telefonia VoIP). OPTIONS: não chama, não toca, não registra. IP e porta locais em Via/From/Contact, como o original"
     payload_text: "OPTIONS sip:asm@{target_ip} SIP/2.0\r\nVia: SIP/2.0/UDP {local_ip}:{local_port};branch=z9hG4bK{tag};rport\r\nMax-Forwards: 70\r\nTo: <sip:asm@{target_ip}>\r\nFrom: <sip:asm@{local_ip}>;tag={tag}\r\nCall-ID: {tag}@{local_ip}\r\nCSeq: 1 OPTIONS\r\nContact: <sip:asm@{local_ip}:{local_port}>\r\nAccept: application/sdp\r\nContent-Length: 0\r\n\r\n"
   - port: 5351
+    group: roteador
     service: nat-pmp
     why: "NAT-PMP (roteadores). Pergunta o IP externo (versão 0, operação 0). Só leitura"
     payload_hex: "00 00"
   - port: 5353
+    group: rede
     service: mdns
     why: "mDNS (Bonjour) em unicast (RFC 6762 §6.7): lista de tipos de serviço anunciados"
     payload_hex: "{rand:2} 00 00 00 01 00 00 00 00 00 00 09 5f 73 65 72 76 69 63 65 73 07 5f 64 6e 73 2d 73 64 04 5f 75 64 70 05 6c 6f 63 61 6c 00 00 0c 00 01"
   - port: 5683
+    group: casa
     service: coap
     why: "CoAP (casa inteligente). GET /.well-known/core, mensagem confirmável com ID sorteado"
     payload_hex: "40 01 {rand:2} bb 2e 77 65 6c 6c 2d 6b 6e 6f 77 6e 04 63 6f 72 65"
   # Padrão (mode: standard)
   - port: 69
+    group: roteador
     service: tftp
     why: "TFTP (roteadores, telefones IP, impressoras). Pede para ler um arquivo que não existe; a resposta de erro já prova o serviço"
     payload_hex: "00 01 61 73 6d 2d 70 72 6f 62 65 2e 74 78 74 00 6f 63 74 65 74 00"
     mode: standard
   - port: 623
+    group: banco
     service: ipmi
     why: "IPMI (gerência de servidores e NAS). Ping RMCP/ASF de presença, sem login"
     payload_hex: "06 00 ff 06 00 00 11 be 80 {rand:1} 00 00"
     mode: standard
   - port: 1434
+    group: banco
     service: mssql-browser
     why: "SQL Server Browser. Pedido de lista de instâncias (1 byte, 0x02). Só leitura"
     payload_hex: "02"
     mode: standard
   - port: 10001
+    group: roteador
     service: ubiquiti-discovery
     why: "Descoberta Ubiquiti (antenas, UniFi). Pedido de descoberta v1. Só leitura"
     payload_hex: "01 00 00 00"

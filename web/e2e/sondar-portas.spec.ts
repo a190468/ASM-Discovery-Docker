@@ -38,6 +38,18 @@ test('sondar portas: janela explica, escolhe todos ou o selecionado e pede ao se
   await one.check();
   await expect(dlg.getByRole('note')).toBeHidden();
 
+  // "?" abre a lista de portas de cada modo, com busca; Esc fecha só ela.
+  await dlg.getByRole('button', { name: 'Ver as portas de cada modo' }).click();
+  const ports = page.getByRole('dialog', { name: 'Portas de cada modo' });
+  await expect(ports.getByRole('tab', { name: 'Profundo' })).toHaveAttribute('aria-selected', 'true');
+  await ports.getByRole('tab', { name: 'Padrão' }).click();
+  await ports.getByRole('searchbox').fill('câmera');
+  await expect(ports.getByText(/ponto eletrônico/)).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/sondar-portas-de-cada-modo.png` });
+  await page.keyboard.press('Escape');
+  await expect(ports).toBeHidden();
+  await expect(dlg).toBeVisible();
+
   const req = page.waitForRequest((r) => r.url().endsWith('/api/networks/net_default/probe') && r.method() === 'POST');
   await dlg.getByRole('button', { name: 'Sondar agora' }).click();
   expect((await req).postDataJSON()).toMatchObject({ mode: 'deep' });

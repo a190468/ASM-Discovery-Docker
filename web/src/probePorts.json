@@ -1,0 +1,2099 @@
+{
+ "catalog": "v0.8.5-apendice-a.3-modos",
+ "deep_ranges": [
+  {
+   "from": 1,
+   "to": 1024
+  }
+ ],
+ "ports": [
+  {
+   "port": 21,
+   "proto": "tcp",
+   "service": "ftp",
+   "why": "FTP: transferência de arquivos sem criptografia (regra de risco FTP)",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 22,
+   "proto": "tcp",
+   "service": "ssh",
+   "why": "SSH: acesso remoto (prioridade no Guia, etapa 3)",
+   "mode": "quick",
+   "group": "remoto"
+  },
+  {
+   "port": 23,
+   "proto": "tcp",
+   "service": "telnet",
+   "why": "Telnet: acesso remoto sem criptografia (regra de risco Telnet)",
+   "mode": "quick",
+   "group": "remoto"
+  },
+  {
+   "port": 25,
+   "proto": "tcp",
+   "service": "smtp",
+   "why": "e-mail (SMTP)",
+   "mode": "quick",
+   "group": "email"
+  },
+  {
+   "port": 53,
+   "proto": "tcp",
+   "service": "dns",
+   "why": "DNS",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 80,
+   "proto": "tcp",
+   "service": "http",
+   "why": "web (HTTP); checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 81,
+   "proto": "tcp",
+   "service": "http-81",
+   "why": "web alternativo (câmeras); checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "camera"
+  },
+  {
+   "port": 88,
+   "proto": "tcp",
+   "service": "http-88",
+   "why": "web alternativo (câmeras)",
+   "mode": "quick",
+   "group": "camera"
+  },
+  {
+   "port": 110,
+   "proto": "tcp",
+   "service": "pop3",
+   "why": "e-mail (POP3)",
+   "mode": "quick",
+   "group": "email"
+  },
+  {
+   "port": 111,
+   "proto": "tcp",
+   "service": "rpcbind",
+   "why": "RPC (Linux/NAS)",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 135,
+   "proto": "tcp",
+   "service": "msrpc",
+   "why": "RPC do Windows",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 139,
+   "proto": "tcp",
+   "service": "netbios-ssn",
+   "why": "NetBIOS (compartilhamento do Windows)",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 143,
+   "proto": "tcp",
+   "service": "imap",
+   "why": "e-mail (IMAP)",
+   "mode": "quick",
+   "group": "email"
+  },
+  {
+   "port": 443,
+   "proto": "tcp",
+   "service": "https",
+   "why": "web (HTTPS); checagem de TLS 1.0 e certificado vencido",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 445,
+   "proto": "tcp",
+   "service": "smb",
+   "why": "compartilhamento de arquivos (SMB); regra de risco SMBv1",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 515,
+   "proto": "tcp",
+   "service": "lpd",
+   "why": "impressão (LPD)",
+   "mode": "quick",
+   "group": "impressao"
+  },
+  {
+   "port": 548,
+   "proto": "tcp",
+   "service": "afp",
+   "why": "compartilhamento Apple (AFP)",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 554,
+   "proto": "tcp",
+   "service": "rtsp",
+   "why": "vídeo (RTSP, câmeras)",
+   "mode": "quick",
+   "group": "camera"
+  },
+  {
+   "port": 587,
+   "proto": "tcp",
+   "service": "submission",
+   "why": "e-mail (envio)",
+   "mode": "quick",
+   "group": "email"
+  },
+  {
+   "port": 631,
+   "proto": "tcp",
+   "service": "ipp",
+   "why": "impressão (IPP)",
+   "mode": "quick",
+   "group": "impressao"
+  },
+  {
+   "port": 873,
+   "proto": "tcp",
+   "service": "rsync",
+   "why": "backup (rsync)",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 993,
+   "proto": "tcp",
+   "service": "imaps",
+   "why": "e-mail seguro (IMAPS)",
+   "mode": "quick",
+   "group": "email"
+  },
+  {
+   "port": 995,
+   "proto": "tcp",
+   "service": "pop3s",
+   "why": "e-mail seguro (POP3S)",
+   "mode": "quick",
+   "group": "email"
+  },
+  {
+   "port": 1080,
+   "proto": "tcp",
+   "service": "socks",
+   "why": "proxy SOCKS",
+   "mode": "quick",
+   "group": "remoto"
+  },
+  {
+   "port": 1194,
+   "proto": "tcp",
+   "service": "openvpn",
+   "why": "VPN (OpenVPN)",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 1400,
+   "proto": "tcp",
+   "service": "sonos",
+   "why": "Sonos",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 1723,
+   "proto": "tcp",
+   "service": "pptp",
+   "why": "VPN antiga (PPTP)",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 1880,
+   "proto": "tcp",
+   "service": "node-red",
+   "why": "Node-RED (automação)",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 1883,
+   "proto": "tcp",
+   "service": "mqtt",
+   "why": "MQTT (casa inteligente)",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 1900,
+   "proto": "tcp",
+   "service": "upnp",
+   "why": "UPnP",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 2049,
+   "proto": "tcp",
+   "service": "nfs",
+   "why": "compartilhamento NFS",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 2222,
+   "proto": "tcp",
+   "service": "ssh-alt",
+   "why": "SSH alternativo",
+   "mode": "quick",
+   "group": "remoto"
+  },
+  {
+   "port": 2323,
+   "proto": "tcp",
+   "service": "telnet-alt",
+   "why": "Telnet alternativo (IoT); regra de risco Telnet",
+   "mode": "quick",
+   "group": "remoto"
+  },
+  {
+   "port": 2869,
+   "proto": "tcp",
+   "service": "upnp-windows",
+   "why": "UPnP do Windows",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 3000,
+   "proto": "tcp",
+   "service": "http-3000",
+   "why": "painel web de desenvolvimento",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 3074,
+   "proto": "tcp",
+   "service": "xbox-live",
+   "why": "Xbox Live",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 3128,
+   "proto": "tcp",
+   "service": "http-proxy",
+   "why": "proxy web",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 3283,
+   "proto": "tcp",
+   "service": "apple-remote-desktop",
+   "why": "Apple Remote Desktop",
+   "mode": "quick",
+   "group": "remoto"
+  },
+  {
+   "port": 3306,
+   "proto": "tcp",
+   "service": "mysql",
+   "why": "banco de dados MySQL",
+   "mode": "quick",
+   "group": "banco"
+  },
+  {
+   "port": 3389,
+   "proto": "tcp",
+   "service": "rdp",
+   "why": "área de trabalho remota (RDP)",
+   "mode": "quick",
+   "group": "remoto"
+  },
+  {
+   "port": 3689,
+   "proto": "tcp",
+   "service": "daap",
+   "why": "compartilhamento de música (DAAP)",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 4567,
+   "proto": "tcp",
+   "service": "tr069-alt",
+   "why": "gerência remota da operadora (TR-069)",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 5000,
+   "proto": "tcp",
+   "service": "http-5000",
+   "why": "painel web / UPnP / AirPlay; checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 5001,
+   "proto": "tcp",
+   "service": "https-5001",
+   "why": "painel web seguro (NAS); checagem de TLS",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 5353,
+   "proto": "tcp",
+   "service": "mdns",
+   "why": "mDNS",
+   "mode": "quick",
+   "group": "rede"
+  },
+  {
+   "port": 5357,
+   "proto": "tcp",
+   "service": "wsd",
+   "why": "descoberta do Windows (WSD)",
+   "mode": "quick",
+   "group": "rede"
+  },
+  {
+   "port": 5431,
+   "proto": "tcp",
+   "service": "upnp-router",
+   "why": "UPnP do roteador",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 5432,
+   "proto": "tcp",
+   "service": "postgresql",
+   "why": "banco de dados PostgreSQL",
+   "mode": "quick",
+   "group": "banco"
+  },
+  {
+   "port": 5555,
+   "proto": "tcp",
+   "service": "adb",
+   "why": "depuração Android (ADB); regra de risco ADB",
+   "mode": "quick",
+   "group": "remoto"
+  },
+  {
+   "port": 5900,
+   "proto": "tcp",
+   "service": "vnc",
+   "why": "tela remota (VNC)",
+   "mode": "quick",
+   "group": "remoto"
+  },
+  {
+   "port": 5938,
+   "proto": "tcp",
+   "service": "teamviewer",
+   "why": "TeamViewer",
+   "mode": "quick",
+   "group": "remoto"
+  },
+  {
+   "port": 5985,
+   "proto": "tcp",
+   "service": "winrm",
+   "why": "gerência remota do Windows (WinRM)",
+   "mode": "quick",
+   "group": "remoto"
+  },
+  {
+   "port": 6379,
+   "proto": "tcp",
+   "service": "redis",
+   "why": "banco de dados Redis",
+   "mode": "quick",
+   "group": "banco"
+  },
+  {
+   "port": 6466,
+   "proto": "tcp",
+   "service": "androidtv-remote",
+   "why": "controle remoto Android TV",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 6467,
+   "proto": "tcp",
+   "service": "androidtv-remote-2",
+   "why": "controle remoto Android TV",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 6668,
+   "proto": "tcp",
+   "service": "tuya",
+   "why": "Tuya (tomadas e lâmpadas)",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 7000,
+   "proto": "tcp",
+   "service": "airplay",
+   "why": "AirPlay",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 7547,
+   "proto": "tcp",
+   "service": "tr069",
+   "why": "gerência remota da operadora (TR-069)",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 8000,
+   "proto": "tcp",
+   "service": "http-8000",
+   "why": "web alternativo / câmeras Hikvision; checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "camera"
+  },
+  {
+   "port": 8001,
+   "proto": "tcp",
+   "service": "samsung-tv",
+   "why": "TV Samsung / web alternativo",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 8002,
+   "proto": "tcp",
+   "service": "samsung-tv-tls",
+   "why": "TV Samsung (seguro)",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 8008,
+   "proto": "tcp",
+   "service": "googlecast",
+   "why": "Chromecast / Google Cast; checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 8009,
+   "proto": "tcp",
+   "service": "googlecast-tls",
+   "why": "Chromecast / Google Cast",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 8060,
+   "proto": "tcp",
+   "service": "roku",
+   "why": "Roku",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 8080,
+   "proto": "tcp",
+   "service": "http-8080",
+   "why": "web alternativo; checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 8081,
+   "proto": "tcp",
+   "service": "http-8081",
+   "why": "web alternativo; checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 8088,
+   "proto": "tcp",
+   "service": "http-8088",
+   "why": "web alternativo; checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 8090,
+   "proto": "tcp",
+   "service": "http-8090",
+   "why": "web alternativo; checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 8096,
+   "proto": "tcp",
+   "service": "jellyfin",
+   "why": "Jellyfin (mídia)",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 8123,
+   "proto": "tcp",
+   "service": "home-assistant",
+   "why": "Home Assistant",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 8200,
+   "proto": "tcp",
+   "service": "dlna",
+   "why": "servidor de mídia (DLNA)",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 8291,
+   "proto": "tcp",
+   "service": "winbox",
+   "why": "MikroTik Winbox",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 8443,
+   "proto": "tcp",
+   "service": "https-8443",
+   "why": "web seguro alternativo; checagem de TLS",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 8554,
+   "proto": "tcp",
+   "service": "rtsp-alt",
+   "why": "vídeo (RTSP alternativo)",
+   "mode": "quick",
+   "group": "camera"
+  },
+  {
+   "port": 8728,
+   "proto": "tcp",
+   "service": "mikrotik-api",
+   "why": "MikroTik API",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 8883,
+   "proto": "tcp",
+   "service": "mqtt-tls",
+   "why": "MQTT seguro",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 8888,
+   "proto": "tcp",
+   "service": "http-8888",
+   "why": "web alternativo; checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 8899,
+   "proto": "tcp",
+   "service": "onvif",
+   "why": "câmera (ONVIF)",
+   "mode": "quick",
+   "group": "camera"
+  },
+  {
+   "port": 9000,
+   "proto": "tcp",
+   "service": "http-9000",
+   "why": "web alternativo; checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 9090,
+   "proto": "tcp",
+   "service": "http-9090",
+   "why": "web alternativo",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 9091,
+   "proto": "tcp",
+   "service": "transmission",
+   "why": "Transmission (torrent)",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 9100,
+   "proto": "tcp",
+   "service": "jetdirect",
+   "why": "impressão direta",
+   "mode": "quick",
+   "group": "impressao"
+  },
+  {
+   "port": 9443,
+   "proto": "tcp",
+   "service": "https-9443",
+   "why": "web seguro alternativo; checagem de TLS",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 10000,
+   "proto": "tcp",
+   "service": "webmin",
+   "why": "Webmin (administração); checagem de painel em HTTP",
+   "mode": "quick",
+   "group": "web"
+  },
+  {
+   "port": 27017,
+   "proto": "tcp",
+   "service": "mongodb",
+   "why": "banco de dados MongoDB",
+   "mode": "quick",
+   "group": "banco"
+  },
+  {
+   "port": 32400,
+   "proto": "tcp",
+   "service": "plex",
+   "why": "Plex (mídia)",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 34567,
+   "proto": "tcp",
+   "service": "xmeye",
+   "why": "DVR/câmera (XMEye)",
+   "mode": "quick",
+   "group": "camera"
+  },
+  {
+   "port": 37215,
+   "proto": "tcp",
+   "service": "huawei-mgmt",
+   "why": "roteador Huawei (gerência)",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 37777,
+   "proto": "tcp",
+   "service": "dahua",
+   "why": "DVR/câmera Dahua",
+   "mode": "quick",
+   "group": "camera"
+  },
+  {
+   "port": 49152,
+   "proto": "tcp",
+   "service": "upnp-49152",
+   "why": "UPnP",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 49153,
+   "proto": "tcp",
+   "service": "upnp-49153",
+   "why": "UPnP",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 52869,
+   "proto": "tcp",
+   "service": "miniupnp",
+   "why": "UPnP do roteador (miniupnp)",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 55443,
+   "proto": "tcp",
+   "service": "yeelight",
+   "why": "lâmpada Yeelight",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 62078,
+   "proto": "tcp",
+   "service": "iphone-sync",
+   "why": "sincronização iPhone/iPad",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 222,
+   "proto": "tcp",
+   "service": "ssh-222",
+   "why": "SSH alternativo",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 992,
+   "proto": "tcp",
+   "service": "telnets",
+   "why": "Telnet com TLS",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 2000,
+   "proto": "tcp",
+   "service": "cisco-sccp",
+   "why": "telefonia Cisco (SCCP) / MikroTik bandwidth-test",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 2082,
+   "proto": "tcp",
+   "service": "cpanel",
+   "why": "painel cPanel",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 2083,
+   "proto": "tcp",
+   "service": "cpanel-tls",
+   "why": "painel cPanel (seguro)",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 2086,
+   "proto": "tcp",
+   "service": "whm",
+   "why": "painel WHM",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 2087,
+   "proto": "tcp",
+   "service": "whm-tls",
+   "why": "painel WHM (seguro)",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 4443,
+   "proto": "tcp",
+   "service": "https-4443",
+   "why": "web seguro alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 4444,
+   "proto": "tcp",
+   "service": "krb524",
+   "why": "web alternativo / porta usada por malware",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 4899,
+   "proto": "tcp",
+   "service": "radmin",
+   "why": "Radmin (acesso remoto)",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 4949,
+   "proto": "tcp",
+   "service": "munin",
+   "why": "Munin (monitoramento)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 5631,
+   "proto": "tcp",
+   "service": "pcanywhere",
+   "why": "pcAnywhere (acesso remoto antigo)",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 5632,
+   "proto": "tcp",
+   "service": "pcanywhere-st",
+   "why": "pcAnywhere (acesso remoto antigo)",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 5800,
+   "proto": "tcp",
+   "service": "vnc-http",
+   "why": "tela remota VNC pela web",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 5901,
+   "proto": "tcp",
+   "service": "vnc-1",
+   "why": "tela remota (VNC, tela 1)",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 5902,
+   "proto": "tcp",
+   "service": "vnc-2",
+   "why": "tela remota (VNC, tela 2)",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 5903,
+   "proto": "tcp",
+   "service": "vnc-3",
+   "why": "tela remota (VNC, tela 3)",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 6000,
+   "proto": "tcp",
+   "service": "x11",
+   "why": "tela remota X11 (Linux)",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 6001,
+   "proto": "tcp",
+   "service": "x11-1",
+   "why": "tela remota X11 (Linux)",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 7443,
+   "proto": "tcp",
+   "service": "https-7443",
+   "why": "web seguro alternativo (UniFi, câmeras)",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8022,
+   "proto": "tcp",
+   "service": "ssh-8022",
+   "why": "SSH alternativo",
+   "mode": "standard",
+   "group": "remoto"
+  },
+  {
+   "port": 8834,
+   "proto": "tcp",
+   "service": "nessus",
+   "why": "painel Nessus",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 10001,
+   "proto": "tcp",
+   "service": "ubiquiti",
+   "why": "Ubiquiti (gerência)",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 10443,
+   "proto": "tcp",
+   "service": "https-10443",
+   "why": "web seguro alternativo (VPN SSL)",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 1554,
+   "proto": "tcp",
+   "service": "rtsp-1554",
+   "why": "vídeo (RTSP alternativo)",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 4370,
+   "proto": "tcp",
+   "service": "zkteco",
+   "why": "ponto eletrônico / controle de acesso (ZKTeco)",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 5150,
+   "proto": "tcp",
+   "service": "camera-5150",
+   "why": "câmera / DVR",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 6036,
+   "proto": "tcp",
+   "service": "camera-6036",
+   "why": "DVR/NVR",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 7001,
+   "proto": "tcp",
+   "service": "http-7001",
+   "why": "web alternativo / DVR",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 7070,
+   "proto": "tcp",
+   "service": "rtsp-7070",
+   "why": "vídeo (RTSP alternativo)",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 8086,
+   "proto": "tcp",
+   "service": "influxdb",
+   "why": "banco InfluxDB / web alternativo",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 8091,
+   "proto": "tcp",
+   "service": "http-8091",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8180,
+   "proto": "tcp",
+   "service": "http-8180",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8282,
+   "proto": "tcp",
+   "service": "http-8282",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8670,
+   "proto": "tcp",
+   "service": "camera-8670",
+   "why": "câmera",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 9009,
+   "proto": "tcp",
+   "service": "alarme-9009",
+   "why": "central de alarme (monitoramento remoto)",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 9010,
+   "proto": "tcp",
+   "service": "alarme-9010",
+   "why": "central de alarme (monitoramento remoto)",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 9527,
+   "proto": "tcp",
+   "service": "camera-9527",
+   "why": "câmera / DVR (console de depuração)",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 10554,
+   "proto": "tcp",
+   "service": "rtsp-10554",
+   "why": "vídeo (RTSP alternativo)",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 34599,
+   "proto": "tcp",
+   "service": "xmeye-2",
+   "why": "DVR/câmera (XMEye)",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 37778,
+   "proto": "tcp",
+   "service": "dahua-2",
+   "why": "DVR/câmera Dahua / Intelbras",
+   "mode": "standard",
+   "group": "camera"
+  },
+  {
+   "port": 8611,
+   "proto": "tcp",
+   "service": "canon-bjnp",
+   "why": "impressora Canon",
+   "mode": "standard",
+   "group": "impressao"
+  },
+  {
+   "port": 8612,
+   "proto": "tcp",
+   "service": "canon-bjnp-2",
+   "why": "impressora Canon",
+   "mode": "standard",
+   "group": "impressao"
+  },
+  {
+   "port": 9101,
+   "proto": "tcp",
+   "service": "jetdirect-2",
+   "why": "impressão direta",
+   "mode": "standard",
+   "group": "impressao"
+  },
+  {
+   "port": 9102,
+   "proto": "tcp",
+   "service": "jetdirect-3",
+   "why": "impressão direta",
+   "mode": "standard",
+   "group": "impressao"
+  },
+  {
+   "port": 9103,
+   "proto": "tcp",
+   "service": "jetdirect-4",
+   "why": "impressão direta",
+   "mode": "standard",
+   "group": "impressao"
+  },
+  {
+   "port": 9220,
+   "proto": "tcp",
+   "service": "hp-scan",
+   "why": "digitalização HP",
+   "mode": "standard",
+   "group": "impressao"
+  },
+  {
+   "port": 9500,
+   "proto": "tcp",
+   "service": "printer-9500",
+   "why": "impressora / scanner",
+   "mode": "standard",
+   "group": "impressao"
+  },
+  {
+   "port": 4000,
+   "proto": "tcp",
+   "service": "http-4000",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 4001,
+   "proto": "tcp",
+   "service": "http-4001",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 5005,
+   "proto": "tcp",
+   "service": "synology-webdav",
+   "why": "Synology WebDAV",
+   "mode": "standard",
+   "group": "arquivos"
+  },
+  {
+   "port": 5006,
+   "proto": "tcp",
+   "service": "synology-webdav-tls",
+   "why": "Synology WebDAV (seguro)",
+   "mode": "standard",
+   "group": "arquivos"
+  },
+  {
+   "port": 6690,
+   "proto": "tcp",
+   "service": "synology-drive",
+   "why": "Synology Drive",
+   "mode": "standard",
+   "group": "arquivos"
+  },
+  {
+   "port": 6881,
+   "proto": "tcp",
+   "service": "bittorrent",
+   "why": "BitTorrent",
+   "mode": "standard",
+   "group": "arquivos"
+  },
+  {
+   "port": 7359,
+   "proto": "tcp",
+   "service": "jellyfin-disc",
+   "why": "Jellyfin",
+   "mode": "standard",
+   "group": "arquivos"
+  },
+  {
+   "port": 8095,
+   "proto": "tcp",
+   "service": "http-8095",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8097,
+   "proto": "tcp",
+   "service": "http-8097",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8384,
+   "proto": "tcp",
+   "service": "syncthing",
+   "why": "Syncthing (painel)",
+   "mode": "standard",
+   "group": "arquivos"
+  },
+  {
+   "port": 8920,
+   "proto": "tcp",
+   "service": "jellyfin-tls",
+   "why": "Jellyfin (seguro)",
+   "mode": "standard",
+   "group": "arquivos"
+  },
+  {
+   "port": 9001,
+   "proto": "tcp",
+   "service": "http-9001",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 9002,
+   "proto": "tcp",
+   "service": "http-9002",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 22000,
+   "proto": "tcp",
+   "service": "syncthing-sync",
+   "why": "Syncthing (sincronização)",
+   "mode": "standard",
+   "group": "arquivos"
+  },
+  {
+   "port": 32469,
+   "proto": "tcp",
+   "service": "plex-dlna",
+   "why": "Plex DLNA",
+   "mode": "standard",
+   "group": "arquivos"
+  },
+  {
+   "port": 51413,
+   "proto": "tcp",
+   "service": "transmission-peer",
+   "why": "Transmission (torrent)",
+   "mode": "standard",
+   "group": "arquivos"
+  },
+  {
+   "port": 1012,
+   "proto": "tcp",
+   "service": "smart-1012",
+   "why": "casa inteligente",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 1443,
+   "proto": "tcp",
+   "service": "sonos-tls",
+   "why": "Sonos (seguro)",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 3400,
+   "proto": "tcp",
+   "service": "sonos-3400",
+   "why": "Sonos",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 3401,
+   "proto": "tcp",
+   "service": "sonos-3401",
+   "why": "Sonos",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 3500,
+   "proto": "tcp",
+   "service": "sonos-3500",
+   "why": "Sonos",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 4911,
+   "proto": "tcp",
+   "service": "niagara-fox-tls",
+   "why": "automação predial (Niagara)",
+   "mode": "standard",
+   "group": "industria"
+  },
+  {
+   "port": 5540,
+   "proto": "tcp",
+   "service": "matter",
+   "why": "Matter (casa inteligente)",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 5580,
+   "proto": "tcp",
+   "service": "matter-server",
+   "why": "Matter (servidor)",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 6053,
+   "proto": "tcp",
+   "service": "esphome",
+   "why": "ESPHome",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 6970,
+   "proto": "tcp",
+   "service": "smart-6970",
+   "why": "casa inteligente",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 8581,
+   "proto": "tcp",
+   "service": "homebridge",
+   "why": "Homebridge",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 8889,
+   "proto": "tcp",
+   "service": "http-8889",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 9197,
+   "proto": "tcp",
+   "service": "samsung-tv-2",
+   "why": "TV Samsung",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 9295,
+   "proto": "tcp",
+   "service": "playstation",
+   "why": "PlayStation (Remote Play)",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 27036,
+   "proto": "tcp",
+   "service": "steam",
+   "why": "Steam (jogos em rede)",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 27037,
+   "proto": "tcp",
+   "service": "steam-2",
+   "why": "Steam (jogos em rede)",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 51826,
+   "proto": "tcp",
+   "service": "homekit",
+   "why": "HomeKit",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 51827,
+   "proto": "tcp",
+   "service": "homekit-2",
+   "why": "HomeKit",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 57621,
+   "proto": "tcp",
+   "service": "spotify",
+   "why": "Spotify Connect",
+   "mode": "standard",
+   "group": "casa"
+  },
+  {
+   "port": 179,
+   "proto": "tcp",
+   "service": "bgp",
+   "why": "roteamento BGP",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 500,
+   "proto": "tcp",
+   "service": "isakmp",
+   "why": "VPN IPsec (TCP)",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 1701,
+   "proto": "tcp",
+   "service": "l2tp",
+   "why": "VPN L2TP (TCP)",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 2601,
+   "proto": "tcp",
+   "service": "zebra",
+   "why": "roteador Linux (Zebra)",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 2602,
+   "proto": "tcp",
+   "service": "ripd",
+   "why": "roteador Linux (RIP)",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 2604,
+   "proto": "tcp",
+   "service": "ospfd",
+   "why": "roteador Linux (OSPF)",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 4433,
+   "proto": "tcp",
+   "service": "https-4433",
+   "why": "web seguro alternativo",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 4500,
+   "proto": "tcp",
+   "service": "ipsec-nat",
+   "why": "VPN IPsec NAT-T (TCP)",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 7548,
+   "proto": "tcp",
+   "service": "tr069-2",
+   "why": "gerência remota da operadora (TR-069)",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 8082,
+   "proto": "tcp",
+   "service": "http-8082",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8083,
+   "proto": "tcp",
+   "service": "http-8083",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8085,
+   "proto": "tcp",
+   "service": "http-8085",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8089,
+   "proto": "tcp",
+   "service": "http-8089",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 9998,
+   "proto": "tcp",
+   "service": "http-9998",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 9999,
+   "proto": "tcp",
+   "service": "http-9999",
+   "why": "web alternativo / gerência",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 30005,
+   "proto": "tcp",
+   "service": "tr069-3",
+   "why": "gerência remota da operadora (TR-069)",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 49000,
+   "proto": "tcp",
+   "service": "tr064",
+   "why": "gerência do roteador (TR-064)",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 58000,
+   "proto": "tcp",
+   "service": "router-58000",
+   "why": "gerência do roteador",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 60000,
+   "proto": "tcp",
+   "service": "router-60000",
+   "why": "gerência do roteador",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 1025,
+   "proto": "tcp",
+   "service": "msrpc-1025",
+   "why": "RPC do Windows",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 1026,
+   "proto": "tcp",
+   "service": "msrpc-1026",
+   "why": "RPC do Windows",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 1027,
+   "proto": "tcp",
+   "service": "msrpc-1027",
+   "why": "RPC do Windows",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 1433,
+   "proto": "tcp",
+   "service": "mssql",
+   "why": "banco de dados SQL Server",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 1521,
+   "proto": "tcp",
+   "service": "oracle",
+   "why": "banco de dados Oracle",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 1720,
+   "proto": "tcp",
+   "service": "h323",
+   "why": "videoconferência (H.323)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 2375,
+   "proto": "tcp",
+   "service": "docker",
+   "why": "Docker API sem criptografia",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 2376,
+   "proto": "tcp",
+   "service": "docker-tls",
+   "why": "Docker API",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 2427,
+   "proto": "tcp",
+   "service": "mgcp",
+   "why": "telefonia (MGCP)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 3001,
+   "proto": "tcp",
+   "service": "http-3001",
+   "why": "painel web de desenvolvimento",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 3307,
+   "proto": "tcp",
+   "service": "mysql-alt",
+   "why": "banco de dados MySQL alternativo",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 4369,
+   "proto": "tcp",
+   "service": "epmd",
+   "why": "Erlang (RabbitMQ/CouchDB)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 5038,
+   "proto": "tcp",
+   "service": "asterisk-ami",
+   "why": "Asterisk (gerência do PABX)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 5050,
+   "proto": "tcp",
+   "service": "http-5050",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 5060,
+   "proto": "tcp",
+   "service": "sip-tcp",
+   "why": "telefonia VoIP (SIP)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 5061,
+   "proto": "tcp",
+   "service": "sip-tls",
+   "why": "telefonia VoIP (SIP seguro)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 5433,
+   "proto": "tcp",
+   "service": "postgresql-alt",
+   "why": "banco de dados PostgreSQL alternativo",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 5601,
+   "proto": "tcp",
+   "service": "kibana",
+   "why": "Kibana",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 5672,
+   "proto": "tcp",
+   "service": "amqp",
+   "why": "fila de mensagens (RabbitMQ)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 5984,
+   "proto": "tcp",
+   "service": "couchdb",
+   "why": "banco de dados CouchDB",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 6443,
+   "proto": "tcp",
+   "service": "kubernetes",
+   "why": "Kubernetes API",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 6667,
+   "proto": "tcp",
+   "service": "irc",
+   "why": "IRC (comum em botnet)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 7777,
+   "proto": "tcp",
+   "service": "http-7777",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8010,
+   "proto": "tcp",
+   "service": "http-8010",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8099,
+   "proto": "tcp",
+   "service": "http-8099",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8161,
+   "proto": "tcp",
+   "service": "activemq-web",
+   "why": "ActiveMQ (painel)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 8181,
+   "proto": "tcp",
+   "service": "http-8181",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 8880,
+   "proto": "tcp",
+   "service": "http-8880",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 9042,
+   "proto": "tcp",
+   "service": "cassandra",
+   "why": "banco de dados Cassandra",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 9080,
+   "proto": "tcp",
+   "service": "http-9080",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 9200,
+   "proto": "tcp",
+   "service": "elasticsearch",
+   "why": "Elasticsearch",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 9300,
+   "proto": "tcp",
+   "service": "elasticsearch-node",
+   "why": "Elasticsearch (cluster)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 10250,
+   "proto": "tcp",
+   "service": "kubelet",
+   "why": "Kubernetes (kubelet)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 11211,
+   "proto": "tcp",
+   "service": "memcached",
+   "why": "cache memcached",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 15672,
+   "proto": "tcp",
+   "service": "rabbitmq-web",
+   "why": "RabbitMQ (painel)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 27018,
+   "proto": "tcp",
+   "service": "mongodb-2",
+   "why": "banco de dados MongoDB",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 28017,
+   "proto": "tcp",
+   "service": "mongodb-web",
+   "why": "MongoDB (painel antigo)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 49154,
+   "proto": "tcp",
+   "service": "msrpc-49154",
+   "why": "RPC do Windows",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 49155,
+   "proto": "tcp",
+   "service": "msrpc-49155",
+   "why": "RPC do Windows",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 50000,
+   "proto": "tcp",
+   "service": "http-50000",
+   "why": "web alternativo",
+   "mode": "standard",
+   "group": "web"
+  },
+  {
+   "port": 61616,
+   "proto": "tcp",
+   "service": "activemq",
+   "why": "fila de mensagens (ActiveMQ)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 102,
+   "proto": "tcp",
+   "service": "s7",
+   "why": "automação industrial (Siemens S7)",
+   "mode": "standard",
+   "group": "industria"
+  },
+  {
+   "port": 502,
+   "proto": "tcp",
+   "service": "modbus",
+   "why": "automação industrial (Modbus)",
+   "mode": "standard",
+   "group": "industria"
+  },
+  {
+   "port": 789,
+   "proto": "tcp",
+   "service": "redlion",
+   "why": "automação industrial (Red Lion)",
+   "mode": "standard",
+   "group": "industria"
+  },
+  {
+   "port": 1911,
+   "proto": "tcp",
+   "service": "niagara-fox",
+   "why": "automação predial (Niagara)",
+   "mode": "standard",
+   "group": "industria"
+  },
+  {
+   "port": 1962,
+   "proto": "tcp",
+   "service": "pcworx",
+   "why": "automação industrial (PCWorx)",
+   "mode": "standard",
+   "group": "industria"
+  },
+  {
+   "port": 2404,
+   "proto": "tcp",
+   "service": "iec104",
+   "why": "automação elétrica (IEC 104)",
+   "mode": "standard",
+   "group": "industria"
+  },
+  {
+   "port": 4840,
+   "proto": "tcp",
+   "service": "opcua",
+   "why": "automação industrial (OPC UA)",
+   "mode": "standard",
+   "group": "industria"
+  },
+  {
+   "port": 9600,
+   "proto": "tcp",
+   "service": "omron",
+   "why": "automação industrial (Omron FINS)",
+   "mode": "standard",
+   "group": "industria"
+  },
+  {
+   "port": 20000,
+   "proto": "tcp",
+   "service": "dnp3",
+   "why": "automação elétrica (DNP3)",
+   "mode": "standard",
+   "group": "industria"
+  },
+  {
+   "port": 44818,
+   "proto": "tcp",
+   "service": "enip",
+   "why": "automação industrial (EtherNet/IP)",
+   "mode": "standard",
+   "group": "industria"
+  },
+  {
+   "port": 53,
+   "proto": "udp",
+   "service": "dns",
+   "why": "DNS",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 123,
+   "proto": "udp",
+   "service": "ntp",
+   "why": "NTP (hora)",
+   "mode": "quick",
+   "group": "rede"
+  },
+  {
+   "port": 137,
+   "proto": "udp",
+   "service": "netbios-ns",
+   "why": "NetBIOS",
+   "mode": "quick",
+   "group": "arquivos"
+  },
+  {
+   "port": 161,
+   "proto": "udp",
+   "service": "snmp",
+   "why": "SNMP",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 1900,
+   "proto": "udp",
+   "service": "ssdp",
+   "why": "SSDP/UPnP",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 3702,
+   "proto": "udp",
+   "service": "ws-discovery",
+   "why": "WS-Discovery (câmeras ONVIF, impressoras)",
+   "mode": "quick",
+   "group": "rede"
+  },
+  {
+   "port": 5060,
+   "proto": "udp",
+   "service": "sip",
+   "why": "SIP (telefonia VoIP)",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 5351,
+   "proto": "udp",
+   "service": "nat-pmp",
+   "why": "NAT-PMP (roteadores)",
+   "mode": "quick",
+   "group": "roteador"
+  },
+  {
+   "port": 5353,
+   "proto": "udp",
+   "service": "mdns",
+   "why": "mDNS (Bonjour) em unicast (RFC 6762 §6.7): lista de tipos de serviço anunciados",
+   "mode": "quick",
+   "group": "rede"
+  },
+  {
+   "port": 5683,
+   "proto": "udp",
+   "service": "coap",
+   "why": "CoAP (casa inteligente)",
+   "mode": "quick",
+   "group": "casa"
+  },
+  {
+   "port": 69,
+   "proto": "udp",
+   "service": "tftp",
+   "why": "TFTP (roteadores, telefones IP, impressoras)",
+   "mode": "standard",
+   "group": "roteador"
+  },
+  {
+   "port": 623,
+   "proto": "udp",
+   "service": "ipmi",
+   "why": "IPMI (gerência de servidores e NAS)",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 1434,
+   "proto": "udp",
+   "service": "mssql-browser",
+   "why": "SQL Server Browser",
+   "mode": "standard",
+   "group": "banco"
+  },
+  {
+   "port": 10001,
+   "proto": "udp",
+   "service": "ubiquiti-discovery",
+   "why": "Descoberta Ubiquiti (antenas, UniFi)",
+   "mode": "standard",
+   "group": "roteador"
+  }
+ ]
+}

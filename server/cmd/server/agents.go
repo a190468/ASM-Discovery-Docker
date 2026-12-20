@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -24,6 +25,8 @@ const (
 
 // agentConfig vem das variáveis de ambiente do servidor.
 type agentConfig struct {
+	// ScanIntervalSeconds vem do parâmetro "Intervalo da varredura" (0 = 600).
+	ScanIntervalSeconds int
 	// Addr do listener TLS de agentes; "off" desliga.
 	Addr string
 	// DataDir guarda a CA interna (pki/) e a chave de comando (keys/).
@@ -175,7 +178,7 @@ func setupAgents(c agentConfig, sink agents.Sink, logger *slog.Logger) (*agents.
 		CA: ca, Signer: signer, Tokens: redeemers, Logger: logger, Sink: sink,
 		// Scan ativo: o servidor permite; quem decide é o kill-switch local
 		// (active_scan_enabled no policy.yaml do agente, padrão desligado).
-		Policy: proto.Policy{ScanIntervalSeconds: 600, ActiveScanEnabled: true},
+		Policy: proto.Policy{ScanIntervalSeconds: cmp.Or(c.ScanIntervalSeconds, 600), ActiveScanEnabled: true},
 	}
 	// A pausa da varredura automática é por rede: o Control ajusta a política
 	// de cada agente e a reenvia quando o interruptor muda.

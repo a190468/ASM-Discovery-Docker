@@ -4,7 +4,7 @@ import { useLang } from '../i18n/i18n';
 import { LangToggle } from './LangToggle';
 
 /** Tela de login local (usuário e senha; sessão em cookie HttpOnly). */
-export function Login({ api, onLogin }: { api: Api; onLogin: (me: Me) => void }) {
+export function Login({ api, onLogin, notice }: { api: Api; onLogin: (me: Me) => void; notice?: string }) {
   const { t, lang } = useLang();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -74,6 +74,11 @@ export function Login({ api, onLogin }: { api: Api; onLogin: (me: Me) => void })
           onChange={(e) => setPassword(e.target.value)}
           className="mb-5 w-full rounded-lg border border-[#D2D2D7] px-3 py-2 text-[14px] outline-none focus:border-[#1E7BFF] focus:ring-2 focus:ring-[#1E7BFF]/25"
         />
+        {notice && !error && (
+          <p role="status" className="mb-4 rounded-lg bg-[#FFF4E5] px-3 py-2 text-[13px] leading-[18px] text-[#8A4B00]" data-testid="login-notice">
+            {notice}
+          </p>
+        )}
         {error && (
           <p role="alert" className="mb-4 rounded-lg bg-[#FFE5E3] px-3 py-2 text-[13px] text-[#D70015]">
             {error}

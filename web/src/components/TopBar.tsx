@@ -9,6 +9,7 @@ import icSobre from '../assets/topbar/sobre.png';
 import icVarrer from '../assets/topbar/varrer.png';
 import { useLang } from '../i18n/i18n';
 import { networkLabel, type Filter } from '../model';
+import { minutesText } from './ParamsDialog';
 
 export type TopBarItem = 'eventos' | 'fonte' | 'ajustes' | 'sobre' | 'bug';
 
@@ -25,8 +26,10 @@ interface Props {
   canScan: boolean;
   scanning: boolean;
   onScan: () => void;
-  /** Interruptor "Repetir a cada 10 min"; null enquanto carrega. */
+  /** Interruptor "Repetir a cada N min"; null enquanto carrega. */
   autoScan: boolean | null;
+  /** Intervalo da varredura automática (Ajustes > Parâmetros); padrão 10. */
+  scanIntervalMinutes?: number;
   onAutoScan: (on: boolean) => void;
   query: string;
   onQuery: (q: string) => void;
@@ -63,6 +66,7 @@ export function TopBar(p: Props) {
     },
   ];
   const current = p.networks.find((n) => n.id === p.networkId) ?? p.networks[0];
+  const every = minutesText(p.scanIntervalMinutes ?? 10);
   const netName = networkLabel(current, lang);
   const group: {
     key: TopBarItem;
@@ -79,7 +83,7 @@ export function TopBar(p: Props) {
     {
       key: 'ajustes',
       icon: icAjustes,
-      tip: t('Ajustes da análise com Claude'),
+      tip: t('Ajustes: parâmetros e análise com Claude'),
     },
     { key: 'sobre', icon: icSobre, tip: t('Sobre o ASM - Discovery') },
     { key: 'bug', icon: icBug, tip: t('Relatar um problema') },
@@ -122,10 +126,14 @@ export function TopBar(p: Props) {
         role="switch"
         aria-checked={p.autoScan === true}
         data-testid="auto-scan"
-        aria-label={p.autoScan === false ? t('Repetição desligada') : t('Repetir a cada 10 min')}
+        aria-label={p.autoScan === false ? t('Repetição desligada') : `${t('Repetir a cada ')}${every}`}
         disabled={!p.canScan || p.autoScan === null}
         onClick={() => p.autoScan !== null && p.onAutoScan(!p.autoScan)}
-        title={p.canScan ? t('Liga ou desliga a varredura automática a cada 10 minutos') : t('Seu papel nesta rede não permite varrer.')}
+        title={
+          p.canScan
+            ? `${t('Liga ou desliga a varredura automática a cada ')}${every}${t('. O intervalo muda em Ajustes > Parâmetros.')}`
+            : t('Seu papel nesta rede não permite varrer.')
+        }
         className="group flex h-[30px] items-center gap-2 rounded-lg pr-1 text-[12.5px] disabled:cursor-default"
       >
         <span
@@ -142,8 +150,8 @@ export function TopBar(p: Props) {
         </span>
         {/* Como a TopBarView: em janela estreita o rótulo encurta antes da busca. */}
         <span className={p.autoScan ? 'text-[#1D1D1F]' : 'text-[#86868B]'}>
-          <span className="hidden min-[1600px]:inline">{p.autoScan === false ? t('Repetição desligada') : t('Repetir a cada 10 min')}</span>
-          <span className="min-[1600px]:hidden">{p.autoScan === false ? t('Desligada') : '10 min'}</span>
+          <span className="hidden min-[1600px]:inline">{p.autoScan === false ? t('Repetição desligada') : `${t('Repetir a cada ')}${every}`}</span>
+          <span className="min-[1600px]:hidden">{p.autoScan === false ? t('Desligada') : every}</span>
         </span>
       </button>
 

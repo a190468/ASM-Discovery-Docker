@@ -683,6 +683,15 @@ export interface AILevel {
 }
 
 /** Ajustes da análise com Claude (GET /api/ai/settings). */
+/** Parâmetros do servidor (GET /api/params). Minutos. */
+export interface ServerParams {
+  idle_minutes: number;
+  scan_interval_minutes: number;
+  defaults: { idle_minutes: number; scan_interval_minutes: number };
+  limits: { min_idle_minutes: number; max_idle_minutes: number; min_scan_interval_minutes: number; max_scan_interval_minutes: number };
+  can_manage: boolean;
+}
+
 export interface AISettings {
   enabled: boolean;
   key_source: 'none' | 'db' | 'env';
@@ -1003,6 +1012,8 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     concludeGuide: (net: string, body: { technician: string; client: string; reason: string }) =>
       call<{ run: GuideRun; snapshot: Guide }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/guide/conclude`, body),
     guideRuns: (net: string) => call<{ runs: GuideRun[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/guide/runs`),
+    params: () => call<ServerParams>(fetchFn, 'GET', '/api/params'),
+    setParams: (p: { idle_minutes: number; scan_interval_minutes: number }) => call<ServerParams>(fetchFn, 'PUT', '/api/params', p),
     aiSettings: () => call<AISettings>(fetchFn, 'GET', '/api/ai/settings'),
     setAIEnabled: (enabled: boolean) => call<AISettings>(fetchFn, 'PUT', '/api/ai/settings', { enabled }),
     setAIKey: (key: string) => call<AISettings>(fetchFn, 'PUT', '/api/ai/key', { key }),

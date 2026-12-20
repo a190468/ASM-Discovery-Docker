@@ -9,6 +9,7 @@ import {
   type LiveEvent,
   type Me,
   type SessionLog as SessionLogData,
+  type ServerParams,
   type Summary,
 } from './api';
 import { AuthorizedView } from './components/AuthorizedView';
@@ -21,6 +22,8 @@ import { RouterView } from './components/RouterView';
 import { ExportDialog } from './components/ExportDialog';
 import { VendorsDialog } from './components/VendorsDialog';
 import { AISettingsDialog } from './components/AISettingsDialog';
+import { IdleWarning, minutesText, ParamsDialog, type SettingsTab } from './components/ParamsDialog';
+import { useIdleLogout } from './idle';
 import { UsageDialog } from './components/UsageDialog';
 import { ActiveScanDialog } from './components/ActiveScanDialog';
 import { AnalysisDialog } from './components/AnalysisDialog';
@@ -41,7 +44,7 @@ import { deviceRows, csvText, downloadText, fileSafe, today, type CsvFormat } fr
 import { displayName, matchesFilter, matchesSearch, networkLabel, type Filter } from './model';
 import type { ProbeProgress } from './sessionLog';
 
-type Auth = { kind: 'loading' } | { kind: 'setup' } | { kind: 'login' } | { kind: 'in'; me: Me } | { kind: 'error' };
+type Auth = { kind: 'loading' } | { kind: 'setup' } | { kind: 'login'; notice?: string } | { kind: 'in'; me: Me } | { kind: 'error' };
 
 export function App({ fetchFn }: { fetchFn?: typeof fetch }) {
   return (
@@ -85,7 +88,7 @@ function Root({ fetchFn }: { fetchFn?: typeof fetch }) {
     case 'setup':
       return <SetupNeeded />;
     case 'login':
-      return <Login api={api} onLogin={(me) => setAuth({ kind: 'in', me })} />;
+      return <Login api={api} notice={auth.notice} onLogin={(me) => setAuth({ kind: 'in', me })} />;
     case 'error':
       return (
         <p role="alert" className="p-8 text-[14px] text-[#D70015]">
@@ -93,11 +96,11 @@ function Root({ fetchFn }: { fetchFn?: typeof fetch }) {
         </p>
       );
     case 'in':
-      return <Main api={api} me={auth.me} onLogout={() => setAuth({ kind: 'login' })} />;
+      return <Main api={api} me={auth.me} onLogout={(notice?: string) => setAuth({ kind: 'login', notice })} />;
   }
 }
 
-function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void }) {
+function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: string) => void }) {
   const { t, lang } = useLang();
   const [networks, setNetworks] = useState(me.networks);
   const [networkId, setNetworkId] = useState(me.networks[0]?.id ?? '');
@@ -142,6 +145,35 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [vendorsFailed, setVendorsFailed] = useState(false);
   const [csvFormat, setCsvFormat] = useState<CsvFormat>('excel');
   const [riskChecking, setRiskChecking] = useState(false);
+  const [params, setParams] = useState<ServerParams | null>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('params');
+
+  // Parâmetros do servidor: tempo de inatividade e intervalo da varredura.
+  useEffect(() => {
+    api
+      .params()
+      .then(setParams)
+      .catch(() => undefined);
+  }, [api]);
+
+  // Tempo de inatividade: sai sozinho depois de N minutos sem uso da página.
+  const idle = useIdleLogout({
+    idleMinutes: params?.idle_minutes ?? null,
+    keepAlive: () => void api.me().catch(() => undefined),
+    onIdle: () => {
+      const notice = `${t('Você saiu automaticamente depois de ')}${minutesText(params?.idle_minutes ?? 0)}${t(' sem uso da página. Entre de novo para continuar.')}`;
+      void api
+        .logout()
+        .catch(() => undefined)
+        .finally(() => onLogout(notice));
+    },
+  });
+
+  // Ajustes aberto pelos avisos da IA (Analisar, Scan ativo, Guia) vai direto à aba da IA.
+  const openAISettings = () => {
+    setSettingsTab('ai');
+    setOpen('ajustes');
+  };
 
   // Fonte e tamanho do texto: preferência do usuário, gravada no servidor.
   useEffect(() => {
@@ -163,7 +195,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     return () => applyFont('', '');
   }, [api]);
 
-  // Interruptor "Repetir a cada 10 min": escolha gravada no servidor, por rede.
+  // Interruptor "Repetir a cada N min": escolha gravada no servidor, por rede.
   useEffect(() => {
     if (!networkId) return;
     let alive = true;
@@ -341,6 +373,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
       setOpen(null);
       return;
     }
+    if (item === 'ajustes') setSettingsTab('params');
     setOpen(item);
     if ((item === 'sobre' || item === 'bug') && !about) {
       api
@@ -477,6 +510,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             scanning={scanning}
             onScan={() => void scan()}
             autoScan={autoScan}
+            scanIntervalMinutes={params?.scan_interval_minutes}
             onAutoScan={(on) => void toggleAutoScan(on)}
             query={query}
             onQuery={setQuery}
@@ -518,7 +552,13 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             }}
           />
         )}
-        {open === 'ajustes' && <AISettingsDialog api={api} onClose={() => setOpen(null)} onChanged={() => undefined} />}
+        {open === 'ajustes' &&
+          (settingsTab === 'params' ? (
+            <ParamsDialog api={api} onClose={() => setOpen(null)} onChanged={setParams} onTab={setSettingsTab} />
+          ) : (
+            <AISettingsDialog api={api} onClose={() => setOpen(null)} onChanged={() => undefined} onTab={setSettingsTab} />
+          ))}
+        {idle.warning !== null && <IdleWarning seconds={idle.warning} onStay={idle.stay} />}
         {probeOpen && (
           <ProbeDialog
             api={api}
@@ -546,7 +586,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             onClose={() => setAnalyzing(null)}
             onOpenSettings={() => {
               setAnalyzing(null);
-              setOpen('ajustes');
+              openAISettings();
             }}
             onSaved={() => setRefreshKey((k) => k + 1)}
           />
@@ -566,7 +606,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             }}
             onOpenSettings={() => {
               setActiveScan(null);
-              setOpen('ajustes');
+              openAISettings();
             }}
           />
         )}
@@ -703,7 +743,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               refreshKey={riskKey + refreshKey}
               onAction={(a, id) => {
                 if (a === 'varrer') void scan();
-                else if (a === 'ajustes') setOpen('ajustes');
+                else if (a === 'ajustes') openAISettings();
                 else if (a === 'analisar') analyze(selected);
                 else if (a === 'mostrar') {
                   if (id) setSelected(id);

@@ -471,7 +471,35 @@ func (c *Control) AgentPolicy(ctx context.Context, agentID string, base proto.Po
 		return base
 	}
 	base.AutoScanPaused = !on
+	c.mu.Lock()
+	if c.base.ScanIntervalSeconds > 0 {
+		base.ScanIntervalSeconds = c.base.ScanIntervalSeconds
+	}
+	c.mu.Unlock()
 	return base
+}
+
+// SetScanInterval troca o intervalo da varredura automática (parâmetro
+// "Intervalo da varredura") e reenvia a POLICY a todos os agentes conectados.
+// O agente recalcula a próxima varredura a partir da última; agente offline
+// recebe o novo intervalo ao reconectar.
+func (c *Control) SetScanInterval(ctx context.Context, seconds int) {
+	c.mu.Lock()
+	c.base.ScanIntervalSeconds = seconds
+	base := c.base
+	c.mu.Unlock()
+	h := c.sender()
+	if h == nil {
+		return
+	}
+	for _, a := range h.List() {
+		if !a.Connected {
+			continue
+		}
+		if _, err := h.Send(ctx, a.ID, proto.TypePolicy, c.AgentPolicy(ctx, a.ID, base)); err != nil {
+			c.log.Warn("POLICY não reenviada", "agent_id", a.ID, "err", err)
+		}
+	}
 }
 
 // SetAutoScan liga ou desliga a varredura automática da rede (interruptor

@@ -278,7 +278,7 @@ func (a *app) uiWebSocket(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-t.C:
-			if _, err := a.o.Auth.Authenticate(ctx, cookie.Value); err != nil {
+			if _, err := a.o.Auth.Check(ctx, cookie.Value); err != nil {
 				_ = conn.Close(websocket.StatusPolicyViolation, "sessão encerrada")
 				return
 			}

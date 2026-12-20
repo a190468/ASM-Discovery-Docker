@@ -11,7 +11,8 @@ test('ajustes da IA: liga, guarda a chave cifrada e vê o consumo', async ({ pag
   await page.getByLabel('Senha').fill(password);
   await page.getByRole('button', { name: 'Entrar' }).click();
 
-  await page.getByRole('button', { name: 'Ajustes da análise com Claude' }).click();
+  await page.getByRole('button', { name: 'Ajustes: parâmetros e análise com Claude' }).click();
+  await page.getByRole('tab', { name: 'Análise com Claude' }).click();
   await expect(page.getByRole('heading', { name: 'Análise de vulnerabilidade com Claude', level: 2 })).toBeVisible();
   const sw = page.getByRole('switch', { name: 'Ligar a análise com Claude' });
   await expect(sw).toHaveAttribute('aria-checked', 'false');

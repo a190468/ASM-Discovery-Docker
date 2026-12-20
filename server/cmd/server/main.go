@@ -34,6 +34,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/server/internal/buildinfo"
 	"github.com/a190468/asm-discovery-docker/server/internal/control"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
+	"github.com/a190468/asm-discovery-docker/server/internal/params"
 	"github.com/a190468/asm-discovery-docker/server/internal/vendors"
 	"github.com/a190468/asm-discovery-docker/server/internal/webtls"
 	"github.com/a190468/asm-discovery-docker/server/internal/webui"
@@ -106,6 +107,12 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	prm, err := params.Open(ctx, db)
+	if err != nil {
+		return err
+	}
+	auth.SetIdle(time.Duration(prm.Get().IdleMinutes) * time.Minute)
+	ac.ScanIntervalSeconds = prm.Get().ScanIntervalMinutes * 60
 	go vend.RunAuto(ctx, 2*time.Minute, func(res *vendors.Result, runErr error) {
 		autoVendorsDone(ctx, engine, auth, vend, res, runErr, logger)
 	})
@@ -156,6 +163,7 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 		Analyzer:      analyzer,
 		ActiveScanner: activeScanner,
 		Firmware:      firmware,
+		Params:        prm,
 	}
 	if hub != nil {
 		opts.Agents = hub

@@ -4,7 +4,7 @@ O **código** deste repositório é livre: a [licença Apache 2.0](LICENSE) deix
 pessoa usar, copiar, modificar e redistribuir, inclusive em versões derivadas.
 
 O **nome** não é. "ASM-Discovery", "ASM - Discovery" e o ícone do app são marcas de
-André ([github.com/a190468](https://github.com/a190468)). A própria licença diz, na
+[a190468](https://github.com/a190468). A própria licença diz, na
 seção 6, que ela não dá direito de usar o nome, as marcas ou o logo de quem licencia.
 O objetivo é simples: quem baixa um "ASM-Discovery" precisa saber que é a versão
 oficial, mantida aqui.
@@ -38,7 +38,7 @@ Dúvidas ou pedidos de autorização: abra uma issue neste repositório.
 ## ASM-Discovery trademark (English summary)
 
 The code is Apache 2.0: use, modify and redistribute it freely. The names
-"ASM-Discovery" and "ASM - Discovery" and the app icon are trademarks of André
+"ASM-Discovery" and "ASM - Discovery" and the app icon are trademarks of a190468
 (github.com/a190468), and the license grants no rights to them (section 6). You may
 use the official build, redistribute it unmodified, and say a fork is "based on
 ASM-Discovery". A modified version must use a different name and icon, keep

@@ -89,3 +89,24 @@ test('guia do técnico: pula uma etapa com motivo, confirma senhas e conclui com
     await doc.close();
   }
 });
+
+// Etapa 5 com dados reais: liga/desliga, análises dos últimos 30 dias e os atalhos.
+test('guia do técnico: etapa 5 mostra a análise com Claude e abre os Ajustes', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await page.getByLabel('Usuário').fill(user);
+  await page.getByLabel('Senha').fill(password);
+  await page.getByRole('button', { name: 'Entrar' }).click();
+
+  await page.getByRole('button', { name: /^Guia do técnico/ }).click();
+  await page.getByTestId('guide-step-5').click();
+  await expect(page.getByTestId('guide')).toHaveAttribute('data-step', '5');
+  await expect(page.getByTestId('guide-step-5')).toHaveAttribute('data-state', 'ok');
+  const live = page.getByTestId('guide-live');
+  await expect(live.getByText(/^Análise com Claude (ligada|desligada \(opcional\))$/)).toBeVisible();
+  await expect(live.getByText(/^\d+ análises? nos últimos 30 dias$/)).toBeVisible();
+  await expect(page.getByText('Opcional, com custo na sua conta Anthropic')).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/guia-etapa5.png` });
+  await page.getByRole('button', { name: 'Abrir Ajustes' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});

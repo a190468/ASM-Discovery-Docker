@@ -703,6 +703,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               refreshKey={riskKey + refreshKey}
               onAction={(a, id) => {
                 if (a === 'varrer') void scan();
+                else if (a === 'ajustes') setOpen('ajustes');
+                else if (a === 'analisar') analyze(selected);
                 else if (a === 'mostrar') {
                   if (id) setSelected(id);
                   setView('historico');

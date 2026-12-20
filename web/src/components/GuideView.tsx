@@ -24,7 +24,7 @@ interface Props {
   username: string;
   refreshKey: number;
   /** Botões das instruções e dos critérios (navegar, varrer...). */
-  onAction: (action: GuideAction, deviceId?: string) => void;
+  onAction: (action: Exclude<StepAction, 'none'>, deviceId?: string) => void;
   /** Depois de pular, marcar ou concluir (o selo da barra lateral muda). */
   onChanged?: () => void;
   /** Etapa aberta da última vez (sem verificação concluída). */

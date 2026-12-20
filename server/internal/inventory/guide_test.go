@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/a190468/asm-discovery-docker/proto"
+	"github.com/a190468/asm-discovery-docker/server/internal/store"
 )
 
 func (te *tenv) guide() *Guide {
@@ -198,5 +199,42 @@ func TestGuideInternetAndGuest(t *testing.T) {
 	g := te.guide()
 	if c := crit(g, "guest"); c.State != CritOK || c.Detail.PT != "Não se aplica: sem Wi-Fi de visitantes" || g.Edge.Guest.State != "na" {
 		t.Fatalf("não se aplica: %+v %+v", c, g.Edge.Guest)
+	}
+}
+
+func TestGuideStepClaude(t *testing.T) {
+	te := newTest(t)
+	st5 := func() GuideStep {
+		for _, s := range te.guide().Steps {
+			if s.N == 5 {
+				return s
+			}
+		}
+		t.Fatal("sem etapa 5")
+		return GuideStep{}
+	}
+	s := st5()
+	if !s.OK || !s.Optional || s.Live[0].Text.PT != "Análise com Claude desligada (opcional)" || s.Live[0].Color != LineGrey ||
+		s.Live[1].Text.PT != "0 análises nos últimos 30 dias" || s.Live[1].Text.EN != "0 analyses in the last 30 days" {
+		t.Fatalf("desligada: %+v", s)
+	}
+	if _, err := te.db.ExecContext(ctx, `INSERT INTO settings(key, value) VALUES ('ai.enabled', '1')`); err != nil {
+		t.Fatal(err)
+	}
+	add := func(at time.Time, status, net string) {
+		t.Helper()
+		if _, err := te.db.ExecContext(ctx, `INSERT INTO vuln_analyses(network_id, device_id, analyzed_at, level, model, status, sent_hash, sent_bytes)
+			VALUES (?, 'd1', ?, 'padrao', 'claude-sonnet-5-5', ?, 'h', 1)`, net, store.FormatTime(at), status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(te.now.Add(-24*time.Hour), "ok", DefaultNetwork)
+	add(te.now.Add(-40*24*time.Hour), "ok", DefaultNetwork) // fora dos 30 dias
+	add(te.now.Add(-time.Hour), "failed", DefaultNetwork)   // falhou: não conta
+	add(te.now.Add(-time.Hour), "ok", "outra")              // outra rede
+	s = st5()
+	if s.Live[0].Text.PT != "Análise com Claude ligada" || s.Live[0].Color != LineGreen || s.Live[1].Text.PT != "1 análise nos últimos 30 dias" ||
+		s.Live[1].Text.EN != "1 analysis in the last 30 days" {
+		t.Fatalf("ligada: %+v", s)
 	}
 }

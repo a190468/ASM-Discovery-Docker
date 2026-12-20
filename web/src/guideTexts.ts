@@ -41,7 +41,7 @@ export const STEP_TEXTS: StepText[] = [
   {
     title: { pt: 'Aprofundar com Claude', en: 'Go deeper with Claude' },
     short: { pt: 'Claude', en: 'Claude' },
-    subtitle: { pt: 'Opcional; chega numa próxima versão', en: 'Optional; coming in a future version' },
+    subtitle: { pt: 'Opcional, com custo na sua conta Anthropic', en: 'Optional, charged to your Anthropic account' },
   },
   {
     title: { pt: 'Rede OK?', en: 'Network OK?' },
@@ -54,7 +54,7 @@ export const STEP_TEXTS: StepText[] = [
 ];
 
 /** Ação do botão de uma instrução (as do critério e as das etapas). */
-export type StepAction = GuideAction | 'none';
+export type StepAction = GuideAction | 'ajustes' | 'analisar' | 'none';
 
 export interface Instruction {
   text: T;
@@ -170,10 +170,19 @@ export const INSTRUCTIONS: Instruction[][] = [
   [
     {
       text: {
-        pt: 'A análise com Claude (roteador, câmeras, NAS ou o que tiver porta vista da internet) chega numa próxima versão. Esta etapa é opcional e não impede a conclusão.',
-        en: 'Analysis with Claude (router, cameras, NAS or anything with a port seen from the internet) is coming in a future version. This step is optional and does not block completion.',
+        pt: 'Nos Ajustes (engrenagem na barra de cima), ligue a análise com Claude e informe a chave da API Anthropic.',
+        en: 'In Settings (gear in the top bar), turn on analysis with Claude and enter your Anthropic API key.',
       },
-      action: 'none',
+      action: 'ajustes',
+      label: { pt: 'Abrir Ajustes', en: 'Open Settings' },
+    },
+    {
+      text: {
+        pt: 'Selecione na lista o roteador, câmeras, NAS ou o que tiver porta vista da internet e analise (cerca de US$ 0,05 a 0,30 cada).',
+        en: 'Select in the list the router, cameras, NAS or anything with a port seen from the internet and analyze it (about US$ 0.05 to 0.30 each).',
+      },
+      action: 'analisar',
+      label: { pt: 'Analisar aparelho', en: 'Analyze device' },
     },
     {
       text: {

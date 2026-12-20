@@ -380,6 +380,9 @@ func (e Effective) CheckProbe(p proto.ProbePorts) error {
 			return fmt.Errorf("porta inválida %d", port)
 		}
 	}
+	if !proto.ValidProbeMode(p.Mode) {
+		return fmt.Errorf("modo de sondagem desconhecido %q", p.Mode)
+	}
 	return nil
 }
 

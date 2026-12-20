@@ -26,8 +26,21 @@ test('sondar portas: janela explica, escolhe todos ou o selecionado e pede ao se
   await one.check();
   if (shots) await page.screenshot({ path: `${shots}/sondar-janela.png` });
 
+  // Modos: Rápido por padrão; Profundo em todos os aparelhos avisa.
+  await expect(dlg.getByLabel(/^Rápido/)).toBeChecked();
+  await dlg.getByLabel(/^Padrão/).check();
+  await expect(dlg.getByText(/câmeras e DVRs/)).toBeVisible();
+  if (shots) await page.screenshot({ path: `${shots}/sondar-modo-padrao.png` });
+  await dlg.getByLabel(/^Todos os aparelhos online/).check();
+  await dlg.getByLabel(/^Profundo/).check();
+  await expect(dlg.getByRole('note')).toContainText('até 15 minutos');
+  if (shots) await page.screenshot({ path: `${shots}/sondar-modo-profundo-todos.png` });
+  await one.check();
+  await expect(dlg.getByRole('note')).toBeHidden();
+
   const req = page.waitForRequest((r) => r.url().endsWith('/api/networks/net_default/probe') && r.method() === 'POST');
   await dlg.getByRole('button', { name: 'Sondar agora' }).click();
+  expect((await req).postDataJSON()).toMatchObject({ mode: 'deep' });
   expect((await req).postDataJSON()).toHaveProperty('device_id');
   await expect(dlg.getByText('Nenhum agente conectado nesta rede.')).toBeVisible();
   await dlg.getByRole('button', { name: 'Fechar' }).click();

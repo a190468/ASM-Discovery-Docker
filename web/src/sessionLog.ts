@@ -53,7 +53,9 @@ export function sessionLogLines(log: SessionLog | null, progress: ProbeProgress 
   }
   const p = log?.probe;
   if (p && s) {
-    const kind = t(p.kind === 'daily' ? 'diária' : 'novos');
+    let kind = t(p.kind === 'daily' ? 'diária' : 'novos');
+    if (p.mode === 'standard') kind += ', ' + t('modo Padrão');
+    else if (p.mode === 'deep') kind += ', ' + t('modo Profundo');
     let line =
       `${t('Portas (')}${kind}): ${p.checked}${t(' aparelhos sondados em ')}${secs(p.duration_ms, lang)} s, ` +
       `${p.open}${t(' portas abertas (')}${p.udp_open}${t(' UDP que responderam); ')}` +

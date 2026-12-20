@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/a190468/asm-discovery-docker/proto"
 	"github.com/a190468/asm-discovery-docker/server/internal/agents"
 	"github.com/a190468/asm-discovery-docker/server/internal/authz"
 	"github.com/a190468/asm-discovery-docker/server/internal/control"
@@ -143,6 +145,8 @@ func (a *app) probeNow(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
 	var body struct {
 		DeviceID string `json:"device_id"`
+		// Mode: quick, standard ou deep (vazio = quick).
+		Mode string `json:"mode"`
 	}
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err != nil {
@@ -150,11 +154,16 @@ func (a *app) probeNow(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !proto.ValidProbeMode(body.Mode) {
+		writeError(w, http.StatusBadRequest, "bad_mode")
+		return
+	}
+	body.Mode = cmp.Or(body.Mode, proto.ProbeModeQuick)
 	if a.o.Control == nil {
 		writeError(w, http.StatusConflict, "no_agent")
 		return
 	}
-	reqs, err := a.o.Control.ProbeNow(r.Context(), netID, body.DeviceID)
+	reqs, err := a.o.Control.ProbeNow(r.Context(), netID, body.DeviceID, body.Mode)
 	switch {
 	case errors.Is(err, control.ErrNoAgent):
 		writeError(w, http.StatusConflict, "no_agent")
@@ -169,7 +178,7 @@ func (a *app) probeNow(w http.ResponseWriter, r *http.Request) {
 		a.internal(w, "sondar portas", err)
 		return
 	}
-	detail := map[string]any{"probes": reqs}
+	detail := map[string]any{"probes": reqs, "mode": body.Mode}
 	if body.DeviceID != "" {
 		detail["device_id"] = body.DeviceID
 	}

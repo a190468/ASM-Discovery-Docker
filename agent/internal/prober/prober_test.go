@@ -199,13 +199,43 @@ func newTestProber(t *testing.T, c *Catalog, r *routes, mut ...func(*Options)) *
 	return p
 }
 
+// deepOverlap conta as portas de 1 a 1024 que já estão no Padrão.
+func deepOverlap(c *Catalog) int {
+	n := 0
+	for _, p := range c.TCPFor(proto.ProbeModeStandard) {
+		if p <= 1024 {
+			n++
+		}
+	}
+	return n
+}
+
 func TestCatalogShape(t *testing.T) {
 	c, err := DefaultCatalog()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.TCP) != ExpectedTCP || len(c.UDP) != ExpectedUDP {
-		t.Fatalf("catálogo com %d TCP e %d UDP; o §3.2 pede %d e %d", len(c.TCP), len(c.UDP), ExpectedTCP, ExpectedUDP)
+	for _, m := range []struct {
+		mode     string
+		tcp, udp int
+	}{
+		{"", ExpectedTCP, ExpectedUDP},
+		{proto.ProbeModeQuick, ExpectedTCP, ExpectedUDP},
+		{proto.ProbeModeStandard, ExpectedStandardTCP, ExpectedStandardUDP},
+		{proto.ProbeModeDeep, ExpectedStandardTCP + 1024 - deepOverlap(c), ExpectedStandardUDP},
+	} {
+		if tcp, udp := len(c.TCPFor(m.mode)), len(c.UDPFor(m.mode)); tcp != m.tcp || udp != m.udp {
+			t.Errorf("modo %q: %d TCP e %d UDP; o §3.2.1 pede %d e %d", m.mode, tcp, udp, m.tcp, m.udp)
+		}
+	}
+	// O Rápido é o Apêndice A da v0.8.5, na ordem do original: as primeiras
+	// portas de cada modo maior são as do Rápido.
+	quick := c.TCPFor(proto.ProbeModeQuick)
+	if quick[0] != 21 || quick[len(quick)-1] != 62078 {
+		t.Errorf("Rápido fora da ordem do original: %d ... %d", quick[0], quick[len(quick)-1])
+	}
+	if deep := c.TCPFor(proto.ProbeModeDeep); !slices.Equal(deep[:len(quick)], quick) {
+		t.Error("Profundo não começa pelas portas do Rápido")
 	}
 	// Portas citadas nas regras de risco do §3.2 precisam estar no catálogo, senão o
 	// Risk & Router Inspector nunca as vê abertas.
@@ -280,6 +310,10 @@ func TestParseCatalogRejects(t *testing.T) {
 		"udp sem payload":    "version: x\nudp: [{port: 53, service: dns}]",
 		"udp hex inválido":   "version: x\nudp: [{port: 53, service: dns, payload_hex: zz}]",
 		"udp dois payloads":  "version: x\nudp: [{port: 53, service: dns, payload_hex: '00', payload_text: a}]",
+		"modo desconhecido":  "version: x\ntcp: [{port: 1, service: a, mode: total}]",
+		"modo udp":           "version: x\nudp: [{port: 53, service: dns, payload_hex: '00', mode: x}]",
+		"faixa invertida":    "version: x\ndeep_ranges: [{from: 10, to: 1}]",
+		"faixa fora":         "version: x\ndeep_ranges: [{from: 0, to: 10}]",
 	} {
 		if _, err := ParseCatalog([]byte(y)); err == nil {
 			t.Errorf("%s: catálogo deveria ser recusado", name)
@@ -769,6 +803,49 @@ func TestProbePlanFiltersPorts(t *testing.T) {
 		if k.port != 22 && k.port != 161 {
 			t.Fatalf("sondou porta não permitida: %+v", k)
 		}
+	}
+}
+
+// Cada modo sonda as portas dele e o resultado diz o modo; uma porta da faixa
+// do Profundo pode ser pedida pelo número.
+func TestProbeModes(t *testing.T) {
+	c, err := ParseCatalog([]byte(`version: m
+deep_ranges: [{from: 1, to: 4}]
+tcp:
+  - {port: 80, service: http, why: w}
+  - {port: 2, service: dois, why: w, mode: standard}
+  - {port: 9000, service: nove, why: w, mode: deep}
+udp:
+  - {port: 53, service: dns, why: w, payload_hex: "00"}
+  - {port: 69, service: tftp, why: w, payload_hex: "00", mode: standard}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		mode, want string
+		tcp, udp   []int
+	}{
+		{"", proto.ProbeModeQuick, []int{80}, []int{53}},
+		{proto.ProbeModeStandard, proto.ProbeModeStandard, []int{80, 2}, []int{53, 69}},
+		{proto.ProbeModeDeep, proto.ProbeModeDeep, []int{80, 2, 9000, 1, 3, 4}, []int{53, 69}},
+	} {
+		p := newTestProber(t, c, newRoutes(t))
+		res, err := p.Probe(context.Background(), Request{ProbeID: "m", Mode: tc.mode, Targets: []netip.Addr{ip("10.0.0.9")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Mode != tc.want || !slices.Equal(res.TCPPorts, tc.tcp) || !slices.Equal(res.UDPPorts, tc.udp) {
+			t.Errorf("modo %q: mode=%q tcp=%v udp=%v", tc.mode, res.Mode, res.TCPPorts, res.UDPPorts)
+		}
+	}
+	p := newTestProber(t, c, newRoutes(t))
+	res, err := p.Probe(context.Background(), Request{ProbeID: "n", TCPPorts: []int{3, 5}, Targets: []netip.Addr{ip("10.0.0.9")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(res.TCPPorts, []int{3}) || !slices.Equal(res.Skipped, []string{"tcp/5: fora do catálogo"}) {
+		t.Fatalf("porta da faixa: tcp=%v skipped=%q", res.TCPPorts, res.Skipped)
 	}
 }
 

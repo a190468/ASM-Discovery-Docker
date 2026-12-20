@@ -297,7 +297,7 @@ func TestProbeNow(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Sem varredura ainda: nada para sondar.
-	if _, err := c.ProbeNow(ctx, "net_default", ""); !errors.Is(err, ErrNoTargets) {
+	if _, err := c.ProbeNow(ctx, "net_default", "", ""); !errors.Is(err, ErrNoTargets) {
 		t.Fatalf("sem varredura: %v", err)
 	}
 	sr := proto.ScanResult{Scopes: []proto.ScanScope{{Interface: "eth0", Subnet: "192.168.9.0/24",
@@ -313,7 +313,7 @@ func TestProbeNow(t *testing.T) {
 	sub := b.Subscribe([]string{"net_default"})
 	defer sub.Close()
 
-	reqs, err := c.ProbeNow(ctx, "net_default", "")
+	reqs, err := c.ProbeNow(ctx, "net_default", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestProbeNow(t *testing.T) {
 	if ev := <-sub.C; ev.Type != EventProbeStarted || ev.ProbeID != reqs[0].ProbeID || ev.Total != 2 {
 		t.Fatalf("evento = %+v", ev)
 	}
-	if _, err := c.ProbeNow(ctx, "net_default", ""); !errors.Is(err, ErrProbeRunning) {
+	if _, err := c.ProbeNow(ctx, "net_default", "", ""); !errors.Is(err, ErrProbeRunning) {
 		t.Fatalf("segunda sondagem: %v", err)
 	}
 	// Resultado da sondagem libera a próxima.
@@ -346,22 +346,32 @@ func TestProbeNow(t *testing.T) {
 			devID = d.ID
 		}
 	}
-	reqs, err = c.ProbeNow(ctx, "net_default", devID)
-	if err != nil || len(reqs) != 1 || reqs[0].Targets != 1 {
+	if _, err := c.ProbeNow(ctx, "net_default", devID, "total"); !errors.Is(err, ErrBadProbeMode) {
+		t.Fatalf("modo desconhecido: %v", err)
+	}
+	reqs, err = c.ProbeNow(ctx, "net_default", devID, proto.ProbeModeDeep)
+	if err != nil || len(reqs) != 1 || reqs[0].Targets != 1 || reqs[0].Mode != proto.ProbeModeDeep {
 		t.Fatalf("só um aparelho: %+v %v", reqs, err)
 	}
 	last := hub.sent[len(hub.sent)-1].payload.(proto.ProbePorts)
-	if len(last.Targets) != 1 || last.Targets[0] != "192.168.9.5" {
-		t.Fatalf("alvos enviados = %v", last.Targets)
+	if len(last.Targets) != 1 || last.Targets[0] != "192.168.9.5" || last.Mode != proto.ProbeModeDeep {
+		t.Fatalf("enviado = %+v", last)
+	}
+	// O Profundo segura a vez do agente por mais tempo que o Rápido.
+	c.mu.Lock()
+	deadline := c.probing[devseed.AgentID]
+	c.mu.Unlock()
+	if d := time.Until(deadline); d < 45*time.Minute {
+		t.Fatalf("prazo do Profundo = %s", d)
 	}
 	c.mu.Lock()
 	delete(c.probing, devseed.AgentID)
 	c.mu.Unlock()
-	if _, err := c.ProbeNow(ctx, "net_default", "dev_inexistente"); !errors.Is(err, ErrNoTargets) {
+	if _, err := c.ProbeNow(ctx, "net_default", "dev_inexistente", ""); !errors.Is(err, ErrNoTargets) {
 		t.Fatalf("aparelho inexistente: %v", err)
 	}
 	hub.connected = nil
-	if _, err := c.ProbeNow(ctx, "net_default", ""); !errors.Is(err, ErrNoAgent) {
+	if _, err := c.ProbeNow(ctx, "net_default", "", ""); !errors.Is(err, ErrNoAgent) {
 		t.Fatalf("sem agente: %v", err)
 	}
 }

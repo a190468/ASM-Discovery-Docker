@@ -217,10 +217,15 @@ export interface SessionScan {
   warnings?: string[];
 }
 
+/** Modo da sondagem de portas (ARCHITECTURE.md §3.2.1). */
+export type ProbeMode = 'quick' | 'standard' | 'deep';
+
 /** Sondagem de portas depois da rodada (RecordPortRun do v0.8.5). */
 export interface SessionProbe {
   observed_at: string;
   kind: 'new' | 'daily';
+  /** Ausente em sondagens antigas (= quick). */
+  mode?: ProbeMode;
   checked: number;
   duration_ms: number;
   open: number;
@@ -807,12 +812,12 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     agents: (net: string) =>
       call<{ agents: AgentView[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agents`).then((r) => r.agents),
     scan: (net: string) => call<{ scans: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/scan`, {}),
-    probe: (net: string, deviceId: string) =>
-      call<{ probes: { agent_id: string; probe_id: string; targets: number }[] }>(
+    probe: (net: string, deviceId: string, mode: ProbeMode = 'quick') =>
+      call<{ probes: { agent_id: string; probe_id: string; targets: number; mode: ProbeMode }[] }>(
         fetchFn,
         'POST',
         `/api/networks/${encodeURIComponent(net)}/probe`,
-        deviceId ? { device_id: deviceId } : {},
+        { ...(deviceId ? { device_id: deviceId } : {}), ...(mode !== 'quick' ? { mode } : {}) },
       ),
     history: (device: string, period: '24h' | '7d') =>
       call<{ lines: HistoryLine[] }>(fetchFn, 'GET', `/api/devices/${encodeURIComponent(device)}/history?period=${period}`).then(

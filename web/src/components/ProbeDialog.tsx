@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ApiError, type Api, type Device } from '../api';
+import { ApiError, type Api, type Device, type ProbeMode } from '../api';
 import icProbe from '../assets/sidebar/probe.png';
 import { useLang, type Lang } from '../i18n/i18n';
 import type { ProbeProgress } from '../sessionLog';
@@ -13,6 +13,31 @@ function fmtDateTime(iso: string, lang: Lang): string {
     timeStyle: 'short',
   }).format(d);
 }
+
+/** Os três modos (ARCHITECTURE.md §3.2.1). Os números vêm do catálogo do agente. */
+const MODES: { value: ProbeMode; title: string; ports: string; time: string; sub: string }[] = [
+  {
+    value: 'quick',
+    title: 'Rápido',
+    ports: '94 portas TCP e 10 UDP',
+    time: '1 a 2 minutos',
+    sub: 'As mais comuns em casa. É o mesmo que roda sozinho depois de cada varredura.',
+  },
+  {
+    value: 'standard',
+    title: 'Padrão',
+    ports: '247 portas TCP e 14 UDP',
+    time: '2 a 5 minutos',
+    sub: 'Rápido mais câmeras e DVRs, alarmes, NAS, casa inteligente, fibra da operadora e serviços de empresa. Bom na primeira visita.',
+  },
+  {
+    value: 'deep',
+    title: 'Profundo',
+    ports: 'cerca de 1.240 portas TCP e 14 UDP',
+    time: '5 a 15 minutos',
+    sub: 'Padrão mais todas as portas TCP de 1 a 1024. Para investigar um aparelho suspeito.',
+  },
+];
 
 const isOnline = (d: Device) => (d.state === 'online' || d.state === 'new') && !!d.ip;
 
@@ -49,6 +74,7 @@ export function ProbeDialog({
   const sel = devices.find((d) => d.id === selected);
   const selOnline = !!sel && isOnline(sel);
   const [scope, setScope] = useState<'all' | 'one'>('all');
+  const [mode, setMode] = useState<ProbeMode>('quick');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [started, setStarted] = useState(0);
@@ -65,7 +91,7 @@ export function ProbeDialog({
     setErr('');
     setSawRunning(false);
     try {
-      const r = await api.probe(networkId, scope === 'one' && selOnline ? sel.id : '');
+      const r = await api.probe(networkId, scope === 'one' && selOnline ? sel.id : '', mode);
       setStarted(r.probes.reduce((n, p) => n + p.targets, 0));
       setPending(true);
     } catch (e) {
@@ -133,12 +159,12 @@ export function ProbeDialog({
         <p>
           <b className="text-[#1D1D1F]">{t('O que acontece: ')}</b>
           {t(
-            'o agente tenta 94 portas TCP e 10 UDP comuns em casa. Só testa se a porta responde: não manda senha nem muda nada no aparelho.',
+            'o agente tenta conectar nas portas do modo escolhido abaixo. Só testa se a porta responde: não manda senha nem muda nada no aparelho.',
           )}
         </p>
         <p className="mt-1.5">
           <b className="text-[#1D1D1F]">{t('Quanto demora: ')}</b>
-          {t('alguns minutos. Pode fechar esta janela: a sondagem continua e as portas aparecem na lista de aparelhos.')}
+          {t('depende do modo. Pode fechar esta janela: a sondagem continua e as portas aparecem na lista de aparelhos.')}
         </p>
         <p className="mt-1.5">
           <b className="text-[#1D1D1F]">{t('Porta aberta é problema? ')}</b>
@@ -154,6 +180,42 @@ export function ProbeDialog({
         online.length === 0,
       )}
       {option('one', sel ? `${t('Só o selecionado: ')}${selectedName}` : t('Só o aparelho selecionado'), selSub, !selOnline)}
+
+      <div className="mt-4 text-[10.5px] font-bold tracking-[0.04em] text-[#6E6E73]">{t('QUANTAS PORTAS')}</div>
+      <div role="radiogroup" aria-label={t('Quantas portas')} className="mt-1.5 grid grid-cols-3 gap-1.5">
+        {MODES.map((m) => (
+          <label
+            key={m.value}
+            className={`flex cursor-pointer flex-col rounded-[10px] border px-2.5 py-2 text-[12px] ${
+              mode === m.value ? 'border-[#1E7BFF] bg-[#EEF5FF]' : 'border-[#E5E5EA] bg-white'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              <input
+                type="radio"
+                name="probe-mode"
+                value={m.value}
+                checked={mode === m.value}
+                disabled={active || busy}
+                onChange={() => setMode(m.value)}
+              />
+              <b className="text-[13px] text-[#1D1D1F]">{t(m.title)}</b>
+            </span>
+            <span className="mt-0.5 text-[#3A3A3C]">{t(m.ports)}</span>
+            <span className="text-[#6E6E73]">{t(m.time)}</span>
+          </label>
+        ))}
+      </div>
+      <p className="mt-1.5 text-[12px] leading-5 text-[#6E6E73]" data-testid="probe-mode-sub">
+        {t(MODES.find((m) => m.value === mode)!.sub)}
+      </p>
+      {mode === 'deep' && scope === 'all' && (
+        <p className="mt-1.5 rounded-[10px] bg-[#FFF4E5] px-3 py-2 text-[12px] leading-5 text-[#8A4B00]" role="note">
+          {t(
+            'Em todos os aparelhos, o Profundo pode levar até 15 minutos e deixar aparelhos simples (câmeras baratas, tomadas inteligentes) mais lentos enquanto isso. Prefira sondar só o aparelho selecionado.',
+          )}
+        </p>
+      )}
 
       {(active || finished) && (
         <div className="mt-4" data-testid="probe-status">

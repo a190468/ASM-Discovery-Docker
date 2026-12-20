@@ -56,6 +56,8 @@ const (
 	DefaultUDPResend     = 900 * time.Millisecond
 	DefaultProgressEvery = 2 * time.Second
 	DefaultMaxProbe      = 20 * time.Minute
+	// DefaultMaxProbeDeep é o teto do modo Profundo (~1.240 TCP por aparelho).
+	DefaultMaxProbeDeep = 45 * time.Minute
 	// UDPMissesToStop é a regra das 2 falhas (ARCHITECTURE.md §3.2).
 	UDPMissesToStop = 2
 )
@@ -76,8 +78,10 @@ type Options struct {
 	// rodada, quando as próprias sondagens já o preencheram). É a chave do estado
 	// UDP por aparelho. nil = estado por IP.
 	ARPTable func() (map[netip.Addr]string, error)
-	// MaxProbe limita a duração total de um PROBE_PORTS.
-	MaxProbe time.Duration
+	// MaxProbe limita a duração total de um PROBE_PORTS; MaxProbeDeep, a do
+	// modo Profundo.
+	MaxProbe     time.Duration
+	MaxProbeDeep time.Duration
 	// Rand alimenta os valores sorteados dos payloads UDP. nil = crypto/rand.
 	Rand   io.Reader
 	Now    func() time.Time
@@ -100,9 +104,11 @@ type Request struct {
 	ProbeID string
 	CmdID   string
 	Targets []netip.Addr
-	// TCPPorts/UDPPorts vazios = catálogo inteiro.
+	// TCPPorts/UDPPorts vazios = as portas do modo Mode no catálogo.
 	TCPPorts []int
 	UDPPorts []int
+	// Mode é proto.ProbeMode* (vazio = Rápido).
+	Mode string
 	// AllowedPorts é o allowed_ports da política efetiva (nil = qualquer).
 	AllowedPorts map[int]bool
 	// PerDevice é o max_concurrent_conns da política efetiva (0 = padrão).
@@ -131,6 +137,7 @@ func New(o Options) (*Prober, error) {
 	o.UDPResend = cmp.Or(max(o.UDPResend, 0), DefaultUDPResend)
 	o.ProgressEvery = cmp.Or(max(o.ProgressEvery, 0), DefaultProgressEvery)
 	o.MaxProbe = cmp.Or(max(o.MaxProbe, 0), DefaultMaxProbe)
+	o.MaxProbeDeep = cmp.Or(max(o.MaxProbeDeep, 0), DefaultMaxProbeDeep)
 	if o.Now == nil {
 		o.Now = time.Now
 	}
@@ -185,6 +192,7 @@ func (p *Prober) Probe(ctx context.Context, req Request) (*proto.ProbeResult, er
 		ProbeID:   req.ProbeID,
 		StartedAt: p.o.Now().UnixMilli(),
 		Catalog:   p.o.Catalog.Version,
+		Mode:      cmp.Or(req.Mode, proto.ProbeModeQuick),
 		TCPPorts:  []int{},
 		UDPPorts:  []int{},
 		Targets:   make([]proto.ProbeTarget, len(req.Targets)),
@@ -208,7 +216,11 @@ func (p *Prober) Probe(ctx context.Context, req Request) (*proto.ProbeResult, er
 		}
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, p.o.MaxProbe)
+	limit := p.o.MaxProbe
+	if req.Mode == proto.ProbeModeDeep {
+		limit = p.o.MaxProbeDeep
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
 	perDevice := cmp.Or(max(req.PerDevice, 0), DefaultPerDevice)
@@ -354,9 +366,7 @@ func (p *Prober) plan(req Request, res *proto.ProbeResult) ([]int, []UDPService)
 
 	var tcp []int
 	if len(req.TCPPorts) == 0 && len(req.UDPPorts) == 0 {
-		for _, t := range c.TCP {
-			tcp = append(tcp, t.Port)
-		}
+		tcp = c.TCPFor(req.Mode)
 	} else {
 		for _, port := range req.TCPPorts {
 			if _, ok := c.tcp(port); !ok {
@@ -368,7 +378,7 @@ func (p *Prober) plan(req Request, res *proto.ProbeResult) ([]int, []UDPService)
 	}
 	var udp []UDPService
 	if len(req.TCPPorts) == 0 && len(req.UDPPorts) == 0 {
-		udp = slices.Clone(c.UDP)
+		udp = c.UDPFor(req.Mode)
 	} else {
 		for _, port := range req.UDPPorts {
 			u, ok := c.udp(port)

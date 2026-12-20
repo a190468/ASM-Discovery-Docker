@@ -1,6 +1,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,7 +44,7 @@ type Control struct {
 	hub     Sender
 	base    proto.Policy
 	pending map[string]time.Time // scan_id pedido pela UI → quando
-	probing map[string]time.Time // agent_id com sondagem de portas em andamento → início
+	probing map[string]time.Time // agent_id com sondagem de portas em andamento → prazo
 	active  activeWaits          // Scan ativo: esperas por cmd_id
 
 	inetURL    string       // InternetDB (vazio = InternetDBURL)
@@ -284,25 +285,33 @@ func (c *Control) probeAfterScan(ctx context.Context, netID, agentID string) {
 		c.log.Warn("PROBE_PORTS não enviado", "agent_id", agentID, "err", err)
 		return
 	}
-	c.markProbing(agentID)
+	c.markProbing(agentID, proto.ProbeModeQuick)
 	c.log.Info("sondagem de portas pedida após varredura", "agent_id", agentID, "probe_id", probeID, "targets", len(targets))
 	c.broker.Publish(Event{Type: EventProbeStarted, NetworkID: netID, AgentID: agentID, ProbeID: probeID, Total: len(targets)})
 }
 
 // probeTTL: sem resultado depois disto, a sondagem é dada como perdida (o
-// agente caiu no meio) e uma nova pode ser pedida.
-const probeTTL = 15 * time.Minute
+// agente caiu no meio) e uma nova pode ser pedida. O Profundo tem teto de
+// 45 min no agente (prober.DefaultMaxProbeDeep).
+const (
+	probeTTL     = 15 * time.Minute
+	probeTTLDeep = 50 * time.Minute
+)
 
 func (c *Control) isProbing(agentID string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	t, ok := c.probing[agentID]
-	return ok && c.now().Sub(t) < probeTTL
+	deadline, ok := c.probing[agentID]
+	return ok && c.now().Before(deadline)
 }
 
-func (c *Control) markProbing(agentID string) {
+func (c *Control) markProbing(agentID, mode string) {
+	ttl := probeTTL
+	if mode == proto.ProbeModeDeep {
+		ttl = probeTTLDeep
+	}
 	c.mu.Lock()
-	c.probing[agentID] = c.now()
+	c.probing[agentID] = c.now().Add(ttl)
 	c.mu.Unlock()
 }
 
@@ -313,17 +322,26 @@ var ErrNoTargets = errors.New("nenhum aparelho online para sondar")
 // ErrProbeRunning indica que já há sondagem de portas em andamento.
 var ErrProbeRunning = errors.New("sondagem de portas já em andamento")
 
+// ErrBadProbeMode indica um modo de sondagem desconhecido.
+var ErrBadProbeMode = errors.New("modo de sondagem desconhecido")
+
 // ProbeRequest é uma sondagem de portas enviada a um agente.
 type ProbeRequest struct {
 	AgentID string `json:"agent_id"`
 	ProbeID string `json:"probe_id"`
 	Targets int    `json:"targets"`
+	Mode    string `json:"mode"`
 }
 
 // ProbeNow é o "Sondar portas" da tela: manda PROBE_PORTS aos agentes
 // conectados da rede com todos os aparelhos online (deviceID vazio) ou só
-// deviceID. Não olha a idade da última sondagem.
-func (c *Control) ProbeNow(ctx context.Context, networkID, deviceID string) ([]ProbeRequest, error) {
+// deviceID, no modo mode (proto.ProbeMode*; vazio = Rápido). Não olha a
+// idade da última sondagem.
+func (c *Control) ProbeNow(ctx context.Context, networkID, deviceID, mode string) ([]ProbeRequest, error) {
+	mode = cmp.Or(mode, proto.ProbeModeQuick)
+	if !proto.ValidProbeMode(mode) {
+		return nil, ErrBadProbeMode
+	}
 	h := c.sender()
 	if h == nil {
 		return nil, ErrNoAgent
@@ -373,12 +391,12 @@ func (c *Control) ProbeNow(ctx context.Context, networkID, deviceID string) ([]P
 	var out []ProbeRequest
 	for _, j := range jobs {
 		probeID := proto.NewID("probe")
-		if _, err := h.Send(ctx, j.agentID, proto.TypeProbePorts, proto.ProbePorts{ProbeID: probeID, Targets: j.targets}); err != nil {
+		if _, err := h.Send(ctx, j.agentID, proto.TypeProbePorts, proto.ProbePorts{ProbeID: probeID, Targets: j.targets, Mode: mode}); err != nil {
 			c.log.Warn("PROBE_PORTS não enviado", "agent_id", j.agentID, "err", err)
 			continue
 		}
-		c.markProbing(j.agentID)
-		out = append(out, ProbeRequest{AgentID: j.agentID, ProbeID: probeID, Targets: len(j.targets)})
+		c.markProbing(j.agentID, mode)
+		out = append(out, ProbeRequest{AgentID: j.agentID, ProbeID: probeID, Targets: len(j.targets), Mode: mode})
 		c.broker.Publish(Event{Type: EventProbeStarted, NetworkID: networkID, AgentID: j.agentID, ProbeID: probeID, Total: len(j.targets)})
 	}
 	if len(out) == 0 {

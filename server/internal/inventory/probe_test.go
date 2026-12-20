@@ -119,6 +119,24 @@ func TestProbeNewListBaselineIsSilent(t *testing.T) {
 	}
 }
 
+// Rápido depois de Profundo: as portas extras não são tocadas nem voltam a ser
+// "novas"; a próxima Profunda avisa quando uma delas abre.
+func TestProbeQuickAfterDeepKeepsExtras(t *testing.T) {
+	te := newTest(t)
+	te.scan(dev("192.168.0.10", "aa:aa:aa:aa:aa:01"))
+	id := te.deviceByMAC("aa:aa:aa:aa:aa:01")
+	te.probe([]int{80}, nil, proto.ProbeTarget{IP: "192.168.0.10", Responsive: true, TCPOpen: []int{80}})
+	te.probe([]int{80, 502, 4370}, nil, proto.ProbeTarget{IP: "192.168.0.10", Responsive: true, TCPOpen: []int{80, 502}})
+	te.probe([]int{80}, nil, proto.ProbeTarget{IP: "192.168.0.10", Responsive: true, TCPOpen: []int{80}})
+	if st := te.portState(id, "tcp", 502); st != PortOpen {
+		t.Fatalf("tcp/502 depois do Rápido = %q", st)
+	}
+	te.probe([]int{80, 502, 4370}, nil, proto.ProbeTarget{IP: "192.168.0.10", Responsive: true, TCPOpen: []int{80, 502, 4370}})
+	if h := portEvents(te.history(id)); !slices.Contains(h, "port_opened tcp/4370 →open") || slices.Contains(h, "port_opened tcp/502 →open") {
+		t.Fatalf("eventos = %q", h)
+	}
+}
+
 func TestProbeUnknownIPIsIgnored(t *testing.T) {
 	te := newTest(t)
 	te.scan(dev("192.168.0.10", "aa:aa:aa:aa:aa:01"))

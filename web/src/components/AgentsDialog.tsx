@@ -192,8 +192,13 @@ export function AgentsDialog({
                     : t('Nunca conectou')}
                 {a.version ? ` · ${t('versão')} ${a.version}` : ''}
               </div>
+              {a.network_id && a.network_id !== networkId && (
+                <div className="text-[11.5px] text-[#8A5A00]">
+                  {t('Pareado em outro local. Atende este porque enxerga um roteador que foi movido para cá.')}
+                </div>
+              )}
             </div>
-            {removing?.id === a.id ? (
+            {a.network_id && a.network_id !== networkId ? null : removing?.id === a.id ? (
               <div className="flex items-center gap-2">
                 <button type="button" className={btn} onClick={() => setRemoving(null)}>
                   {t('Cancelar')}

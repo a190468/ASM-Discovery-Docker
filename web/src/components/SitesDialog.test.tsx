@@ -41,6 +41,7 @@ function setup(opts: { canCreate?: boolean; role?: Site['role']; lastSite?: bool
     }
     if (url.endsWith('/routers'))
       return json({ routers: [{ id: 'rtr_1', subnet: '192.168.0.0/24', gateway_mac: 'aa:bb:cc:00:11:22', devices: 12 }] });
+    if (url.endsWith('/move')) return json({ id: 'rtr_1', network_id: JSON.parse(body).network_id });
     if (url.endsWith('/archived')) {
       if (opts.lastSite) return json({ error: 'last_site' }, 409);
       const id = url.split('/')[3];
@@ -105,5 +106,21 @@ describe('SitesDialog', () => {
     expect((screen.getByLabelText('Contato') as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: '+ Nova rede' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Arquivar rede' })).toBeNull();
+  });
+
+  it('move um roteador para outro local em que é admin', async () => {
+    const { api, calls } = setup();
+    let changed = 0;
+    view(api, () => changed++);
+    fireEvent.click(await screen.findByRole('button', { name: 'Mover…' }));
+    expect((screen.getByLabelText('Local de destino') as HTMLSelectElement).value).toBe('net_b');
+    fireEvent.click(screen.getByRole('button', { name: 'Mover' }));
+    expect(await screen.findByText('Roteador movido para Padaria.')).toBeTruthy();
+    expect(calls.find((c) => c.url.endsWith('/move'))).toMatchObject({
+      method: 'POST',
+      url: '/api/sites/net_default/routers/rtr_1/move',
+      body: JSON.stringify({ network_id: 'net_b' }),
+    });
+    expect(changed).toBeGreaterThan(0);
   });
 });

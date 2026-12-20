@@ -4,6 +4,7 @@ import { useLang } from '../i18n/i18n';
 import { networkLabel } from '../model';
 import { AGENT_DOT, siteAgentState, siteColor } from '../sites';
 import { btn, btnPrimary, Modal } from './Dialogs';
+import { NewRouterDialog, routerDetail, routerName } from './NewRouterDialog';
 
 /** dd/mm hh:mm na hora local (ou mm-dd em inglês). */
 function when(iso: string | undefined, pt: boolean): string {
@@ -51,6 +52,9 @@ export function SitesDialog({
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [nick, setNick] = useState<{ id: string; value: string } | null>(null);
+  const [moving, setMoving] = useState<{ id: string; dest: string } | null>(null);
+  const [answering, setAnswering] = useState<SiteRouter | null>(null);
+  const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [loadErr, setLoadErr] = useState(false);
@@ -73,6 +77,8 @@ export function SitesDialog({
 
   const site = sites?.find((s) => s.id === sel) ?? sites?.[0];
   const isAdmin = site?.role === 'admin';
+  // Para onde dá para mover um roteador: locais ativos em que o usuário é admin.
+  const destinations = (sites ?? []).filter((x) => !x.archived && x.role === 'admin' && x.id !== site?.id);
 
   // Troca de local: carrega a ficha e os roteadores.
   useEffect(() => {
@@ -80,6 +86,8 @@ export function SitesDialog({
     setForm({ name: site.name, contact: site.contact, address: site.address, notes: site.notes });
     setDirty(false);
     setNick(null);
+    setMoving(null);
+    setInfo('');
     setRouters(null);
     api
       .siteRouters(site.id)
@@ -167,6 +175,22 @@ export function SitesDialog({
       setRouters(await api.siteRouters(site.id));
     } catch {
       setErr(t('Não consegui salvar o apelido.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const move = async () => {
+    if (!site || !moving || !moving.dest || busy) return;
+    setBusy(true);
+    try {
+      await api.moveRouter(site.id, moving.id, moving.dest);
+      setMoving(null);
+      setInfo(`${t('Roteador movido para ')}${sites?.find((x) => x.id === moving.dest)?.name ?? moving.dest}.`);
+      setRouters(await api.siteRouters(site.id));
+      onChanged();
+    } catch {
+      setErr(t('Não consegui mover o roteador.'));
     } finally {
       setBusy(false);
     }
@@ -360,23 +384,81 @@ export function SitesDialog({
                       </button>
                     </form>
                   ) : (
+                    moving?.id === r.id ? (
+                    <form
+                      className="flex flex-1 flex-col gap-1.5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void move();
+                      }}
+                    >
+                      <div className="text-[12px] text-[#1D1D1F]">
+                        {t('Mover')} <b>{routerName(r)}</b> {t('para:')}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select
+                          autoFocus
+                          aria-label={t('Local de destino')}
+                          value={moving.dest}
+                          onChange={(e) => setMoving({ id: r.id, dest: e.target.value })}
+                          className={field}
+                        >
+                          {destinations.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button type="button" className={btn} onClick={() => setMoving(null)}>
+                          {t('Cancelar')}
+                        </button>
+                        <button type="submit" className={btnPrimary} disabled={busy || !moving.dest}>
+                          {t('Mover')}
+                        </button>
+                      </div>
+                      <p className="text-[11px] leading-snug text-[#6E6E73]">
+                        {t('O roteador vai com os aparelhos, o histórico e os achados. O agente que o enxerga continua neste local e passa a atender os dois.')}
+                      </p>
+                    </form>
+                  ) : (
                     <>
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-[13px] text-[#1D1D1F]">{r.nickname || r.subnet || r.gateway_ip || r.id}</div>
+                        <div className="flex items-center gap-1.5 truncate text-[13px] text-[#1D1D1F]">
+                          <span className="truncate">{routerName(r)}</span>
+                          {r.pending && (
+                            <span className="shrink-0 rounded bg-[#FFE7B3] px-1.5 text-[10.5px] font-semibold text-[#8A5A00]">{t('novo')}</span>
+                          )}
+                        </div>
                         <div className="truncate text-[11.5px] text-[#6E6E73]">
-                          {[r.subnet, r.gateway_mac].filter(Boolean).join(' · ')}
+                          {routerDetail(r, t)}
                           {' · '}
                           {r.devices}
                           {t(' aparelhos')}
                           {r.last_scan_at ? ` · ${when(r.last_scan_at, pt)}` : ''}
                         </div>
                       </div>
+                      {isAdmin && r.pending && (
+                        <button type="button" className={btnPrimary} onClick={() => setAnswering(r)}>
+                          {t('Responder…')}
+                        </button>
+                      )}
                       {isAdmin && (
                         <button type="button" className={btn} onClick={() => setNick({ id: r.id, value: r.nickname ?? '' })}>
                           {t('Renomear…')}
                         </button>
                       )}
+                      {isAdmin && destinations.length > 0 && (
+                        <button
+                          type="button"
+                          className={btn}
+                          title={t('Passa este roteador (com aparelhos e histórico) para outra rede.')}
+                          onClick={() => setMoving({ id: r.id, dest: destinations[0]?.id ?? '' })}
+                        >
+                          {t('Mover…')}
+                        </button>
+                      )}
                     </>
+                  )
                   )}
                 </div>
               ))}
@@ -386,6 +468,7 @@ export function SitesDialog({
             </p>
 
             {err && <p className="mt-3 text-[12px] text-[#D70015]">{err}</p>}
+            {info && !err && <p className="mt-3 text-[12px] text-[#248A3D]">{info}</p>}
 
             <div className="mt-4 flex items-center justify-between gap-2">
               <div className="flex gap-2">
@@ -425,6 +508,22 @@ export function SitesDialog({
           </div>
         )}
       </div>
+      {answering && site && routers && (
+        <NewRouterDialog
+          api={api}
+          networkId={site.id}
+          router={answering}
+          routers={routers}
+          sites={destinations}
+          onClose={() => setAnswering(null)}
+          onDone={async (msg) => {
+            setAnswering(null);
+            setInfo(msg);
+            setRouters(await api.siteRouters(site.id).catch(() => []));
+            onChanged();
+          }}
+        />
+      )}
     </Modal>
   );
 }

@@ -11,6 +11,7 @@ import {
   type SessionLog as SessionLogData,
   type ServerParams,
   type Site,
+  type SiteRouter,
   type Summary,
 } from './api';
 import { AuthorizedView } from './components/AuthorizedView';
@@ -31,6 +32,7 @@ import { AnalysisDialog } from './components/AnalysisDialog';
 import { ProbeDialog } from './components/ProbeDialog';
 import { AgentsDialog } from './components/AgentsDialog';
 import { SitesDialog } from './components/SitesDialog';
+import { NewRouterBanner, NewRouterDialog } from './components/NewRouterDialog';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
 import { applyFont } from './fonts';
 import { DeviceList } from './components/DeviceList';
@@ -148,6 +150,18 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
       })
       .catch(() => undefined);
   }, [api, loadSites]);
+  // Roteadores do local aberto: os sem resposta viram a faixa "Roteador novo".
+  const [routers, setRouters] = useState<SiteRouter[]>([]);
+  const [newRouterOpen, setNewRouterOpen] = useState(false);
+  const loadRouters = useCallback(() => {
+    if (!networkId) return;
+    api
+      .siteRouters(networkId)
+      .then(setRouters)
+      .catch(() => setRouters([]));
+  }, [api, networkId]);
+  useEffect(loadRouters, [loadRouters]);
+  const pendingRouters = routers.filter((r) => r.pending);
   const [view, setView] = useState<View>('aparelhos');
   const [devices, setDevices] = useState<Device[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -288,6 +302,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
       setSummary(s);
       setAgents(a);
       setRefreshKey((k) => k + 1);
+      loadRouters();
       // Selo de Aparelhos autorizados; falha aqui não derruba a lista.
       api
         .approvals(networkId)
@@ -308,7 +323,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onLogout();
     }
-  }, [api, networkId, onLogout, loadGuideBadge]);
+  }, [api, networkId, onLogout, loadGuideBadge, loadRouters]);
 
   useEffect(() => {
     void load();
@@ -589,6 +604,30 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
             />
           )}
         </div>
+        {pendingRouters[0] && network && (
+          <NewRouterBanner
+            router={pendingRouters[0]}
+            more={pendingRouters.length - 1}
+            canAnswer={network.role === 'admin'}
+            onAnswer={() => setNewRouterOpen(true)}
+          />
+        )}
+        {newRouterOpen && pendingRouters[0] && (
+          <NewRouterDialog
+            api={api}
+            networkId={networkId}
+            router={pendingRouters[0]}
+            routers={routers}
+            sites={sites.filter((s) => !s.archived && s.role === 'admin' && s.id !== networkId)}
+            onClose={() => setNewRouterOpen(false)}
+            onDone={(msg) => {
+              setNewRouterOpen(false);
+              setNotice(msg);
+              loadSites();
+              void load();
+            }}
+          />
+        )}
         {renaming && network && (
           <RenameNetworkDialog
             name={networkLabel(network, lang)}

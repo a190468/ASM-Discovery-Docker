@@ -132,6 +132,8 @@ export interface AgentView {
   scan_interval_seconds?: number;
   /** O agente confirmou a pausa da varredura automática. */
   auto_scan_paused?: boolean;
+  /** Local onde o agente foi pareado; diferente do local aberto quando ele enxerga um roteador movido para cá. */
+  network_id?: string;
 }
 
 /** Local (rede de cliente) em Gerenciar locais e no seletor. */
@@ -161,6 +163,11 @@ export interface SiteRouter {
   gateway_ip?: string;
   devices: number;
   last_scan_at?: string;
+  /** Roteador novo ainda sem resposta do admin ("É novo" ou "Substituiu outro"). */
+  pending?: boolean;
+  /** Fabricante do gateway. */
+  vendor?: string;
+  created_at: string;
 }
 
 export interface SiteDetails {
@@ -1011,6 +1018,22 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
         'PUT',
         `/api/sites/${encodeURIComponent(id)}/routers/${encodeURIComponent(router)}/nickname`,
         { nickname },
+      ),
+    confirmRouter: (id: string, router: string) =>
+      call<{ id: string }>(fetchFn, 'POST', `/api/sites/${encodeURIComponent(id)}/routers/${encodeURIComponent(router)}/confirm`, {}),
+    replaceRouter: (id: string, router: string, oldRouter: string) =>
+      call<{ id: string; merged: number; moved: number }>(
+        fetchFn,
+        'POST',
+        `/api/sites/${encodeURIComponent(id)}/routers/${encodeURIComponent(router)}/replace`,
+        { old_router_id: oldRouter },
+      ),
+    moveRouter: (id: string, router: string, networkId: string) =>
+      call<{ id: string; network_id: string }>(
+        fetchFn,
+        'POST',
+        `/api/sites/${encodeURIComponent(id)}/routers/${encodeURIComponent(router)}/move`,
+        { network_id: networkId },
       ),
     pairingInfo: (net: string) => call<PairingInfo>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agent-tokens`),
     issuePairingToken: (net: string, label: string, ttlHours: number) =>

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -28,7 +29,7 @@ func (a *app) listAgents(w http.ResponseWriter, r *http.Request) {
 	list := []agents.AgentInfo{}
 	if a.o.Agents != nil {
 		for _, ag := range a.o.Agents.List() {
-			net, err := a.o.Inventory.AgentNetwork(r.Context(), ag.ID)
+			nets, err := a.o.Inventory.AgentNetworks(r.Context(), ag.ID)
 			if errors.Is(err, inventory.ErrNotFound) {
 				continue
 			}
@@ -36,7 +37,7 @@ func (a *app) listAgents(w http.ResponseWriter, r *http.Request) {
 				a.internal(w, "rede do agente", err)
 				return
 			}
-			if p.Can(net, authz.ActionViewNetwork) {
+			if slices.ContainsFunc(nets, func(n string) bool { return p.Can(n, authz.ActionViewNetwork) }) {
 				list = append(list, ag)
 			}
 		}
@@ -85,7 +86,7 @@ type AgentView struct {
 }
 
 func (a *app) networkAgents(w http.ResponseWriter, r *http.Request) {
-	list, err := a.o.Inventory.NetworkAgents(r.Context(), r.PathValue("id"))
+	list, err := a.o.Inventory.ServingAgents(r.Context(), r.PathValue("id"))
 	if err != nil {
 		a.internal(w, "agentes da rede", err)
 		return

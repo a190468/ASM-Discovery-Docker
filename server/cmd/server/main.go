@@ -114,7 +114,9 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 			"(ou `asm-server admin create`) antes de entrar na interface web")
 	}
 	aiSvc := setupAI(db, ac, logger)
-	analyzer := setupAnalyzer(ctx, db, ac, aiSvc, auth, logger)
+	nvd := setupNVD(db, ac, logger)
+	analyzer := setupAnalyzer(ctx, db, nvd, aiSvc, auth, logger)
+	firmware := setupFirmware(ctx, nvd, ac, engine, analyzer, logger)
 	broker := control.NewBroker()
 	ctrl := control.New(engine, broker, logger)
 	activeScanner := setupActiveScanner(ctx, aiSvc, ctrl, auth, logger)
@@ -153,6 +155,7 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 		AI:            aiSvc,
 		Analyzer:      analyzer,
 		ActiveScanner: activeScanner,
+		Firmware:      firmware,
 	}
 	if hub != nil {
 		opts.Agents = hub

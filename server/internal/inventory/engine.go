@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/a190468/asm-discovery-docker/proto"
@@ -84,6 +85,20 @@ type Engine struct {
 	loc     *time.Location
 	version string
 	vendors VendorLookup
+	// kev devolve a data de entrada da CVE no catálogo KEV guardado (vazio =
+	// não está ou catálogo ainda não baixado). nil = sem catálogo.
+	kev atomic.Pointer[func(string) string]
+}
+
+// SetKEV liga a consulta ao catálogo KEV guardado no servidor (marca as CVEs
+// do Shodan que atacantes já usam).
+func (e *Engine) SetKEV(f func(cveID string) string) { e.kev.Store(&f) }
+
+func (e *Engine) kevAdded(id string) string {
+	if f := e.kev.Load(); f != nil && *f != nil {
+		return (*f)(id)
+	}
+	return ""
 }
 
 // VendorLookup resolve o fabricante pelo MAC com a base do servidor

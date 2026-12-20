@@ -126,10 +126,32 @@ function titleEvidence(f: RiskFinding, t: T): [string, string] {
     case 'inet_vulns': {
       const n = num(d.count);
       const shown = Array.isArray(d.vulns) ? d.vulns.map(str) : [];
+      const kev = Array.isArray(d.kev) ? d.kev.map(str) : [];
       return [
         t('Shodan associa ') + n + (n === 1 ? ' CVE' : ' CVEs') + t(' ao seu IP público'),
-        t('Inferido pela versão anunciada, sem teste: ') + shown.join(', ') + (n > shown.length ? t(' e mais ') + (n - shown.length) : ''),
+        t('Inferido pela versão anunciada, sem teste: ') +
+          shown.join(', ') +
+          (n > shown.length ? t(' e mais ') + (n - shown.length) : '') +
+          (kev.length > 0 ? t(' · na lista KEV da CISA (atacantes já usam): ') + kev.join(', ') : ''),
       ];
+    }
+    case 'router_kev':
+    case 'router_cve': {
+      const cves = Array.isArray(d.cves) ? d.cves.map(str) : [];
+      const n = num(d.count);
+      const ver = str(d.version);
+      const title =
+        f.rule_key === 'router_kev'
+          ? t('Firmware do roteador com falha usada por atacantes (KEV)')
+          : t('Firmware do roteador com falha conhecida');
+      const how =
+        f.rule_key === 'router_kev' && num(d.confirmed) === 0
+          ? t('Falha do KEV no modelo; sem a versão do firmware não dá para confirmar. ')
+          : ver
+            ? t('A versão ') + ver + t(' cai na faixa afetada informada pelo NVD. ')
+            : '';
+      const more = n > cves.length ? t(' e mais ') + (n - cves.length) : '';
+      return [title, how + cves.join(', ') + more + (str(d.product) ? ' · ' + str(d.product) : '')];
     }
     case 'inet_tag':
       return [
@@ -358,13 +380,35 @@ export function explain(rule: string, p: string, t: T): [string, string, string]
       ];
     case 'router_firmware':
       return [
-        t('Modelo e versão de firmware que o roteador anuncia pelo UPnP, quando ele informa.'),
+        t(
+          'Modelo do roteador (anunciado pelo UPnP ou digitado) e a versão do firmware copiada do painel. Com os dois, o app procura falhas conhecidas no NVD e na lista KEV da CISA.',
+        ),
         t(
           'Firmware antigo é a causa mais comum de roteador invadido: as falhas são públicas e os robôs testam em massa. A versão anunciada pode não ser exata.',
         ),
         t(
           'Confira a versão no painel (Sistema > Atualização) e no site do fabricante. Se o modelo não recebe atualização há anos, considere trocar.',
         ),
+      ];
+    case 'router_kev':
+      return [
+        t(
+          'CVE é o número de uma falha de segurança conhecida. KEV é a lista da CISA (agência de segurança dos EUA) com as falhas que atacantes já usam de verdade, não só na teoria.',
+        ),
+        t(
+          'Falha do KEV em roteador é usada em massa por robôs (botnets como Mirai) para tomar o aparelho, trocar o DNS e espionar ou derrubar a rede. Não precisa de ninguém dentro da casa.',
+        ),
+        t(
+          'Atualize o firmware hoje (painel > Sistema > Atualização, ou o app do fabricante). Se não houver versão nova, troque o roteador. Se a versão não foi digitada, copie do painel e procure de novo na tela Roteador.',
+        ),
+      ];
+    case 'router_cve':
+      return [
+        t('A versão do firmware digitada cai numa faixa de versões que o NVD lista como afetada por uma falha conhecida (CVE).'),
+        t(
+          'Não há registro de ataque em massa por essa falha (não está no KEV), mas ela é pública: quanto mais tempo sem atualizar, maior a chance de alguém usar.',
+        ),
+        t('Atualize o firmware para a versão corrigida (aparece no detalhe da caixa Firmware) e procure de novo na tela Roteador.'),
       ];
     case 'guest_leak':
       return [

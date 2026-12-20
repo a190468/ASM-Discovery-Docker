@@ -79,14 +79,17 @@ export const ROUTER_HELP: RouterHelp[] = [
     key: 'router_firmware',
     title: { pt: 'Firmware', en: 'Firmware' },
     what: {
-      pt: 'Modelo do roteador, quando ele informa. Serve para conferir se ainda recebe atualização.',
-      en: 'Router model, when it tells. Useful to check whether it still gets updates.',
+      pt: 'Modelo do roteador e versão do firmware (você copia do painel). Com os dois, o app procura falhas conhecidas (CVE) no NVD e na lista KEV da CISA, que reúne as falhas que atacantes já usam de verdade. Antes de consultar, o app mostra o que vai sair: só o nome do modelo.',
+      en: 'Router model and firmware version (you copy it from the panel). With both, the app looks up known flaws (CVE) in the NVD and in the CISA KEV list, which gathers the flaws attackers already use for real. Before looking up, the app shows what will leave: only the model name.',
     },
     ok: {
-      pt: 'Cinza: só informação. Vale conferir no painel (Sistema > Atualização) se há versão nova.',
-      en: 'Gray: information only. Worth checking in the panel (System > Update) for a new version.',
+      pt: 'Verde: nenhuma falha conhecida para a versão (não é garantia). Cinza: falta a versão, o modelo não está no NVD (comum em roteador de operadora) ou ainda não procurou.',
+      en: 'Green: no known flaw for the version (not a guarantee). Gray: the version is missing, the model is not in the NVD (common with ISP routers) or no lookup yet.',
     },
-    bad: { pt: '', en: '' },
+    bad: {
+      pt: 'Vermelho: a versão tem falha do KEV, atualize hoje ou troque o roteador. Laranja: falha conhecida na versão, ou o modelo tem falha do KEV e falta a versão para confirmar.',
+      en: 'Red: the version has a KEV flaw, update today or replace the router. Orange: known flaw in the version, or the model has a KEV flaw and the version is missing to confirm.',
+    },
   },
   {
     key: 'http_admin',

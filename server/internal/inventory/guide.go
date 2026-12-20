@@ -387,6 +387,10 @@ func findingTitle(rule string) Text {
 		return tx("Porta aberta pelo UPnP", "Port opened by UPnP")
 	case RuleDNSUnknown:
 		return tx("DNS desconhecido", "Unknown DNS")
+	case RuleRouterKEV:
+		return tx("Firmware com falha usada por atacantes (KEV)", "Firmware with a flaw used by attackers (KEV)")
+	case RuleRouterCVE:
+		return tx("Firmware com falha conhecida", "Firmware with a known flaw")
 	case RuleInetPort:
 		return tx("Porta vista da internet", "Port seen from the internet")
 	case RuleInetVulns:
@@ -805,12 +809,14 @@ func (e *Engine) guideRouter(ctx context.Context, g *Guide, net string) error {
 	g.Edge.Router = er
 
 	// Problemas = achados abertos no gateway (portas abertas pelo UPnP, DNS desconhecido).
-	var nMaps, nDNS int
+	var nMaps, nDNS, nKEV, nCVE int
 	if err := e.db.QueryRowContext(ctx, `SELECT
+		COALESCE(SUM(CASE WHEN rule_key = ? THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN rule_key = ? THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN rule_key = ? THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN rule_key = ? THEN 1 ELSE 0 END), 0)
 		FROM findings WHERE network_id = ? AND status = 'open' AND COALESCE(device_id,'') = ?`,
-		RuleUPnPMap, RuleDNSUnknown, net, ri.GatewayDeviceID).Scan(&nMaps, &nDNS); err != nil {
+		RuleUPnPMap, RuleDNSUnknown, RuleRouterKEV, RuleRouterCVE, net, ri.GatewayDeviceID).Scan(&nMaps, &nDNS, &nKEV, &nCVE); err != nil {
 		return err
 	}
 	var problems []Text
@@ -819,6 +825,11 @@ func (e *Engine) guideRouter(ctx context.Context, g *Guide, net string) error {
 	}
 	if nDNS > 0 {
 		problems = append(problems, tx("DNS desconhecido", "Unknown DNS"))
+	}
+	if nKEV > 0 {
+		problems = append(problems, tx("firmware com falha do KEV", "firmware with a KEV flaw"))
+	} else if nCVE > 0 {
+		problems = append(problems, tx("firmware com falha conhecida", "firmware with a known flaw"))
 	}
 	wpsOK, wpaOK := e.recent(er.WPSAt), e.recent(er.WPAAt)
 	switch {

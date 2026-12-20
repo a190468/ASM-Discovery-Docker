@@ -26,7 +26,17 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     trace: 'retain-on-failure',
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], launchOptions: { executablePath } } }],
+  projects: [
+    { name: 'chromium', testIgnore: /firmware\.spec\.ts/, use: { ...devices['Desktop Chrome'], launchOptions: { executablePath } } },
+    // A busca de falhas do firmware abre achados no roteador, que mudam os
+    // indicadores e a caixa Firmware do banco de demonstração: roda por último.
+    {
+      name: 'chromium-firmware',
+      testMatch: /firmware\.spec\.ts/,
+      dependencies: ['chromium'],
+      use: { ...devices['Desktop Chrome'], launchOptions: { executablePath }, deviceScaleFactor: process.env.E2E_SHOTS ? 2 : 1 },
+    },
+  ],
   webServer: {
     command: `bash e2e/start-server.sh ${port}`,
     url: `https://127.0.0.1:${port}/healthz`,

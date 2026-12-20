@@ -10,6 +10,8 @@ import (
 	"github.com/a190468/asm-discovery-docker/server/internal/authz"
 	"github.com/a190468/asm-discovery-docker/server/internal/control"
 	"github.com/a190468/asm-discovery-docker/server/internal/crypto"
+	"github.com/a190468/asm-discovery-docker/server/internal/fwvuln"
+	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
 	"github.com/a190468/asm-discovery-docker/server/internal/store"
 )
 
@@ -38,11 +40,7 @@ func setupAI(db *store.DB, ac agentConfig, logger *slog.Logger) *ai.Service {
 
 // setupAnalyzer prepara o Analisar aparelho: NVD com cache, sessões de
 // análise, auditoria ai.analyze e a purga diária do texto enviado (90 dias).
-func setupAnalyzer(ctx context.Context, db *store.DB, ac agentConfig, svc *ai.Service, auth *authz.Service, logger *slog.Logger) *ai.Analyzer {
-	if ac.NVDBaseURL != "" {
-		logger.Warn("ASM_NVD_BASE_URL definido: a busca de CVEs fala com outro endereço (uso de teste)", "url", ac.NVDBaseURL)
-	}
-	nvd := ai.NewNVD(db.DB, ac.NVDBaseURL, nil, nil)
+func setupAnalyzer(ctx context.Context, db *store.DB, nvd *ai.NVD, svc *ai.Service, auth *authz.Service, logger *slog.Logger) *ai.Analyzer {
 	audit := func(ctx context.Context, userID, networkID, deviceID string, detail map[string]any) {
 		if err := auth.Audit(ctx, authz.Entry{ActorUserID: userID, NetworkID: networkID, Action: "ai.analyze",
 			TargetType: "device", TargetID: deviceID, Detail: detail}); err != nil {
@@ -81,4 +79,27 @@ func setupActiveScanner(ctx context.Context, svc *ai.Service, ctrl *control.Cont
 		}
 	}
 	return ai.NewActiveScanner(ctx, svc, ctrl, audit, ctrl.PublishActive, logger)
+}
+
+// setupNVD cria o cliente do NVD (cache e fila de 6,5 s) dividido entre o
+// Analisar aparelho e a busca de falhas do firmware do roteador.
+func setupNVD(db *store.DB, ac agentConfig, logger *slog.Logger) *ai.NVD {
+	if ac.NVDBaseURL != "" {
+		logger.Warn("ASM_NVD_BASE_URL definido: a busca de CVEs fala com outro endereço (uso de teste)", "url", ac.NVDBaseURL)
+	}
+	return ai.NewNVD(db.DB, ac.NVDBaseURL, nil, nil)
+}
+
+// setupFirmware prepara o cruzamento do firmware do roteador com CVE/KEV e
+// liga o catálogo KEV guardado ao Analisar aparelho e aos achados do Shodan.
+func setupFirmware(ctx context.Context, nvd *ai.NVD, ac agentConfig, engine *inventory.Engine, an *ai.Analyzer, logger *slog.Logger) *fwvuln.Service {
+	var urls []string
+	if ac.KEVURL != "" {
+		logger.Warn("ASM_KEV_URL definido: o catálogo KEV vem de outro endereço (uso de teste)", "url", ac.KEVURL)
+		urls = []string{ac.KEVURL}
+	}
+	kev := fwvuln.NewKEV(nvd, urls, nil)
+	engine.SetKEV(kev.Added)
+	an.KEV = kev.Added
+	return fwvuln.NewService(ctx, &fwvuln.Lookup{NVD: nvd, KEV: kev}, engine, logger)
 }

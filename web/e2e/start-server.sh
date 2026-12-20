@@ -2,7 +2,7 @@
 # Sobe o asm-server para o E2E: compila a SPA, embute no servidor, grava o
 # banco de demonstração (asm-devseed) e inicia sem listener de agentes. A
 # interface sobe em HTTPS, como em produção, com o certificado autoassinado.
-# NVD e API da Anthropic apontam para um servidor falso local (e2e/fake-ai.mjs):
+# NVD, catálogo KEV e API da Anthropic apontam para um servidor falso local (e2e/fake-ai.mjs):
 # o E2E nunca sai para a rede.
 # Uso: bash e2e/start-server.sh [porta]   (chamado pelo playwright.config.ts)
 set -euo pipefail
@@ -26,5 +26,5 @@ go build -o "$DATA_DIR/asm-server" ./cmd/server
 go build -o "$DATA_DIR/asm-devseed" ./cmd/asm-devseed
 printf '%s\n' "${E2E_PASSWORD:-senha-e2e-123}" | "$DATA_DIR/asm-devseed" --data-dir "$DATA_DIR" --username "${E2E_USER:-admin}"
 
-ASM_ANTHROPIC_BASE_URL="${E2E_ANTHROPIC_BASE_URL:-http://127.0.0.1:$FAKE_PORT}" ASM_NVD_BASE_URL="http://127.0.0.1:$FAKE_PORT" ASM_HTTPS_ADDR="127.0.0.1:$PORT" ASM_HTTP_ADDR=off ASM_WEB_TLS_DIR="$DATA_DIR/tls-proprio" ASM_AGENT_ADDR=off ASM_DATA_DIR="$DATA_DIR" ASM_LOG_LEVEL=warn \
+ASM_ANTHROPIC_BASE_URL="${E2E_ANTHROPIC_BASE_URL:-http://127.0.0.1:$FAKE_PORT}" ASM_NVD_BASE_URL="http://127.0.0.1:$FAKE_PORT" ASM_KEV_URL="http://127.0.0.1:$FAKE_PORT/kev.json" ASM_HTTPS_ADDR="127.0.0.1:$PORT" ASM_HTTP_ADDR=off ASM_WEB_TLS_DIR="$DATA_DIR/tls-proprio" ASM_AGENT_ADDR=off ASM_DATA_DIR="$DATA_DIR" ASM_LOG_LEVEL=warn \
   "$DATA_DIR/asm-server" serve

@@ -61,6 +61,8 @@ test('analisar aparelho: busca no NVD, revisa o envio, envia e grava no históri
   await dlg.getByRole('button', { name: 'Enviar ao Claude' }).click();
   await expect(dlg.getByTestId('analysis-step')).toContainText('gravada no histórico do aparelho', { timeout: 20_000 });
   await expect(dlg.getByText('1 se aplica(m), 0 provável(is), de 2 candidata(s). Clique numa linha para ver o motivo.')).toBeVisible();
+  // A CVE vem do NVD com cisaExploitAdd: selo KEV na linha.
+  await expect(dlg.getByTestId('kev-badge')).toHaveCount(1);
   await dlg.getByRole('cell', { name: 'CVE-2024-0001' }).click();
   await expect(dlg.getByText('O serviço de compartilhamento está aberto (porta 445).')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/analisar-3-resultado.png` });

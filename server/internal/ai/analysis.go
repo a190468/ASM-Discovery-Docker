@@ -80,6 +80,9 @@ type Finding struct {
 	Recommendation   string  `json:"recommendation"`
 	CVSS             float64 `json:"cvss"`
 	Severity         string  `json:"severity"`
+	// KEVAdded: a CVE está no catálogo KEV da CISA desde esta data (vem do
+	// NVD ou do catálogo guardado). Vazio = não está.
+	KEVAdded string `json:"kev_added,omitempty"`
 }
 
 // Answer é a resposta do Claude no esquema SchemaText.
@@ -150,6 +153,9 @@ type Analyzer struct {
 	// TCPTested: tamanho da lista TCP da sondagem, para o dossiê. Padrão
 	// HomeTCPPorts (94, Apêndice A da v0.8.5, catálogo do agente).
 	TCPTested int
+	// KEV, se não nil, devolve a data de entrada da CVE no catálogo KEV
+	// guardado no servidor (vazio = não está). Completa o que o NVD não traz.
+	KEV func(cveID string) string
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -281,6 +287,13 @@ func (a *Analyzer) runNVD(ctx context.Context, s *session) {
 		notes = append(notes, n+".")
 	}
 	cands = TopCandidates(cands)
+	if a.KEV != nil {
+		for i := range cands {
+			if cands[i].KEVAdded == "" {
+				cands[i].KEVAdded = a.KEV(cands[i].ID)
+			}
+		}
+	}
 	texts := map[string]string{}
 	costs := map[string]float64{}
 	for _, l := range Levels {
@@ -504,9 +517,9 @@ func filterAnswer(ans Answer, sent map[string]bool, cands []Candidate) Result {
 			continue
 		}
 		f.CVEID = id
-		f.CVSS, f.Severity = -1, ""
+		f.CVSS, f.Severity, f.KEVAdded = -1, "", ""
 		if c, ok := byID[id]; ok {
-			f.CVSS, f.Severity = c.Score, c.Severity
+			f.CVSS, f.Severity, f.KEVAdded = c.Score, c.Severity, c.KEVAdded
 		}
 		kept = append(kept, f)
 	}

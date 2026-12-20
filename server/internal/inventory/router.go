@@ -260,6 +260,12 @@ type RouterInfo struct {
 	// Manual: itens conferidos à mão no painel do roteador (WPS desligado,
 	// Wi-Fi em WPA2/WPA3), com a hora em que o técnico marcou; vazio = não.
 	Manual map[string]string `json:"manual"`
+	// Firmware: modelo e versão digitados pelo técnico (nil = nada).
+	Firmware *RouterFirmware `json:"firmware,omitempty"`
+	// Vulns: último cruzamento do firmware com CVE/KEV (fwvuln.Result).
+	Vulns json.RawMessage `json:"vulns,omitempty"`
+	// VulnsRunning: busca de falhas em andamento (preenchido pela API).
+	VulnsRunning bool `json:"vulns_running"`
 }
 
 // RouterInfos lista os roteadores da rede com a última verificação.
@@ -312,6 +318,12 @@ func (e *Engine) RouterInfos(ctx context.Context, networkID string) ([]RouterInf
 				return nil, err
 			}
 			out[i].Manual[item] = at
+		}
+		if out[i].Firmware, err = e.RouterFirmwareOf(ctx, out[i].RouterID); err != nil {
+			return nil, err
+		}
+		if out[i].Vulns, err = e.routerVulns(ctx, out[i].RouterID); err != nil {
+			return nil, err
 		}
 		names, err := e.namesByIP(ctx, out[i].RouterID)
 		if err != nil {

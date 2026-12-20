@@ -480,7 +480,24 @@ func (e *Engine) ApplyInternet(ctx context.Context, networkID, ip string, httpSt
 			mk(RuleInetPort, strconv.Itoa(p), s, "media", map[string]any{"port": p, "ip": ip})
 		}
 		if len(db.Vulns) > 0 {
-			mk(RuleInetVulns, "", "media", "baixa", map[string]any{"count": len(db.Vulns), "vulns": db.Vulns[:min(8, len(db.Vulns))], "ip": ip})
+			// KEV: CVEs que a CISA confirma que atacantes já usam vão para a
+			// frente da lista e deixam o achado alto.
+			var kev, rest []string
+			for _, v := range db.Vulns {
+				if e.kevAdded(strings.ToUpper(v)) != "" {
+					kev = append(kev, v)
+				} else {
+					rest = append(rest, v)
+				}
+			}
+			vulns := append(append([]string{}, kev...), rest...)
+			d := map[string]any{"count": len(db.Vulns), "vulns": vulns[:min(8, len(vulns))], "ip": ip}
+			s := "media"
+			if len(kev) > 0 {
+				s, d["kev"] = "alta", kev[:min(8, len(kev))]
+				d["kev_count"] = len(kev)
+			}
+			mk(RuleInetVulns, "", s, "baixa", d)
 		}
 		for _, tg := range db.Tags {
 			tl := strings.ToLower(tg)

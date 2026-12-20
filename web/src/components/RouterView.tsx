@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, type Api, type RiskFinding, type RouterInfo, type Risks } from '../api';
 import { useLang } from '../i18n/i18n';
+import { firmwareTile, routerModel } from '../firmware';
 import { explain } from '../risks';
 import { ROUTER_HELP } from '../routerHelp';
 import { Pill } from './AuthorizedView';
+import { FirmwarePanel } from './FirmwarePanel';
 
 /**
  * Roteador (RouterWindow do v0.8.5): seis caixas com a última verificação do
@@ -78,6 +80,14 @@ export function RouterView({ api, networkId, canCheck, refreshKey, checking, onC
   useEffect(() => {
     void load();
   }, [load, refreshKey]);
+
+  // Busca de falhas do firmware em segundo plano: atualiza até terminar.
+  const running = routers?.some((r) => r.vulns_running) ?? false;
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => void load(), 2000);
+    return () => clearInterval(id);
+  }, [running, load]);
 
   const fmt = new Intl.DateTimeFormat(lang === 'pt' ? 'pt-BR' : 'en', { dateStyle: 'short', timeStyle: 'short' });
   const when = (iso?: string) => (iso ? fmt.format(new Date(iso)) : '—');
@@ -224,7 +234,10 @@ export function RouterView({ api, networkId, canCheck, refreshKey, checking, onC
             ))}
           </div>
 
-          {selTile && (
+          {selTile?.key === 'router_firmware' && (
+            <FirmwarePanel api={api} networkId={networkId} ri={ri} canCheck={canCheck} onChanged={load} />
+          )}
+          {selTile && selTile.key !== 'router_firmware' && (
             <TileDetail
               tile={selTile}
               canMark={canCheck && selTile.key === 'dns_unknown' && unknownDNS.length > 0}
@@ -532,28 +545,17 @@ export function buildTiles(ri: RouterInfo, risks: Risks | null, t: (s: string) =
     out.push({ key: 'dns_unknown', label: 'DNS', value: t('Do provedor'), sub: shown.join(', '), color: 'g', lines: dnsLines });
   else out.push({ key: 'dns_unknown', label: 'DNS', value: t('Conhecido'), sub: shown.join(', '), color: 'g', lines: dnsLines });
 
-  // 5. Firmware (só informação)
-  let model = `${r?.manufacturer ?? ''} ${r?.model_name ?? ''}`.trim();
-  const num = r?.model_number ?? '';
-  if (num && !model.includes(num)) model = `${model} ${num}`.trim();
-  if (!model)
-    out.push({
-      key: 'router_firmware',
-      label: 'FIRMWARE',
-      value: t('Não informado'),
-      sub: checked ? t('O roteador não anuncia pelo UPnP') : t('Ainda não verificado'),
-      color: 'n',
-      lines: srv ? ['SERVER: ' + srv] : [],
-    });
-  else
-    out.push({
-      key: 'router_firmware',
-      label: 'FIRMWARE',
-      value: model,
-      sub: t('Só informação: confira se há atualização'),
-      color: 'n',
-      lines: [t('Modelo anunciado: ') + model, ...(srv ? ['SERVER: ' + srv] : [])],
-    });
+  // 5. Firmware: modelo, versão digitada e o cruzamento com CVE/KEV.
+  const fw = firmwareTile(ri, checked, t);
+  const model = routerModel(ri).text;
+  out.push({
+    key: 'router_firmware',
+    label: 'FIRMWARE',
+    value: fw.value,
+    sub: fw.sub,
+    color: fw.color,
+    lines: [...(model ? [t('Modelo anunciado: ') + model] : []), ...(srv ? ['SERVER: ' + srv] : [])],
+  });
 
   // 6. Painel (achado http_admin de Riscos da rede no roteador)
   const panel = (risks?.findings ?? []).find((f) => f.rule_key === 'http_admin' && f.device_id && f.device_id === ri.gateway_device_id);

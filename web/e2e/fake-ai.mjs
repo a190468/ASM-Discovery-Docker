@@ -2,6 +2,9 @@
 // GET /rest/json/cves/2.0 devolve duas CVEs; POST /v1/messages responde no
 // esquema da análise, julgando a primeira CVE do texto como "sim".
 // GET /v1/models derruba a conexão: o teste da chave segue em "Sem conexão".
+// Firmware do roteador: GET /rest/json/cpes/2.0 acha o produto do UDR, a busca
+// por virtualMatchString traz uma CVE do KEV até a 3.0.0, e /kev.json é o
+// catálogo KEV.
 // Uso: node e2e/fake-ai.mjs <porta>
 import http from 'node:http';
 
@@ -14,6 +17,7 @@ const nvd = {
       cve: {
         id: 'CVE-2024-0001',
         vulnStatus: 'Analyzed',
+        cisaExploitAdd: '2024-03-01',
         published: '2024-02-01T10:00:00.000',
         descriptions: [{ lang: 'en', value: 'Remote code execution in the file sharing service.' }],
         metrics: { cvssMetricV31: [{ cvssData: { baseScore: 9.8, baseSeverity: 'CRITICAL' } }] },
@@ -31,16 +35,55 @@ const nvd = {
   ],
 };
 
+const cpes = { products: [{ cpe: { cpeName: 'cpe:2.3:o:ui:udr_firmware:2.0.0:*:*:*:*:*:*:*' } }] };
+const routerCVEs = {
+  totalResults: 2,
+  vulnerabilities: [
+    {
+      cve: {
+        id: 'CVE-2024-4242',
+        published: '2024-04-01T10:00:00.000',
+        cisaExploitAdd: '2024-05-02',
+        cisaActionDue: '2024-05-23',
+        descriptions: [{ lang: 'en', value: 'Command injection in the router web interface.' }],
+        metrics: { cvssMetricV31: [{ cvssData: { baseScore: 9.8, baseSeverity: 'CRITICAL' } }] },
+        configurations: [
+          { nodes: [{ cpeMatch: [{ vulnerable: true, criteria: 'cpe:2.3:o:ui:udr_firmware:*:*:*:*:*:*:*:*', versionEndExcluding: '3.0.0' }] }] },
+        ],
+      },
+    },
+    {
+      cve: {
+        id: 'CVE-2022-1111',
+        published: '2022-01-01T10:00:00.000',
+        metrics: { cvssMetricV31: [{ cvssData: { baseScore: 6.1, baseSeverity: 'MEDIUM' } }] },
+        configurations: [
+          { nodes: [{ cpeMatch: [{ vulnerable: true, criteria: 'cpe:2.3:o:ui:udr_firmware:*:*:*:*:*:*:*:*', versionEndExcluding: '1.5.0' }] }] },
+        ],
+      },
+    },
+  ],
+};
+const kev = {
+  catalogVersion: '2026.12.19',
+  vulnerabilities: [
+    { cveID: 'CVE-2024-4242', vendorProject: 'Ubiquiti', product: 'UniFi Dream Router', dateAdded: '2024-05-02', dueDate: '2024-05-23' },
+  ],
+};
+
 http
   .createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
-      if (req.url?.startsWith('/rest/json/cves/2.0')) {
+      const send = (obj) => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(nvd));
-        return;
-      }
+        res.end(JSON.stringify(obj));
+      };
+      if (req.url?.startsWith('/rest/json/cpes/2.0')) return send(cpes);
+      if (req.url?.startsWith('/rest/json/cves/2.0') && req.url.includes('virtualMatchString')) return send(routerCVEs);
+      if (req.url?.startsWith('/rest/json/cves/2.0')) return send(nvd);
+      if (req.url?.startsWith('/kev.json')) return send(kev);
       if (req.url?.startsWith('/v1/messages') && req.method === 'POST') {
         const msg = JSON.parse(body || '{}');
         const c = msg.messages?.[0]?.content ?? '';

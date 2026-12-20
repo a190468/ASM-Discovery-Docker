@@ -59,30 +59,29 @@ func NewNVD(db *sql.DB, base string, hc *http.Client, now func() time.Time) *NVD
 // SetGap troca o intervalo entre buscas (testes).
 func (n *NVD) SetGap(d time.Duration) { n.gap = d }
 
-// cached devolve a resposta guardada há menos de 7 dias.
-func (n *NVD) cached(ctx context.Context, q string) ([]byte, bool) {
-	var at, body string
-	err := n.db.QueryRowContext(ctx, `SELECT fetched_at, body FROM nvd_cache WHERE query = ?`, q).Scan(&at, &body)
-	if err != nil {
-		return nil, false
-	}
-	t, err := time.Parse(time.RFC3339, at)
-	if err != nil || n.now().Sub(t) > nvdCacheTTL {
-		return nil, false
-	}
-	return []byte(body), true
+// cached devolve a resposta guardada há menos de ttl.
+func (n *NVD) cached(ctx context.Context, key string, ttl time.Duration) ([]byte, bool) {
+	b, _, ok := n.Cached(ctx, key, ttl)
+	return b, ok
 }
 
 // Search devolve a resposta do NVD para a busca q. wait é chamado (se não
 // nil) quando a busca precisa esperar o intervalo do NVD.
 func (n *NVD) Search(ctx context.Context, q string, wait func()) (body []byte, fromCache bool, err error) {
-	if b, ok := n.cached(ctx, q); ok {
+	return n.Fetch(ctx, q, "/rest/json/cves/2.0?noRejected&resultsPerPage=200&keywordSearch="+url.QueryEscape(q), wait)
+}
+
+// Fetch busca pathQuery no NVD (ex.: "/rest/json/cpes/2.0?keywordSearch=x"),
+// guardando a resposta 7 dias sob key. Usa a mesma fila de 6,5 s do
+// Analisar aparelho: o limite do NVD vale para o servidor inteiro.
+func (n *NVD) Fetch(ctx context.Context, key, pathQuery string, wait func()) (body []byte, fromCache bool, err error) {
+	if b, ok := n.cached(ctx, key, nvdCacheTTL); ok {
 		return b, true, nil
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	// Outra análise pode ter buscado o mesmo enquanto esperávamos a fila.
-	if b, ok := n.cached(ctx, q); ok {
+	if b, ok := n.cached(ctx, key, nvdCacheTTL); ok {
 		return b, true, nil
 	}
 	if d := n.gap - n.now().Sub(n.last); !n.last.IsZero() && d > 0 {
@@ -98,10 +97,9 @@ func (n *NVD) Search(ctx context.Context, q string, wait func()) (body []byte, f
 		}
 	}
 	defer func() { n.last = n.now() }()
-	u := n.base + "/rest/json/cves/2.0?noRejected&resultsPerPage=200&keywordSearch=" + url.QueryEscape(q)
 	ctx, cancel := context.WithTimeout(ctx, nvdTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, n.base+pathQuery, nil)
 	if err != nil {
 		return nil, false, err
 	}
@@ -121,11 +119,33 @@ func (n *NVD) Search(ctx context.Context, q string, wait func()) (body []byte, f
 	if !json.Valid(b) {
 		return nil, false, errors.New("resposta ilegível")
 	}
-	_, err = n.db.ExecContext(ctx, `INSERT INTO nvd_cache (query, fetched_at, body) VALUES (?, ?, ?)
-		ON CONFLICT(query) DO UPDATE SET fetched_at = excluded.fetched_at, body = excluded.body`,
-		q, n.now().UTC().Format(time.RFC3339), string(b))
+	err = n.Put(ctx, key, b)
 	return b, false, err
 }
+
+// Put guarda body no cache sob key (também usado pelo catálogo KEV).
+func (n *NVD) Put(ctx context.Context, key string, body []byte) error {
+	_, err := n.db.ExecContext(ctx, `INSERT INTO nvd_cache (query, fetched_at, body) VALUES (?, ?, ?)
+		ON CONFLICT(query) DO UPDATE SET fetched_at = excluded.fetched_at, body = excluded.body`,
+		key, n.now().UTC().Format(time.RFC3339), string(body))
+	return err
+}
+
+// Cached devolve o que está guardado sob key há menos de ttl, e quando foi buscado.
+func (n *NVD) Cached(ctx context.Context, key string, ttl time.Duration) ([]byte, time.Time, bool) {
+	var at, body string
+	if err := n.db.QueryRowContext(ctx, `SELECT fetched_at, body FROM nvd_cache WHERE query = ?`, key).Scan(&at, &body); err != nil {
+		return nil, time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, at)
+	if err != nil || n.now().Sub(t) > ttl {
+		return nil, time.Time{}, false
+	}
+	return []byte(body), t, true
+}
+
+// Now é o relógio do cliente (testes fixam).
+func (n *NVD) Now() time.Time { return n.now() }
 
 // PurgeCache apaga respostas vencidas do cache.
 func (n *NVD) PurgeCache(ctx context.Context) error {
@@ -140,16 +160,20 @@ type Candidate struct {
 	Severity  string  `json:"severity"`
 	Desc      string  `json:"-"`
 	Published string  `json:"published"`
+	// KEVAdded: data em que a CISA pôs a CVE no catálogo KEV (falha usada
+	// por atacantes de verdade). Vazio = não está no KEV.
+	KEVAdded string `json:"kev_added,omitempty"`
 }
 
 type nvdResponse struct {
 	TotalResults    int `json:"totalResults"`
 	Vulnerabilities []struct {
 		CVE struct {
-			ID           string `json:"id"`
-			VulnStatus   string `json:"vulnStatus"`
-			Published    string `json:"published"`
-			Descriptions []struct {
+			ID             string `json:"id"`
+			VulnStatus     string `json:"vulnStatus"`
+			CISAExploitAdd string `json:"cisaExploitAdd"`
+			Published      string `json:"published"`
+			Descriptions   []struct {
 				Lang  string `json:"lang"`
 				Value string `json:"value"`
 			} `json:"descriptions"`
@@ -206,7 +230,8 @@ func ParseNVD(body []byte, seen map[string]bool, cands []Candidate) ([]Candidate
 			pub = pub[:10]
 		}
 		seen[id] = true
-		cands = append(cands, Candidate{ID: id, Score: score, Severity: sev, Desc: oneLine(desc), Published: pub})
+		cands = append(cands, Candidate{ID: id, Score: score, Severity: sev, Desc: oneLine(desc), Published: pub,
+			KEVAdded: c.CISAExploitAdd})
 	}
 	return cands, r.TotalResults, nil
 }

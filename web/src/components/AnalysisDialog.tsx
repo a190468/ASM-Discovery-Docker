@@ -620,7 +620,18 @@ function Main({
                     onClick={() => onOpen(isOpen ? null : f.cve_id)}
                     aria-expanded={isOpen}
                   >
-                    <td className="px-3 py-2 font-mono text-[12px]">{f.cve_id}</td>
+                    <td className="px-3 py-2 font-mono text-[12px]">
+                      {f.cve_id}
+                      {f.kev_added && (
+                        <span
+                          className="ml-1.5 rounded-full bg-[#FFE5E3] px-1.5 font-sans text-[10px] font-bold text-[#D70015]"
+                          title={t('Na lista KEV da CISA desde ') + f.kev_added + t(': atacantes já usam esta falha de verdade.')}
+                          data-testid="kev-badge"
+                        >
+                          KEV
+                        </span>
+                      )}
+                    </td>
                     <td className="px-2 py-2">
                       <span className="mr-1.5 inline-block h-2 w-2 rounded-full" style={{ background: appliesColor[f.applies] }} />
                       {titles[f.applies] ?? f.applies}

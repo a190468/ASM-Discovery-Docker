@@ -20,6 +20,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/server/internal/ai"
 	"github.com/a190468/asm-discovery-docker/server/internal/authz"
 	"github.com/a190468/asm-discovery-docker/server/internal/control"
+	"github.com/a190468/asm-discovery-docker/server/internal/fwvuln"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
 	"github.com/a190468/asm-discovery-docker/server/internal/vendors"
 )
@@ -61,6 +62,8 @@ type Options struct {
 	Analyzer *ai.Analyzer
 	// ActiveScanner: Scan ativo com Claude. nil = rotas 503.
 	ActiveScanner *ai.ActiveScanner
+	// Firmware: cruzamento do firmware do roteador com CVE/KEV. nil = rotas 503.
+	Firmware *fwvuln.Service
 }
 
 // AgentLister é a parte do hub de agentes que a API consulta.
@@ -120,6 +123,10 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("POST /api/networks/{id}/router/check", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.checkRouter))))
 	mux.HandleFunc("POST /api/networks/{id}/router/expected-dns", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.addExpectedDNS))))
 	mux.HandleFunc("PUT /api/networks/{id}/router/manual", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.setRouterManual))))
+	// Firmware × CVE/KEV: o técnico digita a versão; a busca só sai depois da confirmação.
+	mux.HandleFunc("PUT /api/networks/{id}/router/firmware", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.setRouterFirmware))))
+	mux.HandleFunc("GET /api/networks/{id}/router/vulns/preview", a.authed(a.onNetwork(authz.ActionRunScan, a.routerVulnsPreview)))
+	mux.HandleFunc("POST /api/networks/{id}/router/vulns", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.routerVulnsStart))))
 	// Centro de Riscos (Marco 3).
 	mux.HandleFunc("GET /api/networks/{id}/indicators", a.authed(a.onNetwork(authz.ActionViewNetwork, a.indicators)))
 	mux.HandleFunc("GET /api/networks/{id}/isolation", a.authed(a.onNetwork(authz.ActionViewNetwork, a.isolation)))

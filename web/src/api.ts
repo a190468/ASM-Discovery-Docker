@@ -325,6 +325,80 @@ export interface RouterInfo {
   client_names?: Record<string, string>;
   /** wps, wpa: hora em que o técnico conferiu no painel ("" = não conferido). */
   manual: Record<string, string>;
+  /** Modelo e versão do firmware digitados pelo técnico. */
+  firmware?: RouterFirmware;
+  /** Último cruzamento do firmware com CVE (NVD) e KEV (CISA). */
+  vulns?: FirmwareVulns;
+  vulns_running?: boolean;
+}
+
+export interface RouterFirmware {
+  vendor?: string;
+  model?: string;
+  version?: string;
+  at?: string;
+  by?: string;
+}
+
+export type FirmwareState =
+  | 'no_model'
+  | 'not_in_nvd'
+  | 'affected_kev'
+  | 'affected'
+  | 'model_kev'
+  | 'model_cves'
+  | 'unknown_kev'
+  | 'unknown'
+  | 'clean'
+  | 'none'
+  | 'error';
+
+export interface FirmwareCVE {
+  id: string;
+  cvss: number;
+  severity?: string;
+  published?: string;
+  desc?: string;
+  status: 'affected' | 'not_affected' | 'unknown';
+  why?: string;
+  fixed?: string;
+  kev_added?: string;
+  kev_due?: string;
+  ransomware?: boolean;
+  from_kev?: boolean;
+}
+
+export interface KEVInfo {
+  version?: string;
+  fetched_at?: string;
+  count: number;
+  fresh: boolean;
+}
+
+export interface FirmwareVulns {
+  checked_at: string;
+  vendor?: string;
+  models: string[];
+  version?: string;
+  version_ok: boolean;
+  state: FirmwareState;
+  products: string[];
+  cves: FirmwareCVE[];
+  counts: { total: number; affected: number; not_affected: number; unknown: number; kev: number; kev_affected: number; kev_unknown: number };
+  notes: string[];
+  kev: KEVInfo;
+}
+
+/** O que a busca de falhas vai mandar para fora (janela de confirmação). */
+export interface FirmwarePreview {
+  vendor?: string;
+  models: string[];
+  version?: string;
+  source?: 'manual' | 'upnp';
+  queries: string[];
+  nvd_host: string;
+  kev_hosts: string[];
+  kev: KEVInfo;
 }
 
 export type Severity = 'high' | 'medium' | 'low' | 'info';
@@ -655,6 +729,8 @@ export interface AIFinding {
   recommendation: string;
   cvss: number;
   severity: string;
+  /** Data em que a CVE entrou no catálogo KEV da CISA (ausente = não está). */
+  kev_added?: string;
 }
 
 /** Resultado de uma análise (o que a tela mostra depois do envio). */
@@ -875,6 +951,19 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
         item,
         checked,
       }),
+    setRouterFirmware: (net: string, routerId: string, f: { vendor?: string; model?: string; version?: string }) =>
+      call<{ firmware: RouterFirmware }>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/router/firmware`, {
+        router_id: routerId,
+        ...f,
+      }),
+    routerVulnsPreview: (net: string, routerId: string) =>
+      call<FirmwarePreview>(
+        fetchFn,
+        'GET',
+        `/api/networks/${encodeURIComponent(net)}/router/vulns/preview?router_id=${encodeURIComponent(routerId)}`,
+      ),
+    startRouterVulns: (net: string, routerId: string) =>
+      call<FirmwarePreview>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/router/vulns`, { router_id: routerId }),
     isolation: (net: string) => call<Isolation>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/isolation`),
     runIsolation: (net: string, guestName: string, detectOnly: boolean) =>
       call<{ test_id: string }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/isolation/test`, {

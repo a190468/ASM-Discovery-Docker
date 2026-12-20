@@ -226,3 +226,41 @@ func TestValidatePasswordMinimum(t *testing.T) {
 		t.Fatalf("7 caracteres com acento: %v", err)
 	}
 }
+
+func TestSetIdleAndCheckDoesNotRenew(t *testing.T) {
+	s, _, c := newService(t)
+	if _, err := s.CreateAdmin(ctx, "andre", "senha-bem-longa"); err != nil {
+		t.Fatal(err)
+	}
+	s.SetIdle(10 * time.Minute)
+	token, _, err := s.Login(ctx, "andre", "senha-bem-longa", LoginInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Conferências automáticas (Check) a cada 4 min não seguram a sessão.
+	for range 2 {
+		c.t = c.t.Add(4 * time.Minute)
+		if _, err := s.Check(ctx, token); err != nil {
+			t.Fatalf("Check dentro do prazo: %v", err)
+		}
+	}
+	c.t = c.t.Add(3 * time.Minute) // 11 min sem uso
+	if _, err := s.Check(ctx, token); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("Check depois de 11 min sem uso: %v", err)
+	}
+
+	// Uso de verdade (Authenticate) renova.
+	token, _, err = s.Login(ctx, "andre", "senha-bem-longa", LoginInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		c.t = c.t.Add(8 * time.Minute)
+		if _, err := s.Authenticate(ctx, token); err != nil {
+			t.Fatalf("Authenticate dentro do prazo: %v", err)
+		}
+	}
+	if s.SetIdle(0); s.Idle() != SessionIdle {
+		t.Fatalf("SetIdle(0) = %s", s.Idle())
+	}
+}

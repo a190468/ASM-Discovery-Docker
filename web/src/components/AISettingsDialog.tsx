@@ -3,6 +3,7 @@ import { ApiError, type AIKeyTest, type AISettings, type Api } from '../api';
 import icAjustes from '../assets/topbar/ajustes.png';
 import { useLang, type Lang } from '../i18n/i18n';
 import { btn, btnPrimary, Modal } from './Dialogs';
+import { SettingsTabs, type SettingsTab } from './ParamsDialog';
 
 /** Formata dólares no idioma da tela. Abaixo de 1 centavo mostra mais casas. */
 export function usd(v: number, lang: Lang, digits = 2): string {
@@ -27,7 +28,18 @@ export function keyTestText(r: AIKeyTest, t: (s: string) => string): { text: str
  * barra de cima. O original guardava a chave no Keychain do Mac; aqui ela fica
  * cifrada no banco do servidor e só o dono do servidor muda.
  */
-export function AISettingsDialog({ api, onClose, onChanged }: { api: Api; onClose: () => void; onChanged: (s: AISettings) => void }) {
+export function AISettingsDialog({
+  api,
+  onClose,
+  onChanged,
+  onTab,
+}: {
+  api: Api;
+  onClose: () => void;
+  onChanged: (s: AISettings) => void;
+  /** Com onTab, mostra as abas da janela Ajustes (Parâmetros | Análise com Claude). */
+  onTab?: (t: SettingsTab) => void;
+}) {
   const { t, lang } = useLang();
   const [st, setSt] = useState<AISettings | null>(null);
   const [loadErr, setLoadErr] = useState(false);
@@ -114,6 +126,7 @@ export function AISettingsDialog({ api, onClose, onChanged }: { api: Api; onClos
 
   return (
     <Modal label={t('Análise de vulnerabilidade com Claude')} onClose={() => !busy && onClose()} width={600}>
+      {onTab && <SettingsTabs tab="ai" onTab={onTab} />}
       <div className="flex items-center gap-4">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#E8F1FF]">
           <img src={icAjustes} alt="" width={18} height={18} className="h-[18px] w-[18px]" />

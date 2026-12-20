@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -87,6 +88,8 @@ func (r Role) Allows(a Action) bool {
 
 // Limites de sessão e de login.
 const (
+	// SessionIdle é o tempo de inatividade padrão; o servidor troca pelo
+	// parâmetro "Tempo de inatividade" com SetIdle.
 	SessionIdle     = 12 * time.Hour
 	SessionAbsolute = 7 * 24 * time.Hour
 	// MaxFailures falhas seguidas bloqueiam o login por LockBase, dobrando a
@@ -157,7 +160,8 @@ type Service struct {
 	db   *store.DB
 	now  func() time.Time
 	sem  chan struct{}
-	fake string // hash de referência para igualar o tempo com usuário inexistente
+	fake string       // hash de referência para igualar o tempo com usuário inexistente
+	idle atomic.Int64 // inatividade máxima da sessão (time.Duration)
 }
 
 // New cria o serviço. now nil = time.Now.
@@ -169,8 +173,23 @@ func New(db *store.DB, now func() time.Time) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{db: db, now: now, sem: make(chan struct{}, maxParallelHashes), fake: fake}, nil
+	s := &Service{db: db, now: now, sem: make(chan struct{}, maxParallelHashes), fake: fake}
+	s.idle.Store(int64(SessionIdle))
+	return s, nil
 }
+
+// SetIdle troca o tempo de inatividade das sessões (parâmetro "Tempo de
+// inatividade"). Vale na hora, inclusive para as sessões abertas. d <= 0 volta
+// ao padrão SessionIdle.
+func (s *Service) SetIdle(d time.Duration) {
+	if d <= 0 {
+		d = SessionIdle
+	}
+	s.idle.Store(int64(d))
+}
+
+// Idle devolve o tempo de inatividade em vigor.
+func (s *Service) Idle() time.Duration { return time.Duration(s.idle.Load()) }
 
 func (s *Service) nowStr() string { return store.FormatTime(s.now()) }
 
@@ -393,7 +412,7 @@ func (s *Service) Login(ctx context.Context, username, password string, li Login
 		}
 		// Sessões vencidas de todo mundo saem aqui, sem job separado.
 		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < ? OR last_seen_at < ?`,
-			nowStr, store.FormatTime(now.Add(-SessionIdle))); err != nil {
+			nowStr, store.FormatTime(now.Add(-s.Idle()))); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO sessions (token_hash, user_id, created_at, expires_at, last_seen_at, source_ip, user_agent)
@@ -421,6 +440,17 @@ func (s *Service) auditLoginFailure(ctx context.Context, userID, username, reaso
 // Authenticate valida o token do cookie e devolve o usuário com seus papéis.
 // Renova last_seen_at (expiração por inatividade).
 func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, error) {
+	return s.authenticate(ctx, token, true)
+}
+
+// Check valida o token como Authenticate, mas sem renovar last_seen_at: serve
+// para conferências automáticas (o ping do WebSocket de UI), que não são uso
+// da interface e não podem segurar a sessão aberta.
+func (s *Service) Check(ctx context.Context, token string) (*Principal, error) {
+	return s.authenticate(ctx, token, false)
+}
+
+func (s *Service) authenticate(ctx context.Context, token string, renew bool) (*Principal, error) {
 	if token == "" || len(token) > 128 {
 		return nil, ErrNoSession
 	}
@@ -438,13 +468,13 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*Principal, e
 	}
 	exp, _ := store.ParseTime(expires)
 	last, _ := store.ParseTime(seen)
-	if disabled || !now.Before(exp) || now.Sub(last) > SessionIdle {
+	if disabled || !now.Before(exp) || now.Sub(last) > s.Idle() {
 		_, _ = s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, h)
 		return nil, ErrNoSession
 	}
 	// Grava last_seen_at no máximo uma vez por minuto, para não escrever no
 	// banco a cada requisição.
-	if now.Sub(last) > time.Minute {
+	if renew && now.Sub(last) > time.Minute {
 		if _, err := s.db.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?`, store.FormatTime(now), h); err != nil {
 			return nil, err
 		}

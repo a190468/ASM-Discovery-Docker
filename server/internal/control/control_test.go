@@ -233,6 +233,32 @@ func TestSetAutoScanResendsPolicy(t *testing.T) {
 	}
 }
 
+// Mudar o intervalo da varredura reenvia a POLICY com o novo intervalo,
+// mantendo a pausa da rede; a reconexão (AgentPolicy) também leva o intervalo.
+func TestSetScanIntervalResendsPolicy(t *testing.T) {
+	ctx := context.Background()
+	c, e, _ := setup(t)
+	hub := &fakeHub{connected: []string{devseed.AgentID}, ch: make(chan sent, 4)}
+	c.SetHub(hub)
+	c.SetBasePolicy(proto.Policy{ScanIntervalSeconds: 600})
+	if err := e.AgentEnrolled(ctx, devseed.AgentID, "pi", "t", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetAutoScan(ctx, "net_default", false); err != nil {
+		t.Fatal(err)
+	}
+	<-hub.ch
+	c.SetScanInterval(ctx, 1800)
+	s := <-hub.ch
+	p, ok := s.payload.(proto.Policy)
+	if s.typ != proto.TypePolicy || !ok || p.ScanIntervalSeconds != 1800 || !p.AutoScanPaused {
+		t.Fatalf("enviado %s %+v", s.typ, s.payload)
+	}
+	if p := c.AgentPolicy(ctx, devseed.AgentID, proto.Policy{ScanIntervalSeconds: 600}); p.ScanIntervalSeconds != 1800 {
+		t.Fatalf("reconexão levou %d s", p.ScanIntervalSeconds)
+	}
+}
+
 // "Verificar" do roteador: ROUTER_CHECK pelo agente que cobre o roteador, e o
 // resultado avisa a UI.
 func TestCheckRouter(t *testing.T) {

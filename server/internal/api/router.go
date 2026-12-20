@@ -22,6 +22,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/server/internal/control"
 	"github.com/a190468/asm-discovery-docker/server/internal/fwvuln"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
+	"github.com/a190468/asm-discovery-docker/server/internal/params"
 	"github.com/a190468/asm-discovery-docker/server/internal/vendors"
 )
 
@@ -64,6 +65,8 @@ type Options struct {
 	ActiveScanner *ai.ActiveScanner
 	// Firmware: cruzamento do firmware do roteador com CVE/KEV. nil = rotas 503.
 	Firmware *fwvuln.Service
+	// Params: tempo de inatividade e intervalo da varredura. nil = rotas 503.
+	Params *params.Service
 	// Pairing: "Adicionar agente" (agentes remotos). nil = listener de agentes
 	// desligado; as rotas de token respondem 503.
 	Pairing *PairingConfig
@@ -167,6 +170,8 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("POST /api/devices/{id}/approval", a.sameOrigin(a.authed(a.setApproval)))
 	mux.HandleFunc("PUT /api/devices/{id}", a.sameOrigin(a.authed(a.editDevice)))
 	// Análise com Claude (Marco 5, PR 1): ajustes do servidor e Consumo da API.
+	mux.HandleFunc("GET /api/params", a.authed(a.paramsGuard(a.getParams)))
+	mux.HandleFunc("PUT /api/params", a.sameOrigin(a.authed(a.paramsGuard(a.setParams))))
 	mux.HandleFunc("GET /api/ai/settings", a.authed(a.aiGuard(a.aiSettings)))
 	mux.HandleFunc("PUT /api/ai/settings", a.sameOrigin(a.authed(a.aiOwner(a.setAISettings))))
 	mux.HandleFunc("PUT /api/ai/key", a.sameOrigin(a.authed(a.aiOwner(a.setAIKey))))

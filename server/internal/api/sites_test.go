@@ -1,0 +1,144 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
+)
+
+// Gerenciar locais: o owner cria o local e já é admin dele; a ficha grava,
+// arquivar tira o local do /api/me sem apagar nada e desarquivar devolve.
+func TestSitesCreateEditArchive(t *testing.T) {
+	env := newAPI(t, true)
+	ctx := context.Background()
+	c := env.login("admin", adminPass)
+
+	rec := env.do(http.MethodPost, "/api/sites", `{"name":"  Padaria Sol  "}`, withCookie(c))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("criar: %d %s", rec.Code, rec.Body.String())
+	}
+	id := decode[map[string]string](t, rec)["id"]
+	me := decode[MeResponse](t, env.do(http.MethodGet, "/api/me", "", withCookie(c)))
+	found := false
+	for _, n := range me.Networks {
+		found = found || (n.ID == id && n.Name == "Padaria Sol" && n.Role == "admin")
+	}
+	if !found {
+		t.Fatalf("local novo fora do /api/me: %+v", me.Networks)
+	}
+
+	body := `{"name":"Padaria Sol","contact":"Ana (41) 9999-0000","address":"Rua XV, 10","notes":"Visita só de manhã"}`
+	if rec := env.do(http.MethodPut, "/api/sites/"+id, body, withCookie(c)); rec.Code != http.StatusOK {
+		t.Fatalf("ficha: %d %s", rec.Code, rec.Body.String())
+	}
+	list := decode[SitesResponse](t, env.do(http.MethodGet, "/api/sites", "", withCookie(c)))
+	if !list.CanCreate || len(list.Sites) != 2 {
+		t.Fatalf("sites = %+v", list)
+	}
+	var s, def inventory.Site
+	for _, x := range list.Sites {
+		switch x.ID {
+		case id:
+			s = x
+		case "net_default":
+			def = x
+		}
+	}
+	if s.Contact != "Ana (41) 9999-0000" || s.Address != "Rua XV, 10" || s.Notes != "Visita só de manhã" || s.Role != "admin" {
+		t.Fatalf("ficha gravada = %+v", s)
+	}
+	if def.Color == s.Color || def.Agents != 1 || def.Devices == 0 {
+		t.Fatalf("locais seguidos deveriam ter cores diferentes: %+v", list.Sites)
+	}
+
+	if rec := env.do(http.MethodPut, "/api/sites/"+id+"/archived", `{"archived":true}`, withCookie(c)); rec.Code != http.StatusOK {
+		t.Fatalf("arquivar: %d", rec.Code)
+	}
+	me = decode[MeResponse](t, env.do(http.MethodGet, "/api/me", "", withCookie(c)))
+	for _, n := range me.Networks {
+		if n.ID == id {
+			t.Fatal("local arquivado continua no /api/me")
+		}
+	}
+	list = decode[SitesResponse](t, env.do(http.MethodGet, "/api/sites", "", withCookie(c)))
+	if last := list.Sites[len(list.Sites)-1]; last.ID != id || !last.Archived {
+		t.Fatalf("arquivado deveria vir no fim da lista: %+v", list.Sites)
+	}
+	// A ficha e o desarquivar valem com o local arquivado.
+	if rec := env.do(http.MethodPut, "/api/sites/"+id+"/archived", `{"archived":false}`, withCookie(c)); rec.Code != http.StatusOK {
+		t.Fatalf("desarquivar: %d", rec.Code)
+	}
+	// Não deixa ficar sem nenhum local ativo.
+	if rec := env.do(http.MethodPut, "/api/sites/"+id+"/archived", `{"archived":true}`, withCookie(c)); rec.Code != http.StatusOK {
+		t.Fatalf("arquivar de novo: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPut, "/api/sites/net_default/archived", `{"archived":true}`, withCookie(c)); rec.Code != http.StatusConflict {
+		t.Fatalf("arquivar o último local ativo: %d, quer 409", rec.Code)
+	}
+
+	var n int
+	if err := env.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action IN
+		('network.created','network.update','network.archived','network.unarchived')`).Scan(&n); err != nil || n != 5 {
+		t.Fatalf("auditoria = %d %v, quer 5", n, err)
+	}
+	var detail string
+	if err := env.db.QueryRowContext(ctx, `SELECT detail_json FROM audit_log WHERE action = 'network.update'`).Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"address":true,"contact":true,"notes":true}`; detail != want {
+		t.Fatalf("auditoria da ficha não pode guardar contato/notas: %s", detail)
+	}
+}
+
+// Só owner cria; técnico vê o local mas não edita; sem papel = 404; o
+// apelido do roteador vale só para roteador do próprio local.
+func TestSitesGuards(t *testing.T) {
+	env := newAPI(t, true)
+	ctx := context.Background()
+	c := env.login("admin", adminPass)
+	if rec := env.do(http.MethodPost, "/api/sites", `{"name":"   "}`, withCookie(c)); rec.Code != http.StatusBadRequest {
+		t.Fatalf("nome vazio: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPut, "/api/sites/net_default", `{"name":"x"}`, withCookie(c)); rec.Code != http.StatusOK {
+		t.Fatalf("ficha mínima: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPut, "/api/sites/net_inexistente", `{"name":"x"}`, withCookie(c)); rec.Code != http.StatusNotFound {
+		t.Fatalf("local sem papel: %d, quer 404", rec.Code)
+	}
+
+	routers := decode[struct{ Routers []inventory.SiteRouter }](t, env.do(http.MethodGet, "/api/sites/net_default/routers", "", withCookie(c)))
+	if len(routers.Routers) == 0 || routers.Routers[0].Devices == 0 {
+		t.Fatalf("roteadores = %+v", routers)
+	}
+	rid := routers.Routers[0].ID
+	if rec := env.do(http.MethodPut, "/api/sites/net_default/routers/"+rid+"/nickname", `{"nickname":"Loja Centro"}`, withCookie(c)); rec.Code != http.StatusOK {
+		t.Fatalf("apelido: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPut, "/api/sites/net_default/routers/rtr_outro/nickname", `{"nickname":"x"}`, withCookie(c)); rec.Code != http.StatusNotFound {
+		t.Fatalf("roteador de outro local: %d, quer 404", rec.Code)
+	}
+	routers = decode[struct{ Routers []inventory.SiteRouter }](t, env.do(http.MethodGet, "/api/sites/net_default/routers", "", withCookie(c)))
+	if routers.Routers[0].Nickname != "Loja Centro" {
+		t.Fatalf("apelido não gravou: %+v", routers.Routers[0])
+	}
+
+	if _, err := env.db.ExecContext(ctx, `UPDATE users SET is_owner = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.db.ExecContext(ctx, `UPDATE role_bindings SET role = 'technician'`); err != nil {
+		t.Fatal(err)
+	}
+	c = env.login("admin", adminPass)
+	if rec := env.do(http.MethodPost, "/api/sites", `{"name":"Nova"}`, withCookie(c)); rec.Code != http.StatusForbidden {
+		t.Fatalf("não owner criando: %d, quer 403", rec.Code)
+	}
+	if rec := env.do(http.MethodPut, "/api/sites/net_default", `{"name":"x"}`, withCookie(c)); rec.Code != http.StatusForbidden {
+		t.Fatalf("técnico editando: %d, quer 403", rec.Code)
+	}
+	list := decode[SitesResponse](t, env.do(http.MethodGet, "/api/sites", "", withCookie(c)))
+	if list.CanCreate || len(list.Sites) != 1 || list.Sites[0].Role != "technician" {
+		t.Fatalf("técnico vê = %+v", list)
+	}
+}

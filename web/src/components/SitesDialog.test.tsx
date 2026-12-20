@@ -1,0 +1,109 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { api as makeApi, type Site } from '../api';
+import { LangProvider } from '../i18n/i18n';
+import { SitesDialog } from './SitesDialog';
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+const site = (id: string, name: string, extra: Partial<Site> = {}): Site => ({
+  id,
+  name,
+  contact: '',
+  address: '',
+  notes: '',
+  archived: false,
+  color: 0,
+  role: 'admin',
+  routers: 1,
+  devices: 12,
+  agents: 1,
+  agents_online: 1,
+  ...extra,
+});
+
+function setup(opts: { canCreate?: boolean; role?: Site['role']; lastSite?: boolean } = {}) {
+  const calls: { method: string; url: string; body: string }[] = [];
+  let sites = [
+    site('net_default', 'Casa', { role: opts.role ?? 'admin' }),
+    site('net_b', 'Padaria', { color: 1, agents: 0, agents_online: 0 }),
+  ];
+  const fn = async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? 'GET';
+    const body = String(init?.body ?? '');
+    calls.push({ method, url, body });
+    if (url === '/api/sites' && method === 'GET') return json({ sites, can_create: opts.canCreate ?? true });
+    if (url === '/api/sites' && method === 'POST') {
+      sites = [...sites, site('net_new', JSON.parse(body).name, { routers: 0, devices: 0, agents: 0, agents_online: 0, color: 2 })];
+      return json({ id: 'net_new', name: JSON.parse(body).name }, 201);
+    }
+    if (url.endsWith('/routers'))
+      return json({ routers: [{ id: 'rtr_1', subnet: '192.168.0.0/24', gateway_mac: 'aa:bb:cc:00:11:22', devices: 12 }] });
+    if (url.endsWith('/archived')) {
+      if (opts.lastSite) return json({ error: 'last_site' }, 409);
+      const id = url.split('/')[3];
+      sites = sites.map((s) => (s.id === id ? { ...s, archived: JSON.parse(body).archived } : s));
+      return json({ id, archived: true });
+    }
+    if (url.startsWith('/api/sites/') && method === 'PUT') {
+      const id = url.split('/')[3];
+      const d = JSON.parse(body);
+      sites = sites.map((s) => (s.id === id ? { ...s, ...d } : s));
+      return json({ id, name: d.name });
+    }
+    return json({ error: 'not_found' }, 404);
+  };
+  return { calls, api: makeApi(fn as unknown as typeof fetch) };
+}
+
+function view(api: ReturnType<typeof makeApi>, onChanged: () => void = () => undefined) {
+  return render(
+    <LangProvider>
+      <SitesDialog api={api} currentId="net_default" onChanged={onChanged} onOpen={() => undefined} onClose={() => undefined} />
+    </LangProvider>,
+  );
+}
+
+describe('SitesDialog', () => {
+  it('mostra a ficha e os roteadores e grava contato e notas', async () => {
+    const { calls, api } = setup();
+    let changed = 0;
+    view(api, () => changed++);
+    expect(await screen.findByText('192.168.0.0/24')).toBeTruthy();
+    expect(screen.getByText(/Agente online/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Contato'), { target: { value: 'Ana (41) 9999-0000' } });
+    fireEvent.change(screen.getByLabelText('Notas'), { target: { value: 'Visita de manhã' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(changed).toBe(1));
+    const put = calls.find((c) => c.method === 'PUT' && c.url === '/api/sites/net_default');
+    expect(JSON.parse(put!.body)).toEqual({ name: 'Casa', contact: 'Ana (41) 9999-0000', address: '', notes: 'Visita de manhã' });
+  });
+
+  it('cria um local novo e já o seleciona', async () => {
+    const { api } = setup();
+    view(api);
+    fireEvent.click(await screen.findByRole('button', { name: '+ Nova rede' }));
+    fireEvent.change(screen.getByLabelText('Nome da rede nova'), { target: { value: 'Clínica Vida' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Criar' }));
+    await waitFor(() => expect((screen.getByLabelText('Rede') as HTMLInputElement).value).toBe('Clínica Vida'));
+    expect(screen.getByRole('option', { name: /Clínica Vida/, selected: true })).toBeTruthy();
+  });
+
+  it('arquiva e explica quando é o único local ativo', async () => {
+    const { api } = setup({ lastSite: true });
+    view(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Arquivar rede' }));
+    expect(await screen.findByText('Este é o único local ativo. Crie ou desarquive outro antes de arquivar.')).toBeTruthy();
+  });
+
+  it('quem não é admin vê a ficha sem editar e não cria locais', async () => {
+    const { api } = setup({ canCreate: false, role: 'technician' });
+    view(api);
+    expect(await screen.findByText('Só o admin do local altera a ficha.')).toBeTruthy();
+    expect((screen.getByLabelText('Contato') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: '+ Nova rede' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Arquivar rede' })).toBeNull();
+  });
+});

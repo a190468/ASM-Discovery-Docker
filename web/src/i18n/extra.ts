@@ -821,4 +821,18 @@ export const extra: Record<string, string> = {
   'Gerar convite': 'Create invitation',
   'Adicionar agente': 'Add agent',
   versão: 'version',
+  // Gerenciar locais (Marco 2, PR 2).
+  'Não consegui salvar a ficha do local.': 'I could not save the site\'s details.',
+  'Não consegui criar a rede.': 'I could not create the network.',
+  'Este é o único local ativo. Crie ou desarquive outro antes de arquivar.': 'This is the only active site. Create or unarchive another one before archiving.',
+  'Não consegui arquivar o local.': 'I could not archive the site.',
+  'Não consegui salvar o apelido.': 'I could not save the nickname.',
+  'Agente offline': 'Agent offline',
+  'Cada local é uma rede de cliente (casa, loja, escritório), com seus roteadores, aparelhos e agente. Arquivar só esconde o local; nada é apagado.': 'Each site is a client network (home, shop, office), with its routers, devices and agent. Archiving only hides the site; nothing is deleted.',
+  'Não consegui carregar os locais.': 'I could not load the sites.',
+  'Nome da rede nova': 'Name of the new network',
+  'ex.: Padaria Sol, Clínica Vida': 'e.g. Sun Bakery, Life Clinic',
+  'última varredura ': 'last scan ',
+  'Só o admin do local altera a ficha.': 'Only the site\'s admin can change these details.',
+  'Nenhum roteador ainda. Ele aparece na primeira varredura do agente deste local.': 'No router yet. It shows up on the first scan by this site\'s agent.',
 };

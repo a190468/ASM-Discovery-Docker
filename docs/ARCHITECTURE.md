@@ -683,7 +683,7 @@ flowchart LR
 ### Marco 2 — Multi-site e multi-agente
 - [x] Central + agentes remotos (`docker-compose.server.yml` / `.agent.yml`), pareamento por token de uso único, pinning do servidor (PR 1 do Marco 2: tela *Agentes deste local*, convite, remover agente).
 - [ ] Agente cobrindo várias VLANs/roteadores (`AGENT_SCOPES`).
-- [ ] **Multi-site:** Seletor *Aqui agora* vs *Outros locais (modo leitura/remoto)*, modal de *Roteador novo* (com mesclagem de roteador substituído), *Gerenciar locais* (arquivamento, contato, endereço, notas).
+- [ ] **Multi-site:** ~~Seletor *Aqui agora* vs *Outros locais (modo leitura/remoto)*~~ (substituído pelo modelo central: todos os locais ao vivo, decisão do André 2026-12-20), modal de *Roteador novo* (com mesclagem de roteador substituído), *Gerenciar locais* (arquivamento, contato, endereço, notas). *Feito no PR 2:* seletor de locais com cor e estado do agente, e *Gerenciar locais* (criar, ficha, arquivar, apelido de roteador), rotas `/api/sites`.
 - [ ] Multiusuário com RBAC por rede, `AUDIT_LOG` e tela de auditoria.
 - [ ] Versão dos agentes na UI e alerta de agente desatualizado; retenção e purga.
 
@@ -801,6 +801,7 @@ flowchart LR
 | 2.27 | 2026-12-19 | Atualizar fabricantes automaticamente a cada 15 dias (§3.3): interruptor ligado por padrão, nova tentativa em 1 dia após falha, selo *falhou* na barra lateral, auditoria `oui.auto` e `oui.update_failed`. Sem migration. |
 | 2.28 | 2026-12-19 | Guia: selo e faixa de retorno verdes só com 10/10; com pendência ficam laranja (decisão do André). |
 | 2.42 | 2026-12-20 | Usuários e acesso (§6.3): o dono cria usuários pela interface, com papel por rede, desativação, redefinição e troca de senha obrigatória no primeiro acesso; §5 a migration `0014_usuarios`. Senha mínima de 12 caracteres (antes 8), a pedido do André. |
+| 2.43 | 2026-12-20 | Marco 2, PR 2: *Gerenciar locais* (lista com cor e contagem, ficha com contato, endereço e notas, arquivar/desarquivar, apelido dos roteadores, criar rede só para o dono) e seletor de locais no topo com o estado do agente de cada local; rotas `/api/sites` (§8). Sem migration. Paridade com `LocationsWindow`/`ShowLocationMenu` da v0.8.5, sem o modo *Aqui agora*. |
 | 2.41 | 2026-12-20 | Ajustes > Parâmetros: *Tempo de inatividade da página* (padrão 30 min; antes 12 h fixas) e *Intervalo da próxima varredura* (padrão 10 min), §3.1 e §3.2; interruptor da barra mostra "Repetir a cada N min". |
 | 2.40 | 2026-12-20 | Marco 2, PR 1 (agentes remotos): §6.7 descreve `docker-compose.server.yml`, `docker-compose.agent.yml` e o `.env.agent` gerado em *Agentes deste local*; o pareamento entrega a chave de comando (campo opcional `command_pub_pem` no `EnrollResponse`, compatível com o v1); tokens no banco (migration `0013_agentes_remotos`: `pairing_tokens`, `agents.revoked_at`), remoção de agente com 403 no WebSocket; auditoria `agent.token_issued`, `agent.token_cancelled`, `agent.revoked`; §8 marca o item. Decisão do André: modelo central (todos os locais ao vivo, sem modo só leitura). |
 | 2.39 | 2026-12-20 | README ganha *Acesso à internet (firewall)*: destinos de saída do servidor e do agente, para quê, quando saem, trava e o que é enviado; §2 aponta para lá. Sem mudança de código. |

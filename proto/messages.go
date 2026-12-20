@@ -143,11 +143,53 @@ const (
 )
 
 // ActiveCheck pede uma verificação da lista fixa do Scan Ativo.
+// Path e HTTPS só valem para http_get; o caminho precisa estar na lista fixa
+// do agente (ActiveHTTPPaths), que o servidor não consegue ampliar.
 type ActiveCheck struct {
 	Check     string `json:"check"`
 	Target    string `json:"target"` // IP
 	Port      int    `json:"port"`
 	TimeoutMS int    `json:"timeout_ms,omitempty"`
+	Path      string `json:"path,omitempty"`
+	HTTPS     bool   `json:"https,omitempty"`
+}
+
+// ActiveHTTPPaths são os únicos caminhos do http_get do Scan Ativo
+// (ActiveScan.AllowedPaths da v0.8.5).
+var ActiveHTTPPaths = []string{"/", "/robots.txt", "/index.html", "/login.html", "/login.htm", "/admin", "/cgi-bin/luci",
+	"/description.xml", "/rootDesc.xml", "/setup.xml", "/server-status", "/.well-known/security.txt"}
+
+// ActiveRawPrintPort é a impressão crua (RAW/JetDirect): qualquer texto
+// enviado sai impresso, então o http_get nunca vai para ela.
+const ActiveRawPrintPort = 9100
+
+// Estados do ActiveCheckResult.
+const (
+	ActiveOpen       = "open"        // tcp_connect: aceitou conexão
+	ActiveClosed     = "closed"      // recusou a conexão
+	ActiveNoResponse = "no_response" // não respondeu no prazo (filtrada ou dormindo)
+	ActiveBanner     = "banner"      // banner_grab: conectou (Banner pode vir vazio)
+	ActiveHTTP       = "http"        // http_get: respondeu (Status)
+	ActiveError      = "error"       // outro erro de rede (Error)
+)
+
+// ActiveCheckResult é a resposta do EXEC_ACTIVE_CHECK. Todo texto vindo do
+// aparelho já sai limpo do agente: só ASCII imprimível, IPv4 vira [IP] e MAC
+// vira [MAC]. Truncated indica que algum trecho foi cortado no limite.
+type ActiveCheckResult struct {
+	Check     string            `json:"check"`
+	Port      int               `json:"port"`
+	Path      string            `json:"path,omitempty"`
+	HTTPS     bool              `json:"https,omitempty"`
+	State     string            `json:"state"`
+	Status    int               `json:"status,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	Title     string            `json:"title,omitempty"`
+	Body      string            `json:"body,omitempty"`
+	Banner    string            `json:"banner,omitempty"`
+	Truncated bool              `json:"truncated,omitempty"`
+	Error     string            `json:"error,omitempty"`
+	ElapsedMS int64             `json:"elapsed_ms"`
 }
 
 // Negotiate escolhe a maior versão comum entre agente e servidor.

@@ -335,6 +335,17 @@ func (e Effective) CheckActive(c proto.ActiveCheck) error {
 	if c.TimeoutMS < 0 || c.TimeoutMS > MaxActiveCheckTimeoutMS {
 		return fmt.Errorf("timeout_ms %d acima do limite local de %d", c.TimeoutMS, MaxActiveCheckTimeoutMS)
 	}
+	if c.Check == proto.CheckHTTPGet {
+		if !slices.Contains(proto.ActiveHTTPPaths, c.Path) {
+			return fmt.Errorf("caminho %q fora da lista fixa do agente", c.Path)
+		}
+		// Impressão crua: a impressora imprimiria a requisição.
+		if c.Port == proto.ActiveRawPrintPort {
+			return fmt.Errorf("http_get bloqueado na porta %d (impressão crua)", proto.ActiveRawPrintPort)
+		}
+	} else if c.Path != "" || c.HTTPS {
+		return fmt.Errorf("path e https só valem para %s", proto.CheckHTTPGet)
+	}
 	return nil
 }
 

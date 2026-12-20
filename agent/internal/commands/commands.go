@@ -4,8 +4,8 @@
 // um SCAN_RESULT. PROBE_PORTS chama o Prober (Controlled Port Prober), manda
 // PROBE_PROGRESS pelo caminho efêmero e devolve um PROBE_RESULT. ROUTER_CHECK chama o
 // router.Checker e devolve um ROUTER_RESULT. RISK_CHECK chama o risk.Checker e
-// devolve um RISK_RESULT. EXEC_ACTIVE_CHECK
-// ainda é stub ("stub": true, sem tocar a rede) até o marco do Scan Ativo.
+// devolve um RISK_RESULT. EXEC_ACTIVE_CHECK chama o active.Checker (uma
+// verificação do Scan Ativo, já aprovada pelo guard) e devolve o resultado limpo.
 package commands
 
 import (
@@ -47,6 +47,11 @@ type IsolationRunner interface {
 	Run(ctx context.Context, req isolation.Request) *proto.IsolationResult
 }
 
+// ActiveRunner executa uma verificação do Scan Ativo (active.Checker).
+type ActiveRunner interface {
+	Run(ctx context.Context, c proto.ActiveCheck) *proto.ActiveCheckResult
+}
+
 // PublicIPFunc consulta o IP público (router.Checker.PublicIP).
 type PublicIPFunc func(ctx context.Context) proto.PublicIPInfo
 
@@ -70,6 +75,8 @@ type Runner struct {
 	PublicIP PublicIPFunc
 	// Isolation nil = ISOLATION_TEST devolve erro de interface ausente.
 	Isolation IsolationRunner
+	// Active nil = EXEC_ACTIVE_CHECK devolve um resultado stub (sem tocar a rede).
+	Active ActiveRunner
 }
 
 // Execute devolve o RESULT do comando, ou nil para POLICY.
@@ -113,8 +120,12 @@ func (s *Runner) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Res
 	case *proto.IsolationTest:
 		kind, data = proto.KindIsolation, s.isolation(ctx, c, now)
 	case *proto.ActiveCheck:
-		kind, data = proto.KindActiveCheck, map[string]any{"check": c.Check, "target": c.Target, "port": c.Port,
-			"stub": true, "status": "not_implemented"}
+		kind = proto.KindActiveCheck
+		if s.Active == nil {
+			data = map[string]any{"check": c.Check, "port": c.Port, "stub": true, "state": proto.ActiveError, "error": "sem executor"}
+			break
+		}
+		data = s.Active.Run(ctx, *c)
 	default:
 		return nil, fmt.Errorf("comando sem executor: %T", cmd)
 	}

@@ -220,6 +220,25 @@ Compare com o teste de rede de visitantes da v0.8.5 na mesma rede.
       Religando e testando de novo, o achado é resolvido.
 - [ ] Mesmo veredito e mesmos aparelhos alcançáveis que a v0.8.5.
 
+### Scan Ativo: verificações do agente (Marco 5)
+
+Rode `docker compose run --rm asm-agent active [-https] <ip> <check> <porta> [caminho]` contra
+aparelhos **seus** (ou do cliente, com autorização). Compare com o Scan ativo da v0.8.5 no mesmo
+aparelho. Nenhuma verificação manda senha.
+
+- [ ] Com `active_scan_enabled: false` (padrão), qualquer verificação é recusada com "Scan Ativo
+      desligado na política local" e nada sai (`tcpdump`).
+- [ ] Ligando `active_scan_enabled: true`: `active <roteador> tcp_connect 80` dá `open`; numa porta
+      fechada dá `closed`; num IP sem aparelho dá `no_response` em cerca de 2,5 s.
+- [ ] `active <ip> banner_grab 22` num aparelho com SSH traz o anúncio (`SSH-2.0-…`) sem IP nem MAC
+      (aparecem como `[IP]` e `[MAC]`). Numa porta HTTP, `banner` vem vazio.
+- [ ] `active <roteador> http_get 80 /` traz `status`, `Server`, título e o começo da página, sem
+      seguir redirecionamento (o `Location` aparece). `active -https <roteador> http_get 443 /`
+      funciona com o certificado autoassinado do roteador.
+- [ ] `active <ip> http_get 80 /etc/passwd` é recusado (caminho fora da lista) e
+      `active <impressora> http_get 9100 /` é recusado sem imprimir nada.
+- [ ] Com `allowed_ports: [80]`, `active <ip> tcp_connect 22` é recusado.
+
 ### Ponta a ponta
 
 - [ ] Com o compose completo de pé (`docker compose up -d`), o log do `asm-agent` mostra

@@ -1,18 +1,5 @@
 {
  "catalog": "v0.8.5-apendice-a.3-modos",
- "groups": {
-  "remoto": "Acesso remoto",
-  "web": "Sites e painéis web",
-  "camera": "Câmeras, DVR e alarmes",
-  "impressao": "Impressoras",
-  "arquivos": "Arquivos, NAS e mídia",
-  "casa": "Casa inteligente, TV e jogos",
-  "roteador": "Roteador, operadora e VPN",
-  "email": "E-mail",
-  "banco": "Bancos de dados e servidores",
-  "rede": "Descoberta e serviços de rede",
-  "industria": "Automação industrial e predial"
- },
  "deep_ranges": [
   {
    "from": 1,

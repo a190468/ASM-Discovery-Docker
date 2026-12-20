@@ -5,14 +5,20 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"slices"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/a190468/asm-discovery-docker/proto"
 )
 
-// Tamanho esperado do catálogo (ARCHITECTURE.md §3.2: 94 TCP + 10 UDP).
+// Tamanho esperado de cada modo (ARCHITECTURE.md §3.2.1). O Rápido é o
+// Apêndice A da v0.8.5 (94 TCP + 10 UDP).
 const (
-	ExpectedTCP = 94
-	ExpectedUDP = 10
+	ExpectedTCP         = 94
+	ExpectedUDP         = 10
+	ExpectedStandardTCP = 94 + 153
+	ExpectedStandardUDP = 10 + 4
 )
 
 //go:embed catalog.yaml
@@ -23,6 +29,14 @@ type TCPPort struct {
 	Port    int    `yaml:"port" json:"port"`
 	Service string `yaml:"service" json:"service"`
 	Why     string `yaml:"why" json:"why"`
+	// Mode: em que modo a porta entra (vazio = quick).
+	Mode string `yaml:"mode" json:"mode,omitempty"`
+}
+
+// PortRange é uma faixa TCP do Profundo, inclusiva.
+type PortRange struct {
+	From int `yaml:"from" json:"from"`
+	To   int `yaml:"to" json:"to"`
 }
 
 // UDPService é um serviço UDP do catálogo, com o(s) payload(s) que provocam resposta.
@@ -35,6 +49,7 @@ type UDPService struct {
 	PayloadHex  string        `yaml:"payload_hex" json:"payload_hex,omitempty"`
 	PayloadText string        `yaml:"payload_text" json:"payload_text,omitempty"`
 	Payloads    []PayloadSpec `yaml:"payloads" json:"payloads,omitempty"`
+	Mode        string        `yaml:"mode" json:"mode,omitempty"`
 
 	tmpls []payloadTmpl
 }
@@ -45,6 +60,53 @@ type Catalog struct {
 	Version string       `yaml:"version" json:"version"`
 	TCP     []TCPPort    `yaml:"tcp" json:"tcp"`
 	UDP     []UDPService `yaml:"udp" json:"udp"`
+	// DeepRanges são faixas TCP sondadas só no Profundo, além das portas de tcp.
+	DeepRanges []PortRange `yaml:"deep_ranges" json:"deep_ranges,omitempty"`
+}
+
+// modeRank ordena os modos: cada um inclui os de rank menor.
+func modeRank(m string) int {
+	switch m {
+	case "", proto.ProbeModeQuick:
+		return 0
+	case proto.ProbeModeStandard:
+		return 1
+	case proto.ProbeModeDeep:
+		return 2
+	}
+	return -1
+}
+
+// TCPFor devolve as portas TCP do modo, na ordem de despacho: as do catálogo
+// (Rápido primeiro, na ordem do original) e depois as faixas do Profundo que
+// ainda não apareceram, em ordem crescente.
+func (c *Catalog) TCPFor(mode string) []int {
+	r := modeRank(mode)
+	var out []int
+	seen := map[int]bool{}
+	for _, t := range c.TCP {
+		if modeRank(t.Mode) <= r {
+			out = append(out, t.Port)
+			seen[t.Port] = true
+		}
+	}
+	if r >= modeRank(proto.ProbeModeDeep) {
+		for _, pr := range c.DeepRanges {
+			for p := pr.From; p <= pr.To; p++ {
+				if !seen[p] {
+					out = append(out, p)
+					seen[p] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+// UDPFor devolve os serviços UDP do modo.
+func (c *Catalog) UDPFor(mode string) []UDPService {
+	r := modeRank(mode)
+	return slices.DeleteFunc(slices.Clone(c.UDP), func(u UDPService) bool { return modeRank(u.Mode) > r })
 }
 
 // DefaultCatalog lê o catálogo embutido no binário (catalog.yaml).
@@ -69,12 +131,23 @@ func ParseCatalog(data []byte) (*Catalog, error) {
 		if err := checkEntry("tcp", p.Port, p.Service, seen); err != nil {
 			return nil, err
 		}
+		if modeRank(p.Mode) < 0 {
+			return nil, fmt.Errorf("tcp/%d: mode %q inválido (quick, standard ou deep)", p.Port, p.Mode)
+		}
+	}
+	for _, r := range c.DeepRanges {
+		if r.From < 1 || r.To > 65535 || r.From > r.To {
+			return nil, fmt.Errorf("deep_ranges: faixa inválida %d-%d", r.From, r.To)
+		}
 	}
 	seen = map[int]bool{}
 	for i := range c.UDP {
 		u := &c.UDP[i]
 		if err := checkEntry("udp", u.Port, u.Service, seen); err != nil {
 			return nil, err
+		}
+		if modeRank(u.Mode) < 0 {
+			return nil, fmt.Errorf("udp/%d: mode %q inválido (quick, standard ou deep)", u.Port, u.Mode)
 		}
 		specs := u.Payloads
 		single := u.PayloadHex != "" || u.PayloadText != ""
@@ -117,6 +190,11 @@ func (c *Catalog) tcp(port int) (TCPPort, bool) {
 	for _, p := range c.TCP {
 		if p.Port == port {
 			return p, true
+		}
+	}
+	for _, r := range c.DeepRanges {
+		if port >= r.From && port <= r.To {
+			return TCPPort{Port: port, Service: fmt.Sprintf("tcp-%d", port), Mode: proto.ProbeModeDeep}, true
 		}
 	}
 	return TCPPort{}, false

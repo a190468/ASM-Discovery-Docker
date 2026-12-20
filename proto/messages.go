@@ -346,15 +346,33 @@ type WSDInfo struct {
 	XAddrs []string `json:"xaddrs,omitempty"`
 }
 
+// Modos da sondagem de portas (ARCHITECTURE.md §3.2.1). Cada um inclui o anterior.
+const (
+	ProbeModeQuick    = "quick"    // as 94 TCP e 10 UDP da v0.8.5
+	ProbeModeStandard = "standard" // Rápido + portas comuns em casas e pequenos escritórios
+	ProbeModeDeep     = "deep"     // Padrão + todas as TCP de 1 a 1024
+)
+
+// ValidProbeMode diz se m é um modo conhecido. Vazio vale como Rápido.
+func ValidProbeMode(m string) bool {
+	switch m {
+	case "", ProbeModeQuick, ProbeModeStandard, ProbeModeDeep:
+		return true
+	}
+	return false
+}
+
 // ProbePorts pede a sondagem de portas (PROBE_PORTS, ARCHITECTURE.md §3.2) dos
-// aparelhos em Targets. Sem TCPPorts/UDPPorts, o agente usa o catálogo inteiro
-// embutido nele; com eles, só a interseção com o catálogo (o servidor não
-// consegue mandar sondar uma porta fora do catálogo).
+// aparelhos em Targets. Sem TCPPorts/UDPPorts, o agente usa as portas do modo
+// Mode no catálogo embutido nele (vazio = Rápido, como agentes antigos); com
+// eles, só a interseção com o catálogo (o servidor não consegue mandar sondar
+// uma porta fora do catálogo).
 type ProbePorts struct {
 	ProbeID  string   `json:"probe_id"`
 	Targets  []string `json:"targets"` // IPs
 	TCPPorts []int    `json:"tcp_ports,omitempty"`
 	UDPPorts []int    `json:"udp_ports,omitempty"`
+	Mode     string   `json:"mode,omitempty"`
 }
 
 // ProbeProgress é enviado durante a sondagem (no máximo a cada ~2 s) e ao fim.
@@ -382,6 +400,8 @@ type ProbeResult struct {
 	FinishedAt int64  `json:"finished_at"` // ms Unix
 	// Catalog identifica a lista de portas usada (versão do arquivo de dados).
 	Catalog string `json:"catalog"`
+	// Mode é o modo da sondagem (ProbeMode*). Vazio em agentes antigos = Rápido.
+	Mode string `json:"mode,omitempty"`
 	// TCPPorts/UDPPorts são as portas de fato sondadas, já filtradas pela
 	// política local. Porta fora daqui não foi testada (não é "fechada").
 	TCPPorts []int         `json:"tcp_ports"`

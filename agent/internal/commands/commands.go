@@ -152,7 +152,7 @@ func (s *Runner) probe(ctx context.Context, cmdID string, c *proto.ProbePorts, n
 		return &proto.ProbeResult{ProbeID: c.ProbeID, StartedAt: started, FinishedAt: started, Catalog: "stub",
 			TCPPorts: []int{}, UDPPorts: []int{}, Targets: []proto.ProbeTarget{}, Warnings: []string{"stub"}}, nil
 	}
-	req := prober.Request{ProbeID: c.ProbeID, CmdID: cmdID, TCPPorts: c.TCPPorts, UDPPorts: c.UDPPorts, Progress: s.Progress}
+	req := prober.Request{ProbeID: c.ProbeID, CmdID: cmdID, TCPPorts: c.TCPPorts, UDPPorts: c.UDPPorts, Mode: c.Mode, Progress: s.Progress}
 	if s.Policy != nil {
 		eff := s.Policy()
 		req.AllowedPorts, req.PerDevice = eff.AllowedPorts, eff.MaxConcurrentConns

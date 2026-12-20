@@ -436,3 +436,15 @@ func TestRunScanWithoutTargetsUsesHostSubnets(t *testing.T) {
 		t.Fatalf("DefaultTargets incluiu sub-rede negada: %v", got)
 	}
 }
+
+func TestCheckProbeMode(t *testing.T) {
+	eff := localPolicy(t, false)
+	for _, m := range []string{"", proto.ProbeModeQuick, proto.ProbeModeStandard, proto.ProbeModeDeep} {
+		if err := eff.CheckProbe(proto.ProbePorts{ProbeID: "p", Targets: []string{"192.168.0.1"}, Mode: m}); err != nil {
+			t.Errorf("modo %q recusado: %v", m, err)
+		}
+	}
+	if err := eff.CheckProbe(proto.ProbePorts{ProbeID: "p", Targets: []string{"192.168.0.1"}, Mode: "total"}); err == nil {
+		t.Error("modo desconhecido deveria ser recusado")
+	}
+}

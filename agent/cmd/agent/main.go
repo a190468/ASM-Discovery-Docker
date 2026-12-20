@@ -264,12 +264,13 @@ func runScanOnce(ctx context.Context, cidrs []string, getenv func(string) string
 func runProbeOnce(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("probe", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	tcpList := fs.String("tcp", "", "portas TCP do catálogo, separadas por vírgula (padrão: todas)")
-	udpList := fs.String("udp", "", "portas UDP do catálogo, separadas por vírgula (padrão: todas)")
+	tcpList := fs.String("tcp", "", "portas TCP do catálogo, separadas por vírgula (padrão: as do modo)")
+	udpList := fs.String("udp", "", "portas UDP do catálogo, separadas por vírgula (padrão: as do modo)")
+	mode := fs.String("mode", proto.ProbeModeQuick, "modo: quick (94 TCP + 10 UDP), standard (247 + 14) ou deep (standard + TCP 1-1024)")
 	statePath := fs.String("state", "", "arquivo SQLite do estado UDP (vazio = $ASM_DATA_DIR/probe_state.db, se o diretório existir, ou memória)")
 	list := fs.Bool("list", false, "só lista o catálogo e sai")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(stderr, "uso: asm-agent probe [-tcp 22,80] [-udp 161] [-state arquivo] <ip|cidr> ...")
+		_, _ = fmt.Fprintln(stderr, "uso: asm-agent probe [-mode quick|standard|deep] [-tcp 22,80] [-udp 161] [-state arquivo] <ip|cidr> ...")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -315,7 +316,7 @@ func runProbeOnce(ctx context.Context, args []string, getenv func(string) string
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
 	}
-	cmd := proto.ProbePorts{ProbeID: proto.NewID("probe"), Targets: targets, TCPPorts: tcpPorts, UDPPorts: udpPorts}
+	cmd := proto.ProbePorts{ProbeID: proto.NewID("probe"), Targets: targets, TCPPorts: tcpPorts, UDPPorts: udpPorts, Mode: *mode}
 	if err := eff.CheckProbe(cmd); err != nil {
 		_, _ = fmt.Fprintln(stderr, "alvos recusados pela política local:", err)
 		return 2

@@ -162,4 +162,37 @@ describe('ProbeDialog', () => {
     ).toBe(true);
     expect(screen.getByText('Seu papel nesta rede não permite sondar portas.')).toBeTruthy();
   });
+
+  it('escolhe o modo, explica cada um e avisa do Profundo em todos os aparelhos', async () => {
+    const { calls, api } = setup();
+    render(
+      <LangProvider initial="pt">
+        <ProbeDialog
+          api={api}
+          networkId="net_default"
+          devices={devices}
+          selected="d2"
+          selectedName="d2"
+          canRun
+          running={false}
+          progress={null}
+          onClose={() => undefined}
+        />
+      </LangProvider>,
+    );
+    expect(screen.getByLabelText(/^Rápido/)).toHaveProperty('checked', true);
+    expect(screen.getByTestId('probe-mode-sub').textContent).toMatch(/roda sozinho depois de cada varredura/);
+    fireEvent.click(screen.getByLabelText(/^Padrão/));
+    expect(screen.getByText('247 portas TCP e 14 UDP')).toBeTruthy();
+    expect(screen.getByTestId('probe-mode-sub').textContent).toMatch(/câmeras e DVRs/);
+    expect(screen.queryByRole('note')).toBeNull();
+    fireEvent.click(screen.getByLabelText(/^Profundo/));
+    expect(screen.getByRole('note').textContent).toMatch(/até 15 minutos/);
+    // Só o selecionado: o aviso some.
+    fireEvent.click(screen.getByText('Só o selecionado: d2'));
+    expect(screen.queryByRole('note')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sondar agora' }));
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(JSON.parse(calls[0]!.body)).toEqual({ device_id: 'd2', mode: 'deep' });
+  });
 });

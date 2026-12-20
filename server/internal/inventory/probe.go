@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -49,7 +50,9 @@ type portCtx struct {
 type ProbeLog struct {
 	// Kind: "daily" quando a rodada cobriu todos os aparelhos online do
 	// agente, "new" quando só os novos ou com IP novo.
-	Kind       string `json:"kind"`
+	Kind string `json:"kind"`
+	// Mode é o modo da sondagem (quick, standard ou deep).
+	Mode       string `json:"mode"`
 	Checked    int    `json:"checked"`
 	DurationMS int64  `json:"duration_ms"`
 	Open       int    `json:"open"`     // TCP abertas + UDP que responderam
@@ -77,7 +80,7 @@ func (e *Engine) applyProbe(ctx context.Context, tx *sql.Tx, agentID, resultID s
 		AND router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)`, agentID).Scan(&online); err != nil {
 		return err
 	}
-	plog := ProbeLog{Kind: "new", Checked: len(pr.Targets)}
+	plog := ProbeLog{Kind: "new", Mode: cmp.Or(pr.Mode, proto.ProbeModeQuick), Checked: len(pr.Targets)}
 	if len(pr.Targets) >= online {
 		plog.Kind = "daily"
 	}
@@ -215,11 +218,28 @@ func newPorts(ctx context.Context, tx *sql.Tx, key string, cur []int) (map[int]b
 	return out, nil
 }
 
+// saveTested guarda a união das portas já testadas com as desta rodada: uma
+// sondagem Rápida depois de uma Profunda não faz as portas extras voltarem a
+// ser "novas" (a primeira abertura de porta nova entra sem aviso).
 func saveTested(ctx context.Context, tx *sql.Tx, key string, ports []int) error {
 	if len(ports) == 0 {
 		return nil
 	}
-	data, _ := json.Marshal(ports)
+	var prev []int
+	var raw sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&raw); err == nil && raw.Valid {
+		_ = json.Unmarshal([]byte(raw.String), &prev) // corrompido: recomeça da rodada
+	}
+	all := slices.Clone(prev)
+	for _, p := range ports {
+		if !slices.Contains(all, p) {
+			all = append(all, p)
+		}
+	}
+	if len(all) == len(prev) && raw.Valid {
+		return nil
+	}
+	data, _ := json.Marshal(all)
 	_, err := tx.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, string(data))
 	return err

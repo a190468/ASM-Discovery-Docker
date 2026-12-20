@@ -210,7 +210,7 @@ func TestProbeList(t *testing.T) {
 		TCP []any `json:"tcp"`
 		UDP []any `json:"udp"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &c); err != nil || len(c.TCP) != 94 || len(c.UDP) != 10 {
+	if err := json.Unmarshal(out.Bytes(), &c); err != nil || len(c.TCP) != 94+153 || len(c.UDP) != 10+4 {
 		t.Fatalf("catálogo: %d TCP, %d UDP, err=%v", len(c.TCP), len(c.UDP), err)
 	}
 }

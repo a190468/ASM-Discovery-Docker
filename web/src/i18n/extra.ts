@@ -482,12 +482,33 @@ export const extra: Record<string, string> = {
   'Só o aparelho selecionado': 'Only the selected device',
   'Só o selecionado: ': 'Only the selected one: ',
   'Todos os aparelhos online': 'All online devices',
-  'alguns minutos. Pode fechar esta janela: a sondagem continua e as portas aparecem na lista de aparelhos.':
-    'a few minutes. You can close this window: probing goes on and the ports show up in the device list.',
   'portas abertas até agora': 'open ports so far',
   'Última sondagem: ': 'Last probe: ',
-  'o agente tenta 94 portas TCP e 10 UDP comuns em casa. Só testa se a porta responde: não manda senha nem muda nada no aparelho.':
-    'the agent tries 94 TCP and 10 UDP ports common at home. It only checks whether the port answers: it sends no password and changes nothing on the device.',
+  'o agente tenta conectar nas portas do modo escolhido abaixo. Só testa se a porta responde: não manda senha nem muda nada no aparelho.':
+    'the agent tries to connect to the ports of the mode chosen below. It only checks whether the port answers: it sends no password and changes nothing on the device.',
+  'depende do modo. Pode fechar esta janela: a sondagem continua e as portas aparecem na lista de aparelhos.':
+    'it depends on the mode. You can close this window: probing goes on and the ports show up in the device list.',
+  'QUANTAS PORTAS': 'HOW MANY PORTS',
+  'Quantas portas': 'How many ports',
+  'Rápido': 'Quick',
+  'Padrão': 'Standard',
+  'Profundo': 'Deep',
+  '94 portas TCP e 10 UDP': '94 TCP and 10 UDP ports',
+  '247 portas TCP e 14 UDP': '247 TCP and 14 UDP ports',
+  'cerca de 1.240 portas TCP e 14 UDP': 'about 1,240 TCP and 14 UDP ports',
+  '1 a 2 minutos': '1 to 2 minutes',
+  '2 a 5 minutos': '2 to 5 minutes',
+  '5 a 15 minutos': '5 to 15 minutes',
+  'As mais comuns em casa. É o mesmo que roda sozinho depois de cada varredura.':
+    'The most common at home. It is the same one that runs by itself after each scan.',
+  'Rápido mais câmeras e DVRs, alarmes, NAS, casa inteligente, fibra da operadora e serviços de empresa. Bom na primeira visita.':
+    'Quick plus cameras and DVRs, alarms, NAS, smart home, the ISP fiber box and business services. Good on the first visit.',
+  'Padrão mais todas as portas TCP de 1 a 1024. Para investigar um aparelho suspeito.':
+    'Standard plus every TCP port from 1 to 1024. To look into a suspicious device.',
+  'Em todos os aparelhos, o Profundo pode levar até 15 minutos e deixar aparelhos simples (câmeras baratas, tomadas inteligentes) mais lentos enquanto isso. Prefira sondar só o aparelho selecionado.':
+    'On all devices, Deep can take up to 15 minutes and make simple devices (cheap cameras, smart plugs) slower meanwhile. Prefer probing only the selected device.',
+  'modo Padrão': 'Standard mode',
+  'modo Profundo': 'Deep mode',
   'Info': 'Info',
   'Já há um scan ativo neste aparelho.': 'An active scan is already running on this device.',
   'O seu papel nesta rede não permite o Scan ativo.': 'Your role on this network does not allow the Active scan.',

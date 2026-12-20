@@ -342,6 +342,10 @@ func TestProbeWithoutAgent(t *testing.T) {
 	if rec := env.do(http.MethodPost, "/api/networks/net_default/probe", `{`, withCookie(c)); rec.Code != http.StatusBadRequest {
 		t.Fatalf("json ruim: %d", rec.Code)
 	}
+	rec = env.do(http.MethodPost, "/api/networks/net_default/probe", `{"mode":"total"}`, withCookie(c))
+	if rec.Code != http.StatusBadRequest || decode[map[string]string](t, rec)["error"] != "bad_mode" {
+		t.Fatalf("modo desconhecido: %d %s", rec.Code, rec.Body.String())
+	}
 	if rec := env.do(http.MethodPost, "/api/networks/net_default/probe", "{}", withCookie(c), withHeader("Origin", "https://evil.example")); rec.Code != http.StatusForbidden {
 		t.Fatalf("sondar de outro site: %d", rec.Code)
 	}

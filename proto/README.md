@@ -85,7 +85,7 @@ um campo ou mudar seu significado exige nova versão maior.
 | `PING` | servidor → agente | **sim** | `{}` |
 | `RUN_SCAN` | servidor → agente | **sim** | `scan_id`, `cidrs` |
 | `EXEC_ACTIVE_CHECK` | servidor → agente | **sim** | `check` (`tcp_connect`, `banner_grab`, `http_get`), `target`, `port`, `timeout_ms`, e só no `http_get` `path` (lista fixa do agente) e `https` |
-| `PROBE_PORTS` | servidor → agente | **sim** | `probe_id`, `targets` (IPs), `tcp_ports?`, `udp_ports?` (subconjunto do catálogo; vazio = catálogo inteiro) |
+| `PROBE_PORTS` | servidor → agente | **sim** | `probe_id`, `targets` (IPs), `tcp_ports?`, `udp_ports?` (subconjunto do catálogo; vazio = as portas do modo), `mode?` (`quick`, `standard` ou `deep`; vazio = `quick`) |
 | `ROUTER_CHECK` | servidor → agente | **sim** | `check_id`, `gateway_ip`, `public_ip?` (pede o IP público; só vale com `internet_lookup_enabled: true` na política local) |
 | `RISK_CHECK` | servidor → agente | **sim** | `check_id`, `tasks[]` (`ip`, `check`, `port`; no máximo 4096), `public_ip?` (como no `ROUTER_CHECK`) |
 | `ISOLATION_TEST` | servidor → agente | **sim** | `test_id`, `detect_only?` (só descobre a interface de visitantes, sem alvos), `targets[]` (`ip`, `ports[]`; no máximo 61 alvos e 3 portas TCP cada) |
@@ -149,6 +149,7 @@ completo em [`testdata/v1/probe_result.json`](testdata/v1/probe_result.json).
 | `probe_id` | O do `PROBE_PORTS` |
 | `started_at`, `finished_at` | ms Unix, relógio do agente |
 | `catalog` | Versão do catálogo de portas do agente (`agent/internal/prober/catalog.yaml`) |
+| `mode` | Modo da sondagem (`quick`, `standard` ou `deep`); ausente em agentes antigos = `quick` |
 | `tcp_ports`, `udp_ports` | Portas de fato sondadas, já filtradas pelo catálogo e por `allowed_ports`. Porta fora daqui **não foi testada** e não deve virar "fechada" |
 | `targets[]` | `ip`, `responsive` (deu sinal de vida na rodada), `tcp_open` (handshake completo), `tcp_closed` (RST), `tcp_filtered` (sem resposta) e `udp[]` |
 | `udp[]` | Só serviços que respondem ou já responderam: `port`, `service`, `state` (`open` ou `stopped_responding`), `misses` (rodadas seguidas sem resposta com o aparelho vivo) e `last_response_at` |

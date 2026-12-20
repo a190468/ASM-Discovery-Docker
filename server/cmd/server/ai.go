@@ -8,6 +8,7 @@ import (
 
 	"github.com/a190468/asm-discovery-docker/server/internal/ai"
 	"github.com/a190468/asm-discovery-docker/server/internal/authz"
+	"github.com/a190468/asm-discovery-docker/server/internal/control"
 	"github.com/a190468/asm-discovery-docker/server/internal/crypto"
 	"github.com/a190468/asm-discovery-docker/server/internal/store"
 )
@@ -68,4 +69,16 @@ func setupAnalyzer(ctx context.Context, db *store.DB, ac agentConfig, svc *ai.Se
 		}
 	}()
 	return an
+}
+
+// setupActiveScanner prepara o Scan ativo: o Control manda as verificações
+// ao agente e avisa a tela; auditoria active_scan.start, .stop e .done.
+func setupActiveScanner(ctx context.Context, svc *ai.Service, ctrl *control.Control, auth *authz.Service, logger *slog.Logger) *ai.ActiveScanner {
+	audit := func(ctx context.Context, action, userID, networkID, deviceID string, detail map[string]any) {
+		if err := auth.Audit(ctx, authz.Entry{ActorUserID: userID, NetworkID: networkID, Action: action,
+			TargetType: "device", TargetID: deviceID, Detail: detail}); err != nil {
+			logger.Error("auditoria", "action", action, "err", err)
+		}
+	}
+	return ai.NewActiveScanner(ctx, svc, ctrl, audit, ctrl.PublishActive, logger)
 }

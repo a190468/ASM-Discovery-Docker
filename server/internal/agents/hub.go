@@ -78,6 +78,12 @@ type ProgressSink interface {
 	ProbeProgress(ctx context.Context, agentID string, p proto.ProbeProgress)
 }
 
+// AckSink, se o Sink também o implementar, recebe cada CMD_ACK do agente (o
+// Scan ativo espera a recusa de um EXEC_ACTIVE_CHECK).
+type AckSink interface {
+	CommandAck(ctx context.Context, agentID string, a proto.CmdAck)
+}
+
 // ActivitySink, se o Sink também o implementar, é avisado quando a atividade
 // do agente (varrendo, sondando, ocioso) ou a próxima varredura automática
 // muda, para a UI atualizar o cartão de Monitoramento.
@@ -377,6 +383,9 @@ func (h *Hub) handle(ctx context.Context, conn *websocket.Conn, id string, e *pr
 				st.info.LastRejection = a.Code + ": " + a.Reason
 			}
 			h.mu.Unlock()
+		}
+		if as, ok := h.o.Sink.(AckSink); ok {
+			as.CommandAck(ctx, id, a)
 		}
 	case proto.TypeResult:
 		var r proto.Result

@@ -102,6 +102,7 @@ Contém a API REST, o servidor da SPA estática (`embed.FS`), o hub WebSocket de
   - **Motor do Guia do técnico (Marco 4, PR 2, `server/internal/inventory/guide.go`):** recalcula a cada leitura as 6 etapas e os 10 critérios com as regras do `GuideState` da v0.8.5 (extração em `xojo-v085/guia.md`). Os critérios são: DHCP ≥ 95%, nome e responsável, nenhum alto/médio, internet, serviços perigosos, sondagem, senhas (confirmação à mão por 30 dias), aparelhos aprovados, roteador conferido e visitantes isolados. Cada critério é `ok`, `pending` ou `confirm` e já sai com título e detalhe em PT e EN. "Online" é novo ou online, sem contar o próprio agente. "Nome" é o nome dado pelo técnico, não o detectado (como no original). A etapa 5 (Claude) fica só informativa até o Marco 5. Etapas de 1 a 5 podem ser puladas com motivo enquanto não estão ok (`settings` `guide_skip.<rede>`). A marcação das senhas fica em `guide_mark_senhas.<rede>`. *Concluir verificação* exige motivo se houver critério pendente e grava em `GUIDE_RUNS` técnico, cliente/local, resultado, pendências, motivo e a **foto** (etapas com os pulos, critérios e borda da rede). Depois apaga os pulos. O relatório A4 imprime essa foto, não o estado do momento (decisão do André, 2026-12-19). A verificação vale 30 dias, e o selo fica `ok` ou `expired`. Rotas: `GET /api/networks/{id}/guide`, `PUT …/guide/skip`, `PUT …/guide/passwords`, `POST …/guide/conclude` (ação `guide.run`), `GET …/guide/runs` e `GET …/guide/runs/{id|latest}`.
 - **Analisar aparelho (Marco 5, PR 2, `server/internal/ai/{analysis,nvd,prompt}.go`):** cada análise é uma sessão em memória no servidor (some após 2 h sem uso ou num reinício). Ao abrir, o servidor monta o dossiê do aparelho sem MAC, IP nem nomes (tipo, fabricante, modelo, servidor SSDP lido das últimas varreduras, serviços, portas) e faz até 4 buscas no NVD só com fabricante e modelo (`keywordSearch`, intervalo de 6,5 s entre buscas, cache de 7 dias em `NVD_CACHE`). Fica com as 30 CVEs mais graves e monta o texto dos 3 níveis (Rápida: Haiku, 10 CVEs; Padrão: Sonnet, 20; Profunda: Opus, 30). Na tela *Revisar o que vai para a Anthropic* o técnico escolhe o nível, pode editar o texto, vê o aviso de dado privado (identificadores do aparelho, cara de MAC ou de IP privado; não bloqueia) e as instruções fixas. O servidor manda **exatamente** o texto aprovado (`output_config.format` com o esquema da v0.8.5, `fallbacks: "default"` em Padrão e Profunda), descarta resposta sobre CVE que não estava no texto e grava em `VULN_ANALYSES`, no histórico do aparelho (origem `analysis`, tipo `analyzed`) e na auditoria (`ai.analyze`). Envio que falhou (recusa, corte, erro HTTP) também fica gravado como `failed` e auditado, porque o texto saiu; não entra no histórico. Ação `ai.analyze` (admin e técnico). Rotas: `POST /api/devices/{id}/analysis`, `GET|DELETE /api/ai/analyses/{sid}`, `POST /api/ai/analyses/{sid}/send`, `GET /api/devices/{id}/analyses` e `GET /api/analyses/{id}`.
 - **Claude Orchestrator:** Busca CVEs na NVD, monta o prompt no idioma ativo (`PT`/`EN`) com detector local de dados privados (IPs privados, MACs, hostnames), envia para a Anthropic, estima custo por tokens/modelo e coordena o loop de até 15 passos do *Scan Ativo* delegando cada verificação de rede ao `asm-agent`, que pode recusá-la pela política local.
+  - **Scan ativo (Marco 5, PR 4):** `server/internal/ai/active.go` roda o laço com o Claude como tarefa no servidor, uma por aparelho (no máximo 8 guardadas por 2 h). Modelo do scan (`claude-opus-5-5`, esforço alto, `fallbacks: default`), prompt PT/EN da v0.8.5, 4 ferramentas com portas (37) e caminhos (12) em `enum`; o servidor confere tudo de novo antes de mandar ao agente e bloqueia `http_get` na 9100. Resultados vão ao Claude dentro de `<resultado_do_aparelho nao_confiavel>`, com IP e MAC trocados por `[IP]`/`[MAC]` também no servidor (segunda barreira). `server/internal/control/active.go` envia o `EXEC_ACTIVE_CHECK` ao agente que cobre o IP e espera o `RESULT kind=active_check` ou o `CMD_ACK` recusado (25 s). O servidor publica a política com `active_scan_enabled: true`; quem decide é o kill-switch local, que o agente informa no `HELLO`. Rotas: `GET/POST /api/devices/{id}/active-scan` e `POST /api/devices/{id}/active-scan/stop`. Custo pelo modelo que respondeu, gravado em `api_usage` (Consumo API).
 - **Secrets Vault:** Criptografa a chave da Anthropic com `AES-256-GCM`, com a chave de cifra derivada por HKDF-SHA256 de uma chave mestra (`server/internal/crypto/vault.go`). A chave mestra vem, nesta ordem, de `ASM_MASTER_KEY_FILE` (arquivo, recomendado), `ASM_MASTER_KEY` (32 caracteres ou mais) ou de um arquivo gerado pelo servidor em `<dados>/keys/master.key` (0600). A chave da API fica em `SETTINGS` (`ai.key`, cifrada com o propósito como dado associado) e nunca volta para a tela, só mascarada (`sk-ant-…1234`). Se não houver chave guardada, vale `ANTHROPIC_API_KEY` do ambiente. Só o `owner` liga a análise (`ai.enabled`), guarda ou apaga a chave; qualquer papel pode testá-la (`GET /v1/models`, sem custo). Limitação em [§6.4](#64-limitação-do-asm_master_key).
 - **Consumo da API:** cada chamada ao Claude grava uma linha em `API_USAGE` (tipo análise ou scan, rede, aparelho, modelo que respondeu, tokens e custo estimado pela tabela de preços de `server/internal/ai/levels.go`). A tela *Consumo API* soma o mês corrente (horário do servidor) e mostra os 5 últimos usos; o `owner` vê todas as redes, os demais só as suas. Chamadas que não chegaram a responder (0 tokens) não contam.
 - **Retenção & Purga:** Job diário aplica a política de retenção (ver [§6.6](#66-retenção-e-purga-de-dados)).
@@ -261,24 +262,25 @@ sequenceDiagram
     Server->>Server: Grava histórico do aparelho, log de custo API e AUDIT_LOG
     Server-->>UI: Exibe tabela de CVEs e ações
 
-    Note over UI,Agente: Fluxo Scan Ativo (Intrusivo, até 15 passos, papel technician+ na rede)
-    UI->>Server: POST /api/devices/{id}/active-scan/start (autorizado = true)
-    Server->>Server: AUDIT_LOG: active_scan.start
-    loop Até 15 verificações ou Stop
-        Server->>Claude: Solicita próximo check da lista fixa (sem IP/MAC)
-        Claude-->>Server: Escolhe check (ex: HTTP GET /admin)
-        Server-->>UI: WS Stream: "Claude decidiu testar..."
-        Server->>Agente: CMD assinado: EXEC_ACTIVE_CHECK {target_ip, check, nonce, exp}
-        alt Kill-switch local ativo ou alvo fora da allowlist
-            Agente-->>Server: REJECTED {motivo}
-            Server-->>UI: WS Stream: "Agente recusou (política local)"
+    Note over UI,Agente: Fluxo Scan Ativo (intrusivo, até 15 verificações e 12 rodadas, ação active_scan.run)
+    UI->>Server: GET /api/devices/{id}/active-scan (agente, kill-switch, chave)
+    UI->>Server: POST /api/devices/{id}/active-scan {lang, authorized: true}
+    Server->>Server: AUDIT_LOG: active_scan.start (com a declaração)
+    loop Até 15 verificações, 12 rodadas ou Parar
+        Server->>Claude: Histórico + 4 ferramentas (tcp_connect, banner_grab, http_get, finish_report)
+        Claude-->>Server: tool_use (porta/caminho validados no servidor)
+        Server->>Agente: CMD assinado: EXEC_ACTIVE_CHECK {target_ip, check, port, path}
+        alt Kill-switch local desligado
+            Agente-->>Server: CMD_ACK rejected (kill_switch)
+            Server->>Server: Encerra o scan e explica como ligar no policy.yaml
         else Permitido
-            Agente-->>Server: Resposta sanitizada (sem IP/MAC)
-            Server-->>UI: WS Stream: "Enviado ao Claude..."
+            Agente-->>Server: RESULT kind=active_check (limpo: só ASCII, sem IP/MAC)
+            Server->>Claude: tool_result marcado como não confiável
         end
+        Server-->>UI: WS active_scan {device_id} (a janela relê o estado)
     end
-    Server->>Server: Consolida achados por gravidade e salva no histórico
-    Server-->>UI: Scan Ativo Concluído
+    Server->>Server: Grava vuln_analyses (texto 90 dias), device_history, api_usage, AUDIT_LOG active_scan.done
+    Server-->>UI: Relatório: Gravidade, Achado, Risco real, O que fazer
 ```
 
 ---
@@ -525,6 +527,7 @@ flowchart LR
 - Autorização avaliada no servidor por (`usuário`, `rede`, `ação`). Não existe papel global além de `owner`.
 - Ações intrusivas (Scan Ativo, envio à Anthropic, aprovação de aparelho, consentimento para mandar o IP público ao Shodan InternetDB, mudança de política, emissão de token de agente/visitante) sempre geram entrada no `AUDIT_LOG`. O consentimento é a ação `internet.consent`, só do `admin` da rede (`risk.internet_consent` na auditoria); verificar riscos é `scan.run` (`risk.check_requested`). O Guia do técnico usa a ação `guide.run` (admin e técnico): `guide.skip`, `guide.resume`, `guide.passwords` e `guide.conclude` vão para a auditoria; `dhcp.compare` registra cada Comparar com DHCP. O log é *append-only* na aplicação e exportável em CSV por rede.
 - IA Claude: ligar ou desligar a análise e guardar ou apagar a chave são só do `owner` (`ai.settings`, `ai.key_set`, `ai.key_delete` na auditoria). *Analisar aparelho* é a ação `ai.analyze` (admin e técnico na rede): cada envio à Anthropic, com sucesso ou falha, gera `ai.analyze` com nível, modelos, hash e tamanho do texto, CVEs, aviso de dado privado, custo e resultado. A sessão de análise só é vista por quem a abriu (ou pelo `owner`); o papel é conferido de novo no envio.
+- *Scan ativo* é a ação `active_scan.run` (admin e técnico na rede). `active_scan.start` grava a declaração de autorização marcada na janela, o IP e o agente; `active_scan.stop` registra quem parou; `active_scan.done` registra o resultado (`ok`, `stopped`, `stopped_by_user`), verificações, rodadas, custo e o id gravado em `vuln_analyses`. Um scan parado ou com falha também é gravado (status `failed`), porque algo já foi enviado à Anthropic.
 
 ### 6.4 Limitação do `ASM_MASTER_KEY`
 `ASM_MASTER_KEY` fica no mesmo host que o banco. Isso protege **cópias do banco e backups** (um `.db` vazado sem a chave não revela a chave da Anthropic nem tokens), mas **não protege contra quem já controla o host ou o container** do `asm-server`, que consegue ler a variável de ambiente e o banco. Recomendações:
@@ -688,7 +691,7 @@ flowchart LR
 - [x] **Relatório A4 do Guia:** 1 página para assinatura em PT e EN, com a foto da conclusão; pré-visualizar, imprimir/salvar PDF e baixar (PR 4 do Marco 4). Com isso o Marco 4 está completo em código.
 
 ### Marco 5 — IA Claude
-- [ ] **IA Claude:** Chave segura (feito, PR 1), *Consumo API* (feito, PR 1), NVD e *Revisar o que é enviado* (feito, PR 2: Rápida/Padrão/Profunda, edição livre, alerta de dados privados), *Scan ativo* (executor no agente feito, PR 3; até 15 passos, streaming, botão Parar, respeito ao kill-switch local) e *Consumo API*.
+- [ ] **IA Claude:** Chave segura (feito, PR 1), *Consumo API* (feito, PR 1), NVD e *Revisar o que é enviado* (feito, PR 2: Rápida/Padrão/Profunda, edição livre, alerta de dados privados), *Scan ativo* (executor no agente feito, PR 3; servidor e tela feitos, PR 4: até 15 verificações, avisos ao vivo, botão Parar, respeito ao kill-switch local). Falta a etapa 5 do Guia com dados reais (PR 5).
 
 **Critério de saída de cada marco:** funcionalidades do marco testadas contra uma rede real de referência (homelab com IoT, VLAN de visitantes e ao menos um aparelho com MAC aleatório) e comparadas lado a lado com a v0.8.5.
 
@@ -784,6 +787,7 @@ flowchart LR
 | 2.26 | 2026-12-19 | Atualizar fabricantes: base OUI movida para `proto/oui` (agente e servidor), §2 e §3.3 descrevem o download com permissão (IEEE, reserva do projeto), a importação de arquivo, a validação e o recálculo; auditoria `oui.update`. Sem migration. |
 | 2.27 | 2026-12-19 | Atualizar fabricantes automaticamente a cada 15 dias (§3.3): interruptor ligado por padrão, nova tentativa em 1 dia após falha, selo *falhou* na barra lateral, auditoria `oui.auto` e `oui.update_failed`. Sem migration. |
 | 2.28 | 2026-12-19 | Guia: selo e faixa de retorno verdes só com 10/10; com pendência ficam laranja (decisão do André). |
+| 2.33 | 2026-12-20 | IA Claude (Marco 5, PR 4): §3.1 descreve o Scan ativo no servidor (laço com o Claude, limites, segunda limpeza de IP/MAC, política do servidor liberando e kill-switch local decidindo), §4.3 o fluxo e as rotas reais, §6.3 a ação `active_scan.run` e a auditoria `active_scan.start/stop/done`, §8 marca o Scan ativo como feito. |
 | 2.32 | 2026-12-20 | IA Claude (Marco 5, PR 3): §3 descreve o executor do Scan Ativo no agente (três verificações, lista fixa de caminhos, bloqueio da 9100, limpeza de IP/MAC) e §8 marca o executor como feito. |
 | 2.31 | 2026-12-20 | §3 descreve a janela *Sondar portas* e a rota `POST /api/networks/{id}/probe` (todos os online ou só o selecionado, uma sondagem por agente por vez, auditoria `probe.requested`). |
 | 2.30 | 2026-12-20 | IA Claude (Marco 5, PR 2): §3.1 descreve *Analisar aparelho* (sessão no servidor, NVD com cache, revisão do texto, resultado filtrado), §4.3 as rotas reais, §5 a migration `0012_analises`, §6.3 a ação `ai.analyze`, §6.6 o texto enviado por 90 dias e o cache do NVD. |

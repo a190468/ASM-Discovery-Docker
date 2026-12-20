@@ -44,6 +44,7 @@ type Control struct {
 	base    proto.Policy
 	pending map[string]time.Time // scan_id pedido pela UI → quando
 	probing map[string]time.Time // agent_id com sondagem de portas em andamento → início
+	active  activeWaits          // Scan ativo: esperas por cmd_id
 
 	inetURL    string       // InternetDB (vazio = InternetDBURL)
 	inetClient *http.Client // nil = cliente padrão com timeout
@@ -205,6 +206,10 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 	dup, err := c.engine.Ingest(ctx, agentID, r)
 	if err != nil || dup {
 		return dup, err
+	}
+	if r.Kind == proto.KindActiveCheck {
+		c.activeResult(r)
+		return false, nil
 	}
 	if r.Kind != proto.KindScan && r.Kind != proto.KindProbe && r.Kind != proto.KindRouter && r.Kind != proto.KindRisk &&
 		r.Kind != proto.KindIsolation {

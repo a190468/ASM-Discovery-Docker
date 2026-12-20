@@ -41,6 +41,7 @@ type Event struct {
 	ProbeID   string `json:"probe_id,omitempty"`
 	CheckID   string `json:"check_id,omitempty"`
 	RouterID  string `json:"router_id,omitempty"`
+	DeviceID  string `json:"device_id,omitempty"`
 	// Em probe_progress: sondagens feitas, previstas e portas abertas. Em
 	// probe_started, Total = aparelhos na sondagem.
 	Done  int `json:"done,omitempty"`

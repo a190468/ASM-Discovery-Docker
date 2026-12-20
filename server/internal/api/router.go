@@ -59,6 +59,8 @@ type Options struct {
 	AI *ai.Service
 	// Analyzer: Analisar aparelho com Claude (sessões, NVD). nil = rotas 503.
 	Analyzer *ai.Analyzer
+	// ActiveScanner: Scan ativo com Claude. nil = rotas 503.
+	ActiveScanner *ai.ActiveScanner
 }
 
 // AgentLister é a parte do hub de agentes que a API consulta.
@@ -159,6 +161,9 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("GET /api/ai/usage", a.authed(a.aiGuard(a.aiUsage)))
 	// Analisar aparelho (Marco 5, PR 2): NVD, revisão do texto e envio.
 	mux.HandleFunc("POST /api/devices/{id}/analysis", a.sameOrigin(a.authed(a.analyzerGuard(a.startAnalysis))))
+	mux.HandleFunc("GET /api/devices/{id}/active-scan", a.authed(a.activeGuard(a.activeScanState)))
+	mux.HandleFunc("POST /api/devices/{id}/active-scan", a.sameOrigin(a.authed(a.activeGuard(a.startActiveScan))))
+	mux.HandleFunc("POST /api/devices/{id}/active-scan/stop", a.sameOrigin(a.authed(a.activeGuard(a.stopActiveScan))))
 	mux.HandleFunc("GET /api/devices/{id}/analyses", a.authed(a.analyzerGuard(a.deviceAnalyses)))
 	mux.HandleFunc("GET /api/analyses/{aid}", a.authed(a.analyzerGuard(a.analysisRecord)))
 	mux.HandleFunc("GET /api/ai/analyses/{sid}", a.authed(a.analyzerGuard(a.analysisSession)))

@@ -55,6 +55,8 @@ export function translateLine(lang: Lang, text: string): string {
   }
   m = /^Análise de vulnerabilidade: (\d+) se aplica\(m\), (\d+) provável\(is\), de (\d+) CVE\(s\) candidata\(s\)$/.exec(text);
   if (m) return `${translate(lang, 'Análise de vulnerabilidade: ')}${m[1]}${translate(lang, ' se aplica(m), ')}${m[2]}${translate(lang, ' provável(is), de ')}${m[3]}${translate(lang, ' CVE(s) candidata(s)')}`;
+  m = /^Scan ativo: (\d+) alta\(s\), (\d+) média\(s\), (\d+) verificações$/.exec(text);
+  if (m) return `${translate(lang, 'Scan ativo: ')}${m[1]}${translate(lang, ' alta(s), ')}${m[2]}${translate(lang, ' média(s), ')}${m[3]}${translate(lang, ' verificações')}`;
   m = /^Saiu e voltou à rede (\d+) vezes$/.exec(text);
   if (m) return `${translate(lang, 'Saiu e voltou à rede ')}${m[1]}${translate(lang, ' vezes')}`;
   return text;

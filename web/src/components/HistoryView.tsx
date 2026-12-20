@@ -20,6 +20,7 @@ const dotColor: Record<string, string> = {
   approval_authorized: '#30D158',
   approval_removed: '#8E8E93',
   analyzed: '#AF52DE',
+  active_scan: '#AF52DE',
 };
 
 /** Histórico de um aparelho (linha do tempo com flapping agrupado na exibição). */
@@ -35,6 +36,7 @@ export function HistoryView({
   csvFormat = 'excel',
   onCsvFormat,
   onAnalyze,
+  onActiveScan,
 }: {
   api: Api;
   devices: Device[];
@@ -51,6 +53,8 @@ export function HistoryView({
   onCsvFormat?: (f: CsvFormat) => void;
   /** Analisar com Claude (só aparece com o papel ai.analyze). */
   onAnalyze?: () => void;
+  /** Scan ativo com Claude (só aparece com o papel active_scan.run). */
+  onActiveScan?: () => void;
 }) {
   const { t, lang } = useLang();
   const [period, setPeriod] = useState<'24h' | '7d'>('24h');
@@ -127,6 +131,11 @@ export function HistoryView({
           <button type="button" className={btn} onClick={onAnalyze}>
             {t('Analisar com Claude...')}
           </button>
+          {onActiveScan && (
+            <button type="button" className={btn} onClick={onActiveScan}>
+              {t('Scan ativo...')}
+            </button>
+          )}
         </div>
       )}
       {device && editing && <DeviceEditDialog d={device} onSave={saveEdit} onClose={() => setEditing(false)} />}

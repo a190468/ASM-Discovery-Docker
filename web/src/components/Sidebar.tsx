@@ -56,10 +56,11 @@ const enabled = new Set<string>([
   'isolamento',
   'comparar',
   'guia',
+  'scan',
 ]);
 /** Itens que abrem uma janela em vez de trocar a tela. */
-export type SidebarAction = 'exportar' | 'oui' | 'consumo' | 'analisar' | 'probe';
-const actions = new Set<string>(['exportar', 'oui', 'consumo', 'analisar', 'probe']);
+export type SidebarAction = 'exportar' | 'oui' | 'consumo' | 'analisar' | 'probe' | 'scan';
+const actions = new Set<string>(['exportar', 'oui', 'consumo', 'analisar', 'probe', 'scan']);
 
 /** Ícones da SidebarView.IconData do original (PNG 2x, desenhados a 18 px). */
 const icons: Record<string, string> = {

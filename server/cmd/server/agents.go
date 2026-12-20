@@ -135,7 +135,9 @@ func setupAgents(c agentConfig, sink agents.Sink, logger *slog.Logger) (*agents.
 	tokens := agents.NewTokens(nil)
 	opts := agents.Options{
 		CA: ca, Signer: signer, Tokens: tokens, Logger: logger, Sink: sink,
-		Policy: proto.Policy{ScanIntervalSeconds: 600, ActiveScanEnabled: false},
+		// Scan ativo: o servidor permite; quem decide é o kill-switch local
+		// (active_scan_enabled no policy.yaml do agente, padrão desligado).
+		Policy: proto.Policy{ScanIntervalSeconds: 600, ActiveScanEnabled: true},
 	}
 	// A pausa da varredura automática é por rede: o Control ajusta a política
 	// de cada agente e a reenvia quando o interruptor muda.

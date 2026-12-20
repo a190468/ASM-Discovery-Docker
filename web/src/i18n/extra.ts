@@ -513,4 +513,6 @@ export const extra: Record<string, string> = {
   'Scan concluído, mas não consegui gravar no banco.': 'Scan finished, but I could not save it to the database.',
   'Scan ativo...': 'Active scan...',
   'Selecione um aparelho na lista e clique em Scan ativo de novo.': 'Select a device in the list and click Active scan again.',
+  'O código é livre. O nome ASM - Discovery e o ícone são marcas: versões modificadas precisam usar outro nome.':
+    'The code is free. The ASM - Discovery name and icon are trademarks: modified versions must use a different name.',
 };

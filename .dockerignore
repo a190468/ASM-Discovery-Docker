@@ -7,6 +7,7 @@ server/internal/webui/dist/*
 !server/internal/webui/dist/.gitkeep
 docs
 *.md
+!TRADEMARKS.md
 !web/**/*.md
 .env
 .env.*

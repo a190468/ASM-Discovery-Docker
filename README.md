@@ -156,6 +156,38 @@ Para ver a interface sem uma LAN de verdade, `make dev-demo` sobe o servidor com
 de demonstração em `http://127.0.0.1:8080` (usuário `admin`, senha `senha-demo-123`). Só
 esse modo de desenvolvimento roda em HTTP, e só em loopback.
 
+### Acesso à internet (firewall)
+
+Para monitorar a rede, nada precisa sair dela: a descoberta, a sondagem e os riscos locais funcionam
+sem internet. Os endereços abaixo só são usados pelas funções que dependem deles. Se o
+cliente usa firewall de saída ou proxy, libere os que forem usar (todos por HTTPS, porta 443).
+
+| Endereço | Quem acessa | Para quê | Quando sai / trava | O que é enviado |
+| :--- | :--- | :--- | :--- | :--- |
+| `services.nvd.nist.gov` | servidor | CVEs do NVD (NIST) para o *Analisar aparelho* e para a caixa *Firmware* da tela Roteador | Analisar: ao abrir a análise. Firmware: só depois de confirmar a janela *Procurar falhas conhecidas*. Cache de 7 dias | Só fabricante e modelo do aparelho |
+| `www.cisa.gov` (reserva: `raw.githubusercontent.com`) | servidor | Catálogo KEV da CISA (falhas que atacantes já usam) | Junto com a busca do Firmware, no máximo 1 vez por dia | Nada (download) |
+| `api.anthropic.com` | servidor | Análise com Claude (*Analisar aparelho*, *Scan ativo*) | Só com a IA ligada em Ajustes e uma chave da Anthropic; cada envio é revisado na tela | O texto que o técnico aprovou, sem IP nem MAC |
+| `internetdb.shodan.io` | servidor | Portas e falhas vistas da internet no IP público (Riscos da rede, Gerência remota) | Só com o consentimento do admin da rede em *Riscos da rede* | O IP público da rede |
+| `api.ipify.org` | agente | Descobrir o IP público da rede | Só com `internet_lookup_enabled: true` em [`deploy/agent/policy.yaml`](deploy/agent/policy.yaml) (padrão: desligado) **e** o consentimento acima | Nada (só a conexão) |
+| `standards-oui.ieee.org` (reserva: `raw.githubusercontent.com`) | servidor | Atualizar a base de fabricantes (MAC → fabricante) | *Atualizar fabricantes*: manual, ou automática a cada 15 dias (padrão: ligada; desliga na mesma janela) | Nada (download) |
+
+Para testar se o host do servidor alcança esses endereços:
+
+```bash
+for h in services.nvd.nist.gov www.cisa.gov api.anthropic.com internetdb.shodan.io \
+         standards-oui.ieee.org raw.githubusercontent.com; do
+  curl -s -o /dev/null -m 10 -w "%{http_code}  $h\n" "https://$h/" || echo "falhou  $h"
+done
+```
+
+Qualquer código HTTP (200, 301, 403, 404) quer dizer que o endereço é alcançável. `000` ou
+"falhou" quer dizer que há bloqueio. O agente só precisa alcançar o servidor (porta 8443)
+e, se a consulta do IP público estiver ligada, `api.ipify.org`.
+
+A instalação (`make up`) também baixa as imagens base (`docker.io`, `gcr.io`) e as
+dependências de build (`proxy.golang.org`, `registry.npmjs.org`). Depois de instalado, o
+produto não precisa mais delas.
+
 ## Desenvolvimento
 
 Veja [CONTRIBUTING.md](CONTRIBUTING.md) para o fluxo de PR, a Definition of Done e os

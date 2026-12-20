@@ -97,7 +97,7 @@ func (c *Control) RunScan(ctx context.Context, networkID string) ([]ScanRequest,
 			connected[a.ID] = true
 		}
 	}
-	list, err := c.engine.NetworkAgents(ctx, networkID)
+	list, err := c.engine.ServingAgents(ctx, networkID)
 	if err != nil {
 		return nil, err
 	}
@@ -216,11 +216,14 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 		r.Kind != proto.KindIsolation {
 		return false, nil
 	}
-	netID, err := c.engine.AgentNetwork(ctx, agentID)
+	nets, err := c.engine.AgentNetworks(ctx, agentID)
 	if err != nil {
 		c.log.Warn("rede do agente desconhecida; UI não avisada", "agent_id", agentID, "err", err)
 		return false, nil
 	}
+	// Risco e isolamento são do local do agente; varredura, sondagem e roteador
+	// avisam também os locais dos roteadores que ele enxerga (roteador movido).
+	netID := nets[0]
 	var ids struct {
 		ScanID  string `json:"scan_id"`
 		ProbeID string `json:"probe_id"`
@@ -237,17 +240,17 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 		return false, nil
 	}
 	if r.Kind == proto.KindRouter {
-		c.broker.Publish(Event{Type: EventRouterFinished, NetworkID: netID, AgentID: agentID, CheckID: ids.CheckID})
+		c.publishAll(nets, Event{Type: EventRouterFinished, AgentID: agentID, CheckID: ids.CheckID})
 		return false, nil
 	}
 	if r.Kind == proto.KindProbe {
 		c.mu.Lock()
 		delete(c.probing, agentID)
 		c.mu.Unlock()
-		c.broker.Publish(Event{Type: EventProbeFinished, NetworkID: netID, AgentID: agentID, ProbeID: ids.ProbeID})
+		c.publishAll(nets, Event{Type: EventProbeFinished, AgentID: agentID, ProbeID: ids.ProbeID})
 		return false, nil
 	}
-	c.broker.Publish(Event{Type: EventScanFinished, NetworkID: netID, AgentID: agentID, ScanID: ids.ScanID})
+	c.publishAll(nets, Event{Type: EventScanFinished, AgentID: agentID, ScanID: ids.ScanID})
 	// Sondagem depois da varredura pedida pela UI e também da automática do
 	// scheduler do agente (como a v0.8.5: aparelho novo ou com IP novo na hora,
 	// rodada completa uma vez por dia). Rodada antiga que chega do buffer depois
@@ -257,12 +260,12 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 	if pending || fresh {
 		// Fora da leitura do WebSocket do agente: o ACK deste resultado não
 		// espera a sondagem ser enviada.
-		go c.probeAfterScan(context.WithoutCancel(ctx), netID, agentID)
+		go c.probeAfterScan(context.WithoutCancel(ctx), nets, agentID)
 	}
 	return false, nil
 }
 
-func (c *Control) probeAfterScan(ctx context.Context, netID, agentID string) {
+func (c *Control) probeAfterScan(ctx context.Context, nets []string, agentID string) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	targets, err := c.engine.ProbeTargets(ctx, agentID, ProbeMaxAge)
@@ -287,7 +290,15 @@ func (c *Control) probeAfterScan(ctx context.Context, netID, agentID string) {
 	}
 	c.markProbing(agentID, proto.ProbeModeQuick)
 	c.log.Info("sondagem de portas pedida após varredura", "agent_id", agentID, "probe_id", probeID, "targets", len(targets))
-	c.broker.Publish(Event{Type: EventProbeStarted, NetworkID: netID, AgentID: agentID, ProbeID: probeID, Total: len(targets)})
+	c.publishAll(nets, Event{Type: EventProbeStarted, AgentID: agentID, ProbeID: probeID, Total: len(targets)})
+}
+
+// publishAll manda o mesmo aviso a cada local da lista.
+func (c *Control) publishAll(nets []string, ev Event) {
+	for _, n := range nets {
+		ev.NetworkID = n
+		c.broker.Publish(ev)
+	}
 }
 
 // probeTTL: sem resultado depois disto, a sondagem é dada como perdida (o
@@ -352,7 +363,7 @@ func (c *Control) ProbeNow(ctx context.Context, networkID, deviceID, mode string
 			connected[a.ID] = true
 		}
 	}
-	list, err := c.engine.NetworkAgents(ctx, networkID)
+	list, err := c.engine.ServingAgents(ctx, networkID)
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +378,7 @@ func (c *Control) ProbeNow(ctx context.Context, networkID, deviceID, mode string
 			continue
 		}
 		anyAgent = true
-		targets, err := c.engine.ManualProbeTargets(ctx, a.ID, deviceID)
+		targets, err := c.engine.ManualProbeTargets(ctx, a.ID, networkID, deviceID)
 		if err != nil {
 			return nil, err
 		}
@@ -408,11 +419,11 @@ func (c *Control) ProbeNow(ctx context.Context, networkID, deviceID, mode string
 // ProbeProgress implementa agents.ProgressSink: repassa o andamento da
 // sondagem à UI. É efêmero, nada é gravado.
 func (c *Control) ProbeProgress(ctx context.Context, agentID string, p proto.ProbeProgress) {
-	netID, err := c.engine.AgentNetwork(ctx, agentID)
+	nets, err := c.engine.AgentNetworks(ctx, agentID)
 	if err != nil {
 		return
 	}
-	c.broker.Publish(Event{Type: EventProbeProgress, NetworkID: netID, AgentID: agentID, ProbeID: p.ProbeID,
+	c.publishAll(nets, Event{Type: EventProbeProgress, AgentID: agentID, ProbeID: p.ProbeID,
 		Done: p.Done, Total: p.Total, Open: p.Open})
 }
 
@@ -455,8 +466,8 @@ func (c *Control) AgentOffline(ctx context.Context, id string, lastSeen time.Tim
 }
 
 func (c *Control) agentStatus(ctx context.Context, id string) {
-	if netID, err := c.engine.AgentNetwork(ctx, id); err == nil {
-		c.broker.Publish(Event{Type: EventAgentStatus, NetworkID: netID, AgentID: id})
+	if nets, err := c.engine.AgentNetworks(ctx, id); err == nil {
+		c.publishAll(nets, Event{Type: EventAgentStatus, AgentID: id})
 	}
 }
 

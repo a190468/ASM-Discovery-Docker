@@ -358,7 +358,7 @@ func TestProbeNow(t *testing.T) {
 		ObservedAt: time.Now().UnixMilli(), Data: pd}); err != nil {
 		t.Fatal(err)
 	}
-	devs, err := e.ManualProbeTargets(ctx, devseed.AgentID, "")
+	devs, err := e.ManualProbeTargets(ctx, devseed.AgentID, "", "")
 	if err != nil || len(devs) != 2 {
 		t.Fatalf("alvos = %v %v", devs, err)
 	}

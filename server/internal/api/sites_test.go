@@ -142,3 +142,51 @@ func TestSitesGuards(t *testing.T) {
 		t.Fatalf("técnico vê = %+v", list)
 	}
 }
+
+// Roteador: confirmar, mover (admin nos dois locais) e a lista de agentes do
+// destino com o agente que enxerga o roteador movido.
+func TestSitesRouterMove(t *testing.T) {
+	env := newAPI(t, true)
+	ctx := context.Background()
+	c := env.login("admin", adminPass)
+	routers := decode[struct{ Routers []inventory.SiteRouter }](t, env.do(http.MethodGet, "/api/sites/net_default/routers", "", withCookie(c)))
+	rid := routers.Routers[0].ID
+	if rec := env.do(http.MethodPost, "/api/sites/net_default/routers/"+rid+"/confirm", `{}`, withCookie(c)); rec.Code != http.StatusOK {
+		t.Fatalf("confirmar: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPost, "/api/sites/net_default/routers/"+rid+"/replace", `{"old_router_id":"`+rid+`"}`, withCookie(c)); rec.Code != http.StatusConflict {
+		t.Fatalf("substituir por ele mesmo: %d, quer 409", rec.Code)
+	}
+	dest := decode[map[string]string](t, env.do(http.MethodPost, "/api/sites", `{"name":"Loja"}`, withCookie(c)))["id"]
+	if rec := env.do(http.MethodPost, "/api/sites/net_default/routers/"+rid+"/move", `{"network_id":"net_default"}`, withCookie(c)); rec.Code != http.StatusConflict {
+		t.Fatalf("mover para o mesmo local: %d, quer 409", rec.Code)
+	}
+	if rec := env.do(http.MethodPost, "/api/sites/net_default/routers/"+rid+"/move", `{"network_id":"net_sem_papel"}`, withCookie(c)); rec.Code != http.StatusNotFound {
+		t.Fatalf("destino sem papel: %d, quer 404", rec.Code)
+	}
+	// Só técnico no destino: não move.
+	if _, err := env.db.ExecContext(ctx, `UPDATE role_bindings SET role = 'technician' WHERE network_id = ?`, dest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.db.ExecContext(ctx, `UPDATE users SET is_owner = 0`); err != nil {
+		t.Fatal(err)
+	}
+	c = env.login("admin", adminPass)
+	if rec := env.do(http.MethodPost, "/api/sites/net_default/routers/"+rid+"/move", `{"network_id":"`+dest+`"}`, withCookie(c)); rec.Code != http.StatusForbidden {
+		t.Fatalf("técnico no destino: %d, quer 403", rec.Code)
+	}
+	if _, err := env.db.ExecContext(ctx, `UPDATE role_bindings SET role = 'admin'`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := env.do(http.MethodPost, "/api/sites/net_default/routers/"+rid+"/move", `{"network_id":"`+dest+`"}`, withCookie(c)); rec.Code != http.StatusOK {
+		t.Fatalf("mover: %d %s", rec.Code, rec.Body.String())
+	}
+	agents := decode[struct{ Agents []AgentView }](t, env.do(http.MethodGet, "/api/networks/"+dest+"/agents", "", withCookie(c)))
+	if len(agents.Agents) != 1 || agents.Agents[0].NetworkID != "net_default" {
+		t.Fatalf("agentes do destino = %+v", agents.Agents)
+	}
+	var n int
+	if err := env.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'router.moved'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("auditoria router.moved = %d (%v), quer 2 (origem e destino)", n, err)
+	}
+}

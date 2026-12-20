@@ -230,12 +230,24 @@ func (e *Engine) ensureRouter(ctx context.Context, tx *sql.Tx, agentID string, s
 	}
 	id = proto.NewID("rtr")
 	now := e.nowStr()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO routers (id, network_id, router_key, gateway_mac, gateway_ip, subnet_cidr, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, id, netID, key, nullStr(strings.ToLower(sc.GatewayMAC)), nullStr(sc.GatewayIP), sc.Subnet, now); err != nil {
+	// Modelo central (Marco 2): o roteador novo entra na rede do agente e já
+	// aparece nas telas. Se o local já tinha outro roteador, fica sem
+	// confirmed_at e a interface pergunta ao admin se é um roteador novo ou se
+	// substituiu outro (RouterReplace). O primeiro roteador do local entra
+	// confirmado.
+	var others int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM routers WHERE network_id = ?`, netID).Scan(&others); err != nil {
 		return "", "", err
 	}
-	// Modo standalone: o roteador novo entra na rede do agente sem perguntar. O
-	// modal "Roteador novo. De qual rede é?" chega com a UI (ARCHITECTURE.md §3.1).
+	var confirmed any
+	if others == 0 {
+		confirmed = now
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO routers (id, network_id, router_key, gateway_mac, gateway_ip, subnet_cidr, created_at, confirmed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, netID, key, nullStr(strings.ToLower(sc.GatewayMAC)), nullStr(sc.GatewayIP), sc.Subnet, now,
+		confirmed); err != nil {
+		return "", "", err
+	}
 	if err := insertNetEvent(ctx, tx, netID, agentID, id, now, observed, NetEventRouterNew, key); err != nil {
 		return "", "", err
 	}

@@ -236,3 +236,114 @@ func (a *app) setRouterNickname(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"id": rid, "nickname": nick})
 }
+
+// POST /api/sites/{id}/routers/{rid}/confirm: "É um roteador novo".
+func (a *app) confirmRouter(w http.ResponseWriter, r *http.Request) {
+	if !a.siteAdmin(w, r) {
+		return
+	}
+	p := principalFrom(r.Context())
+	id, rid := r.PathValue("id"), r.PathValue("rid")
+	err := a.o.Inventory.ConfirmRouter(r.Context(), id, rid)
+	if errors.Is(err, inventory.ErrRouterNotFound) {
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	}
+	if err != nil {
+		a.internal(w, "confirmar roteador", err)
+		return
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: id, Action: "router.confirmed",
+		TargetType: "router", TargetID: rid, SourceIP: a.clientIP(r)}); err != nil {
+		a.internal(w, "auditoria", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": rid})
+}
+
+// POST /api/sites/{id}/routers/{rid}/replace {"old_router_id"}: o roteador
+// {rid} substituiu old_router_id, do mesmo local; o antigo fica com tudo.
+func (a *app) replaceRouter(w http.ResponseWriter, r *http.Request) {
+	if !a.siteAdmin(w, r) {
+		return
+	}
+	var body struct {
+		OldRouterID string `json:"old_router_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil || body.OldRouterID == "" {
+		writeError(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	p := principalFrom(r.Context())
+	id, rid := r.PathValue("id"), r.PathValue("rid")
+	res, err := a.o.Inventory.ReplaceRouter(r.Context(), id, rid, body.OldRouterID)
+	switch {
+	case errors.Is(err, inventory.ErrRouterNotFound):
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	case errors.Is(err, inventory.ErrConflict):
+		writeError(w, http.StatusConflict, "same_router")
+		return
+	case err != nil:
+		a.internal(w, "roteador substituído", err)
+		return
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: id, Action: "router.replaced",
+		TargetType: "router", TargetID: body.OldRouterID, SourceIP: a.clientIP(r),
+		Detail: map[string]any{"new_router_id": rid, "old_key": res.OldKey, "new_key": res.NewKey, "merged": res.Merged, "moved": res.Moved}}); err != nil {
+		a.internal(w, "auditoria", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": body.OldRouterID, "merged": res.Merged, "moved": res.Moved})
+}
+
+// POST /api/sites/{id}/routers/{rid}/move {"network_id"}: "Mover para outra
+// rede". Exige admin nos dois locais.
+func (a *app) moveRouter(w http.ResponseWriter, r *http.Request) {
+	if !a.siteAdmin(w, r) {
+		return
+	}
+	var body struct {
+		NetworkID string `json:"network_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil || body.NetworkID == "" {
+		writeError(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	p := principalFrom(r.Context())
+	id, rid := r.PathValue("id"), r.PathValue("rid")
+	role, err := a.o.Inventory.SiteRole(r.Context(), p.ID, body.NetworkID)
+	if err != nil {
+		a.internal(w, "papel no local de destino", err)
+		return
+	}
+	if role == "" {
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	}
+	if !authz.Role(role).Allows(authz.ActionManageNetwork) {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	name, err := a.o.Inventory.MoveRouter(r.Context(), id, rid, body.NetworkID)
+	switch {
+	case errors.Is(err, inventory.ErrSameNetwork):
+		writeError(w, http.StatusConflict, "same_network")
+		return
+	case errors.Is(err, inventory.ErrRouterNotFound), errors.Is(err, inventory.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	case err != nil:
+		a.internal(w, "mover roteador", err)
+		return
+	}
+	for _, net := range []string{id, body.NetworkID} {
+		if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: net, Action: "router.moved",
+			TargetType: "router", TargetID: rid, SourceIP: a.clientIP(r),
+			Detail: map[string]any{"name": name, "from": id, "to": body.NetworkID}}); err != nil {
+			a.internal(w, "auditoria", err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": rid, "network_id": body.NetworkID})
+}

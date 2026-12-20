@@ -663,88 +663,93 @@ func (e *Engine) MergeDevices(ctx context.Context, networkID string, in MergeInp
 				return err
 			}
 		}
-		from, to := in.From, in.To
-		// Dados do usuário: os do antigo mandam; o que faltar vem do novo.
-		if _, err := tx.ExecContext(ctx, `UPDATE devices SET
-			custom_name = COALESCE(NULLIF(custom_name,''), (SELECT custom_name FROM devices WHERE id = ?)),
-			custom_type = COALESCE(NULLIF(custom_type,''), (SELECT custom_type FROM devices WHERE id = ?)),
-			room = COALESCE(NULLIF(room,''), (SELECT room FROM devices WHERE id = ?)),
-			owner = COALESCE(NULLIF(owner,''), (SELECT owner FROM devices WHERE id = ?)),
-			purchase_ym = COALESCE(NULLIF(purchase_ym,''), (SELECT purchase_ym FROM devices WHERE id = ?)),
-			notes = COALESCE(NULLIF(notes,''), (SELECT notes FROM devices WHERE id = ?)),
-			is_favorite = MAX(is_favorite, (SELECT is_favorite FROM devices WHERE id = ?))
-			WHERE id = ?`, from, from, from, from, from, from, from, to); err != nil {
-			return err
-		}
-		// Situação atual: vem do registro visto por último (o novo). Campos
-		// detectados vazios no antigo são preenchidos pelo novo.
-		if _, err := tx.ExecContext(ctx, `UPDATE devices SET
-			router_id = (SELECT router_id FROM devices WHERE id = ?),
-			current_ip = COALESCE(NULLIF((SELECT current_ip FROM devices WHERE id = ?),''), current_ip),
-			current_mac = COALESCE(NULLIF((SELECT current_mac FROM devices WHERE id = ?),''), current_mac),
-			presence_state = (SELECT presence_state FROM devices WHERE id = ?),
-			missed_scans = (SELECT missed_scans FROM devices WHERE id = ?),
-			last_latency_ms = (SELECT last_latency_ms FROM devices WHERE id = ?),
-			ports_checked_at = COALESCE((SELECT ports_checked_at FROM devices WHERE id = ?), ports_checked_at),
-			ports_checked_ip = COALESCE((SELECT ports_checked_ip FROM devices WHERE id = ?), ports_checked_ip),
-			detected_name = COALESCE(NULLIF(detected_name,''), (SELECT detected_name FROM devices WHERE id = ?)),
-			detected_hostname = COALESCE(NULLIF(detected_hostname,''), (SELECT detected_hostname FROM devices WHERE id = ?)),
-			detected_netbios = COALESCE(NULLIF(detected_netbios,''), (SELECT detected_netbios FROM devices WHERE id = ?)),
-			detected_model = COALESCE(NULLIF(detected_model,''), (SELECT detected_model FROM devices WHERE id = ?)),
-			vendor = COALESCE(NULLIF(vendor,''), (SELECT vendor FROM devices WHERE id = ?)),
-			is_gateway = MAX(is_gateway, (SELECT is_gateway FROM devices WHERE id = ?)),
-			first_seen_at = MIN(first_seen_at, (SELECT first_seen_at FROM devices WHERE id = ?)),
-			last_seen_at = MAX(last_seen_at, (SELECT last_seen_at FROM devices WHERE id = ?)),
-			seen_count = seen_count + (SELECT seen_count FROM devices WHERE id = ?)
-			WHERE id = ?`,
-			from, from, from, from, from, from, from, from, from, from, from, from, from, from, from, from, from, to); err != nil {
-			return err
-		}
-		// MACs do novo passam a identificar o antigo (a próxima varredura acha o antigo).
-		if _, err := tx.ExecContext(ctx, `INSERT INTO device_macs (mac, device_id, is_private_mac, link_reason, first_seen_at, last_seen_at)
-			SELECT mac, ?, is_private_mac, 'manual_merge', first_seen_at, last_seen_at FROM device_macs WHERE device_id = ?
-			ON CONFLICT(mac, device_id) DO UPDATE SET last_seen_at = MAX(device_macs.last_seen_at, excluded.last_seen_at)`, to, from); err != nil {
-			return err
-		}
-		// Portas: as do novo substituem as do antigo.
-		if _, err := tx.ExecContext(ctx, `DELETE FROM port_states WHERE device_id = ?
-			AND (proto || '/' || port) IN (SELECT proto || '/' || port FROM port_states WHERE device_id = ?)`, to, from); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE port_states SET device_id = ? WHERE device_id = ?`, to, from); err != nil {
-			return err
-		}
-		// Achados: "fora da lista" do novo é resolvido; os demais passam para o
-		// antigo quando ele ainda não tem o mesmo.
-		if _, err := tx.ExecContext(ctx, `UPDATE findings SET status = 'resolved', resolved_at = ?
-			WHERE device_id = ? AND rule_key = ? AND status = 'open'`, now, from, RuleNotApproved); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE findings SET device_id = ? WHERE device_id = ? AND rule_key <> ?`,
-			to, from, RuleNotApproved); err != nil {
-			return err
-		}
-		// Aprovação: a do antigo vale; se ele não tinha, herda a do novo.
-		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO device_approvals (device_id, network_id, status, decided_at, decided_by, note, flagged_at, actor_user_id)
-			SELECT ?, network_id, status, decided_at, decided_by, note, flagged_at, actor_user_id FROM device_approvals WHERE device_id = ?`, to, from); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM device_approvals WHERE device_id = ?`, from); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE devices SET merged_into = ? WHERE id = ?`, to, from); err != nil {
-			return err
-		}
-		// Quem já tinha sido juntado no novo passa a apontar para o antigo.
-		if _, err := tx.ExecContext(ctx, `UPDATE devices SET merged_into = ? WHERE merged_into = ?`, to, from); err != nil {
-			return err
-		}
-		ref := strings.Join(why, ",")
-		if err := insertHistory(ctx, tx, to, now, now, OriginUser, EventMerged, "merged_from", "", from, ref); err != nil {
-			return err
-		}
-		return insertHistory(ctx, tx, from, now, now, OriginUser, EventMerged, "merged_into", "", to, ref)
+		return mergeDevicesTx(ctx, tx, in.From, in.To, why, now)
 	})
+}
+
+// mergeDevicesTx junta from em to dentro de tx (corpo de MergeDevices, também
+// usado por RouterReplace). Não confere a rede: quem chama já conferiu.
+func mergeDevicesTx(ctx context.Context, tx *sql.Tx, from, to string, why []string, now string) error {
+	// Dados do usuário: os do antigo mandam; o que faltar vem do novo.
+	if _, err := tx.ExecContext(ctx, `UPDATE devices SET
+		custom_name = COALESCE(NULLIF(custom_name,''), (SELECT custom_name FROM devices WHERE id = ?)),
+		custom_type = COALESCE(NULLIF(custom_type,''), (SELECT custom_type FROM devices WHERE id = ?)),
+		room = COALESCE(NULLIF(room,''), (SELECT room FROM devices WHERE id = ?)),
+		owner = COALESCE(NULLIF(owner,''), (SELECT owner FROM devices WHERE id = ?)),
+		purchase_ym = COALESCE(NULLIF(purchase_ym,''), (SELECT purchase_ym FROM devices WHERE id = ?)),
+		notes = COALESCE(NULLIF(notes,''), (SELECT notes FROM devices WHERE id = ?)),
+		is_favorite = MAX(is_favorite, (SELECT is_favorite FROM devices WHERE id = ?))
+		WHERE id = ?`, from, from, from, from, from, from, from, to); err != nil {
+		return err
+	}
+	// Situação atual: vem do registro visto por último (o novo). Campos
+	// detectados vazios no antigo são preenchidos pelo novo.
+	if _, err := tx.ExecContext(ctx, `UPDATE devices SET
+		router_id = (SELECT router_id FROM devices WHERE id = ?),
+		current_ip = COALESCE(NULLIF((SELECT current_ip FROM devices WHERE id = ?),''), current_ip),
+		current_mac = COALESCE(NULLIF((SELECT current_mac FROM devices WHERE id = ?),''), current_mac),
+		presence_state = (SELECT presence_state FROM devices WHERE id = ?),
+		missed_scans = (SELECT missed_scans FROM devices WHERE id = ?),
+		last_latency_ms = (SELECT last_latency_ms FROM devices WHERE id = ?),
+		ports_checked_at = COALESCE((SELECT ports_checked_at FROM devices WHERE id = ?), ports_checked_at),
+		ports_checked_ip = COALESCE((SELECT ports_checked_ip FROM devices WHERE id = ?), ports_checked_ip),
+		detected_name = COALESCE(NULLIF(detected_name,''), (SELECT detected_name FROM devices WHERE id = ?)),
+		detected_hostname = COALESCE(NULLIF(detected_hostname,''), (SELECT detected_hostname FROM devices WHERE id = ?)),
+		detected_netbios = COALESCE(NULLIF(detected_netbios,''), (SELECT detected_netbios FROM devices WHERE id = ?)),
+		detected_model = COALESCE(NULLIF(detected_model,''), (SELECT detected_model FROM devices WHERE id = ?)),
+		vendor = COALESCE(NULLIF(vendor,''), (SELECT vendor FROM devices WHERE id = ?)),
+		is_gateway = MAX(is_gateway, (SELECT is_gateway FROM devices WHERE id = ?)),
+		first_seen_at = MIN(first_seen_at, (SELECT first_seen_at FROM devices WHERE id = ?)),
+		last_seen_at = MAX(last_seen_at, (SELECT last_seen_at FROM devices WHERE id = ?)),
+		seen_count = seen_count + (SELECT seen_count FROM devices WHERE id = ?)
+		WHERE id = ?`,
+		from, from, from, from, from, from, from, from, from, from, from, from, from, from, from, from, from, to); err != nil {
+		return err
+	}
+	// MACs do novo passam a identificar o antigo (a próxima varredura acha o antigo).
+	if _, err := tx.ExecContext(ctx, `INSERT INTO device_macs (mac, device_id, is_private_mac, link_reason, first_seen_at, last_seen_at)
+		SELECT mac, ?, is_private_mac, 'manual_merge', first_seen_at, last_seen_at FROM device_macs WHERE device_id = ?
+		ON CONFLICT(mac, device_id) DO UPDATE SET last_seen_at = MAX(device_macs.last_seen_at, excluded.last_seen_at)`, to, from); err != nil {
+		return err
+	}
+	// Portas: as do novo substituem as do antigo.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM port_states WHERE device_id = ?
+		AND (proto || '/' || port) IN (SELECT proto || '/' || port FROM port_states WHERE device_id = ?)`, to, from); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE port_states SET device_id = ? WHERE device_id = ?`, to, from); err != nil {
+		return err
+	}
+	// Achados: "fora da lista" do novo é resolvido; os demais passam para o
+	// antigo quando ele ainda não tem o mesmo.
+	if _, err := tx.ExecContext(ctx, `UPDATE findings SET status = 'resolved', resolved_at = ?
+		WHERE device_id = ? AND rule_key = ? AND status = 'open'`, now, from, RuleNotApproved); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE OR IGNORE findings SET device_id = ? WHERE device_id = ? AND rule_key <> ?`,
+		to, from, RuleNotApproved); err != nil {
+		return err
+	}
+	// Aprovação: a do antigo vale; se ele não tinha, herda a do novo.
+	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO device_approvals (device_id, network_id, status, decided_at, decided_by, note, flagged_at, actor_user_id)
+		SELECT ?, network_id, status, decided_at, decided_by, note, flagged_at, actor_user_id FROM device_approvals WHERE device_id = ?`, to, from); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM device_approvals WHERE device_id = ?`, from); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE devices SET merged_into = ? WHERE id = ?`, to, from); err != nil {
+		return err
+	}
+	// Quem já tinha sido juntado no novo passa a apontar para o antigo.
+	if _, err := tx.ExecContext(ctx, `UPDATE devices SET merged_into = ? WHERE merged_into = ?`, to, from); err != nil {
+		return err
+	}
+	ref := strings.Join(why, ",")
+	if err := insertHistory(ctx, tx, to, now, now, OriginUser, EventMerged, "merged_from", "", from, ref); err != nil {
+		return err
+	}
+	return insertHistory(ctx, tx, from, now, now, OriginUser, EventMerged, "merged_into", "", to, ref)
 }
 
 // RejectMerge grava "São diferentes": a sugestão deste par não volta.

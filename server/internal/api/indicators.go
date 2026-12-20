@@ -9,7 +9,7 @@ func (a *app) indicators(w http.ResponseWriter, r *http.Request) {
 	netID := r.PathValue("id")
 	live := false
 	if a.o.Agents != nil {
-		list, err := a.o.Inventory.NetworkAgents(r.Context(), netID)
+		list, err := a.o.Inventory.ServingAgents(r.Context(), netID)
 		if err != nil {
 			a.internal(w, "indicadores", err)
 			return

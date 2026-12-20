@@ -319,6 +319,9 @@ type AgentStatus struct {
 	Status       string `json:"status"` // online | offline
 	LastSeenAt   string `json:"last_seen_at,omitempty"`
 	OfflineSince string `json:"offline_since,omitempty"`
+	// NetworkID é o local onde o agente foi pareado. Em ServingAgents, um
+	// agente de outro local aparece porque enxerga um roteador movido para cá.
+	NetworkID string `json:"network_id,omitempty"`
 }
 
 // NetworkAgents lista os agentes da rede.
@@ -401,11 +404,18 @@ func (e *Engine) ProbeTargets(ctx context.Context, agentID string, maxAge time.D
 // portas": todos os aparelhos online cobertos pelo agente, sem olhar a idade
 // da última sondagem (como o SidebarProbe da v0.8.5, full=True). Com deviceID,
 // só aquele aparelho, se estiver online e coberto pelo agente.
-func (e *Engine) ManualProbeTargets(ctx context.Context, agentID, deviceID string) ([]string, error) {
+//
+// networkID limita aos roteadores do local (um agente pode enxergar roteadores
+// de dois locais depois de "Mover para outra rede"); vazio = todos.
+func (e *Engine) ManualProbeTargets(ctx context.Context, agentID, networkID, deviceID string) ([]string, error) {
 	q := `SELECT d.current_ip FROM devices d
 		WHERE d.merged_into IS NULL AND d.current_ip IS NOT NULL AND d.presence_state IN ('new','online')
 		  AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)`
 	args := []any{agentID}
+	if networkID != "" {
+		q += ` AND d.router_id IN (SELECT id FROM routers WHERE network_id = ?)`
+		args = append(args, networkID)
+	}
 	if deviceID != "" {
 		q += ` AND d.id = ?`
 		args = append(args, deviceID)

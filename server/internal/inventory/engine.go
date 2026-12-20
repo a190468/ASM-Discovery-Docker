@@ -75,6 +75,10 @@ const (
 	NetEventAgentOffline = "agent_offline"
 	NetEventAgentOnline  = "agent_online"
 	NetEventRouterNew    = "router_new"
+	// Marco 2, PR 3: roteador que substituiu outro e roteador movido de local.
+	NetEventRouterReplaced = "router_replaced"
+	NetEventRouterMovedIn  = "router_moved_in"
+	NetEventRouterMovedOut = "router_moved_out"
 )
 
 // Engine aplica resultados ao banco.

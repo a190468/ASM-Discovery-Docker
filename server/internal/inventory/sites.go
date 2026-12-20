@@ -45,6 +45,11 @@ type SiteRouter struct {
 	GatewayIP  string `json:"gateway_ip,omitempty"`
 	Devices    int    `json:"devices"`
 	LastScanAt string `json:"last_scan_at,omitempty"`
+	// Pending: roteador novo ainda não confirmado pelo admin (aviso "Roteador novo").
+	Pending bool `json:"pending,omitempty"`
+	// Vendor: fabricante do aparelho que é o gateway deste roteador.
+	Vendor    string `json:"vendor,omitempty"`
+	CreatedAt string `json:"created_at"`
 }
 
 // SiteDetails são os campos da ficha do local.
@@ -54,6 +59,11 @@ type SiteDetails struct {
 	Address string `json:"address"`
 	Notes   string `json:"notes"`
 }
+
+// servingAgent: o agente a atende o local n (pareado nele ou enxerga um
+// roteador dele), como em ServingAgents.
+const servingAgent = `(a.network_id = n.id OR a.id IN (SELECT s.agent_id FROM agent_scopes s JOIN routers r2 ON r2.id = s.router_id
+	WHERE r2.network_id = n.id))`
 
 // ErrLastSite: arquivar deixaria o usuário sem nenhum local ativo.
 var ErrLastSite = errors.New("último local ativo")
@@ -67,8 +77,8 @@ func (e *Engine) Sites(ctx context.Context, userID string) ([]Site, error) {
 			(SELECT COUNT(*) FROM routers r WHERE r.network_id = n.id),
 			(SELECT COUNT(*) FROM devices d JOIN routers r ON r.id = d.router_id WHERE r.network_id = n.id AND d.merged_into IS NULL),
 			COALESCE((SELECT MAX(r.last_scan_at) FROM routers r WHERE r.network_id = n.id), ''),
-			(SELECT COUNT(*) FROM agents a WHERE a.network_id = n.id AND a.revoked_at IS NULL),
-			(SELECT COUNT(*) FROM agents a WHERE a.network_id = n.id AND a.revoked_at IS NULL AND a.status = 'online')
+			(SELECT COUNT(*) FROM agents a WHERE a.revoked_at IS NULL AND `+servingAgent+`),
+			(SELECT COUNT(*) FROM agents a WHERE a.revoked_at IS NULL AND a.status = 'online' AND `+servingAgent+`)
 		FROM networks n
 		JOIN role_bindings b ON b.network_id = n.id AND b.user_id = ?
 		JOIN ordered o ON o.id = n.id
@@ -171,7 +181,10 @@ func (e *Engine) ArchiveSite(ctx context.Context, userID, networkID string, arch
 func (e *Engine) SiteRouters(ctx context.Context, networkID string) ([]SiteRouter, error) {
 	rows, err := e.db.QueryContext(ctx, `SELECT r.id, COALESCE(r.nickname,''), COALESCE(r.subnet_cidr,''), COALESCE(r.gateway_mac,''),
 			COALESCE(r.gateway_ip,''),
-			(SELECT COUNT(*) FROM devices d WHERE d.router_id = r.id AND d.merged_into IS NULL), COALESCE(r.last_scan_at,'')
+			(SELECT COUNT(*) FROM devices d WHERE d.router_id = r.id AND d.merged_into IS NULL), COALESCE(r.last_scan_at,''),
+			r.confirmed_at IS NULL,
+			COALESCE((SELECT d.vendor FROM devices d WHERE d.router_id = r.id AND d.merged_into IS NULL AND d.is_gateway = 1
+				ORDER BY d.last_seen_at DESC LIMIT 1), ''), r.created_at
 		FROM routers r WHERE r.network_id = ? ORDER BY COALESCE(r.last_scan_at, r.created_at) DESC, r.id`, networkID)
 	if err != nil {
 		return nil, err
@@ -180,7 +193,7 @@ func (e *Engine) SiteRouters(ctx context.Context, networkID string) ([]SiteRoute
 	out := []SiteRouter{}
 	for rows.Next() {
 		var r SiteRouter
-		if err := rows.Scan(&r.ID, &r.Nickname, &r.Subnet, &r.GatewayMAC, &r.GatewayIP, &r.Devices, &r.LastScanAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Nickname, &r.Subnet, &r.GatewayMAC, &r.GatewayIP, &r.Devices, &r.LastScanAt, &r.Pending, &r.Vendor, &r.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

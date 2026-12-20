@@ -10,7 +10,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 const users: UsersResponse = {
-  min_password: 8,
+  min_password: 12,
   networks: [
     { id: 'net_default', name: 'Rede padrão' },
     { id: 'net_loja', name: 'Loja' },

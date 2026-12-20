@@ -212,17 +212,17 @@ func TestAuditLogIsAppendOnly(t *testing.T) {
 }
 
 func TestValidatePasswordMinimum(t *testing.T) {
-	if MinPasswordLen != 8 {
-		t.Fatalf("mínimo = %d, esperado 8", MinPasswordLen)
+	if MinPasswordLen != 12 {
+		t.Fatalf("mínimo = %d, esperado 12", MinPasswordLen)
 	}
-	if err := ValidatePassword("1234567"); !errors.Is(err, ErrWeakPassword) {
-		t.Fatalf("7 caracteres: %v", err)
+	if err := ValidatePassword("12345678901"); !errors.Is(err, ErrWeakPassword) {
+		t.Fatalf("11 caracteres: %v", err)
 	}
-	if err := ValidatePassword("12345678"); err != nil {
-		t.Fatalf("8 caracteres: %v", err)
+	if err := ValidatePassword("123456789012"); err != nil {
+		t.Fatalf("12 caracteres: %v", err)
 	}
 	// Conta caracteres, não bytes: "ç" vale 1.
-	if err := ValidatePassword("çççççç1"); !errors.Is(err, ErrWeakPassword) {
-		t.Fatalf("7 caracteres com acento: %v", err)
+	if err := ValidatePassword("çççççççççç1"); !errors.Is(err, ErrWeakPassword) {
+		t.Fatalf("11 caracteres com acento: %v", err)
 	}
 }

@@ -3,7 +3,8 @@ import { ApiError, type Api, type Me } from '../api';
 import { useLang } from '../i18n/i18n';
 import { LangToggle } from './LangToggle';
 
-const MIN = 8;
+// Igual ao authz.MinPasswordLen do servidor.
+const MIN = 12;
 
 const field =
   'mb-4 w-full rounded-lg border border-[#D2D2D7] px-3 py-2 text-[14px] outline-none focus:border-[#1E7BFF] focus:ring-2 focus:ring-[#1E7BFF]/25';

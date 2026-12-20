@@ -94,8 +94,9 @@ const (
 	MaxFailures = 5
 	LockBase    = time.Minute
 	LockMax     = 15 * time.Minute
-	// MinPasswordLen é o tamanho mínimo de senha (em caracteres).
-	MinPasswordLen = 8
+	// MinPasswordLen é o tamanho mínimo de senha (em caracteres). Vale ao
+	// definir uma senha; quem já tinha uma mais curta continua entrando.
+	MinPasswordLen = 12
 	// maxPasswordBytes limita o custo de hashing de entradas enormes.
 	maxPasswordBytes = 1024
 	// maxParallelHashes limita quantos Argon2id (64 MiB cada) rodam juntos.

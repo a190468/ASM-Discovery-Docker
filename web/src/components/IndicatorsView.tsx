@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ApiError, type Api, type Indicators, type KPIVisit } from '../api';
 import { useLang } from '../i18n/i18n';
 import { INDICATOR_HELP, INDICATOR_INTRO } from '../indicatorHelp';
-import { KPI_KEYS, barValue, cardText, dayLabel, status, statusHex, todo, verdict, verdictTint, type KPIKey } from '../indicators';
+import { KPI_KEYS, barValue, cardText, status, statusHex, todo, verdict, verdictTint, weekLabel, type KPIKey } from '../indicators';
 import { Pill } from './AuthorizedView';
 
 /**
@@ -73,7 +73,10 @@ export function IndicatorsView({
   const last = visits[visits.length - 1];
   let subLine = networkName;
   if (last) {
-    subLine += data.live && last.today ? t(' · visita de hoje') : t(' · última visita ') + dayLabel(last.day) + t(' (só leitura)');
+    subLine +=
+      data.live && last.current
+        ? t(' · semana de ') + weekLabel(last) + t(' (em andamento)')
+        : t(' · última semana com dados: ') + weekLabel(last) + t(' (só leitura)');
   }
   const v = verdict(visits, t);
   const rows = todo(visits, t);
@@ -144,7 +147,7 @@ export function IndicatorsView({
         <span>
           {t('Barras = últimas ')}
           {visits.length}
-          {t(' visitas (dias em que o agente olhou esta rede)')}
+          {t(' semanas, de segunda a domingo (a azul é a mais recente)')}
         </span>
         <span className="flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: PURPLE }} />
@@ -203,7 +206,8 @@ function Card({ k, visits, onClick }: { k: KPIKey; visits: KPIVisit[]; onClick?:
           const bv = barValue(vv, k);
           const h = bv > 0 && maxV > 0 ? Math.max(3, (30 * bv) / maxV) : 3;
           const bg = bv < 0 ? '#EDEDF0' : i === visits.length - 1 ? BLUE : vv.version_changed ? PURPLE : '#D5D8DE';
-          return <span key={vv.day} className="flex-1 rounded-[3px]" style={{ height: h, background: bg }} title={dayLabel(vv.day)} />;
+          const tip = weekLabel(vv) + ' · ' + vv.days + (vv.days === 1 ? t(' dia com foto') : t(' dias com foto'));
+          return <span key={vv.week_start} className="flex-1 rounded-[3px]" style={{ height: h, background: bg }} title={tip} />;
         })}
       </span>
     </>
@@ -229,9 +233,9 @@ function IndicatorsHelpBand() {
         {(
           [
             [1, t('na meta')],
-            [2, t('quase lá ou igual à visita anterior')],
+            [2, t('quase lá ou igual à semana passada')],
             [3, t('fora da meta, precisa agir')],
-            [0, t('sem dado ainda (primeira visita)')],
+            [0, t('sem dado ainda (primeira semana)')],
           ] as const
         ).map(([c, text]) => (
           <span key={c} className="flex items-center gap-1">

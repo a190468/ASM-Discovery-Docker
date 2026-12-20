@@ -414,13 +414,23 @@ export interface Isolation {
   na?: { at: string; reason: string; by?: string };
 }
 
-/** Uma visita (dia com foto) no painel Indicadores. -1 = sem dado. */
+/**
+ * Uma semana (segunda a domingo) no painel Indicadores, montada pelo servidor
+ * com as fotos diárias: pontos, altos, serviços e cobertura são da última foto
+ * da semana; resolvidos e novos somam os dias. -1 = sem dado.
+ */
 export interface KPIVisit {
+  /** Último dia com foto na semana (AAAA-MM-DD). */
   day: string;
+  week_start: string;
+  week_end: string;
+  /** Dias com foto na semana. */
+  days: number;
   at: string;
   version: string;
   version_changed: boolean;
-  today: boolean;
+  /** Semana em andamento (contém hoje). */
+  current: boolean;
   points: number;
   high: number;
   services: number;
@@ -436,7 +446,7 @@ export interface Indicators {
   /** Rede com agente conectado: a foto de hoje foi atualizada agora. */
   live: boolean;
   max: number;
-  /** Da mais antiga para a mais recente. */
+  /** Semanas, da mais antiga para a mais recente. */
   visits: KPIVisit[];
 }
 

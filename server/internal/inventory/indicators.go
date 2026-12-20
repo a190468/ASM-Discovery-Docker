@@ -10,24 +10,31 @@ import (
 
 // Indicadores da rede (IndicatorsWindow e Inventory.KpiVisits/KpiCompute/
 // SaveKpiSnapshot da v0.8.5; /mnt/project-files/xojo-v085/indicadores.md).
-// O servidor guarda uma foto por dia (kpi_snapshots) e devolve as últimas
-// visitas; cores, veredito e textos são montados na web, como nos riscos.
+// O servidor guarda uma foto por dia (kpi_snapshots) e, na leitura, junta os
+// dias por semana (segunda a domingo, no fuso TZ): com o agente sempre ligado,
+// de um dia para o outro quase nada muda. Cores, veredito e textos são
+// montados na web, como nos riscos.
 
-// KPIMaxVisits é quantas visitas o painel mostra (kMaxVisits do original).
-const KPIMaxVisits = 5
+// KPIMaxVisits é quantas semanas o painel mostra (o original mostrava 5
+// visitas; 8 semanas dão cerca de 2 meses de tendência).
+const KPIMaxVisits = 8
 
 // KPIServiceRules são as checagens que contam como "serviço de risco exposto"
 // (KpiServiceList). router_remote ainda não existe aqui; fica para quando
 // vier, sem mudar a conta.
 var KPIServiceRules = []string{RuleTelnet, RuleFTP, RuleADB, RuleSMB1, RuleSNMPPublic, RuleUPnPIGD, RuleUPnPMap, "router_remote"}
 
-// KPIVisit é uma visita (dia com foto) da rede. -1 = sem dado.
+// KPIVisit é uma foto da rede. Gravada por dia (Day); o painel recebe uma por
+// semana (WeekStart..WeekEnd), montada por kpiWeeks. -1 = sem dado.
 type KPIVisit struct {
-	Day            string `json:"day"` // AAAA-MM-DD no fuso do servidor
+	Day            string `json:"day"` // AAAA-MM-DD no fuso do servidor; na semana, o último dia com foto
+	WeekStart      string `json:"week_start,omitempty"`
+	WeekEnd        string `json:"week_end,omitempty"`
+	Days           int    `json:"days,omitempty"` // dias com foto na semana
 	At             string `json:"at"`
 	Version        string `json:"version"`
 	VersionChanged bool   `json:"version_changed"`
-	Today          bool   `json:"today"`
+	Current        bool   `json:"current"` // semana em andamento (contém hoje)
 	Points         int    `json:"points"`
 	High           int    `json:"high"`
 	Services       int    `json:"services"`
@@ -140,7 +147,7 @@ func (e *Engine) saveKPIForAgent(ctx context.Context, tx *sql.Tx, agentID string
 	return e.saveKPISnapshot(ctx, tx, netID)
 }
 
-// Indicators devolve as últimas visitas da rede. live = a rede tem agente
+// Indicators devolve as últimas semanas da rede. live = a rede tem agente
 // conectado agora (quem sabe é o hub): a foto de hoje é gravada antes. Sem
 // agente, só leitura: gravar criaria uma visita que não aconteceu.
 func (e *Engine) Indicators(ctx context.Context, networkID string, live bool) (*Indicators, error) {
@@ -150,33 +157,86 @@ func (e *Engine) Indicators(ctx context.Context, networkID string, live bool) (*
 			return nil, err
 		}
 	}
+	// Do dia mais novo para o mais velho, até passar de KPIMaxVisits semanas
+	// (a semana a mais só serve para saber a versão anterior).
 	rows, err := e.db.QueryContext(ctx, `SELECT day, at, app_version, points, high, services, resolved, new_count, new_check, cov_num, cov_den
-		FROM kpi_snapshots WHERE network_id = ? ORDER BY day DESC LIMIT ?`, networkID, KPIMaxVisits)
+		FROM kpi_snapshots WHERE network_id = ? ORDER BY day DESC`, networkID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
+	var days []KPIVisit // da mais nova para a mais velha
+	weeks := map[string]bool{}
 	for rows.Next() {
 		var v KPIVisit
 		if err := rows.Scan(&v.Day, &v.At, &v.Version, &v.Points, &v.High, &v.Services, &v.Resolved, &v.New, &v.NewCheck,
 			&v.CovNum, &v.CovDen); err != nil {
 			return nil, err
 		}
-		out.Visits = append([]KPIVisit{v}, out.Visits...)
+		w := kpiWeekStart(v.Day)
+		if !weeks[w] && len(weeks) > KPIMaxVisits {
+			break
+		}
+		weeks[w] = true
+		days = append(days, v)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	today, prevVer := e.kpiToday(), ""
-	for i := range out.Visits {
-		v := &out.Visits[i]
-		v.Today = v.Day == today
-		v.VersionChanged = v.Version != "" && prevVer != "" && v.Version != prevVer
-		if v.Version != "" {
-			prevVer = v.Version
-		}
+	for i, j := 0, len(days)-1; i < j; i, j = i+1, j-1 {
+		days[i], days[j] = days[j], days[i]
+	}
+	out.Visits = kpiWeeks(days, kpiWeekStart(e.kpiToday()))
+	if len(out.Visits) > KPIMaxVisits {
+		out.Visits = out.Visits[len(out.Visits)-KPIMaxVisits:]
 	}
 	return out, nil
+}
+
+// kpiWeekStart é a segunda-feira (AAAA-MM-DD) da semana do dia.
+func kpiWeekStart(day string) string {
+	t, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return day
+	}
+	return t.AddDate(0, 0, -((int(t.Weekday()) + 6) % 7)).Format(time.DateOnly)
+}
+
+// kpiWeeks junta as fotos diárias (da mais velha para a mais nova) por
+// semana. Pontos, altos, serviços e cobertura são um retrato do estado: vale
+// a última foto da semana. Resolvidos, novos e novos de checagem nova somam
+// os dias: cada foto diária conta desde a foto anterior, então a soma é
+// "desde o fim da semana anterior". Uma semana que contém a primeira foto da
+// rede (resolvidos -1) fica sem resolvidos/novos, como a primeira visita do
+// original. Versão nova = a versão mudou em algum dia da semana.
+func kpiWeeks(days []KPIVisit, currentWeek string) []KPIVisit {
+	var out []KPIVisit
+	prevVer := ""
+	for _, d := range days {
+		w := kpiWeekStart(d.Day)
+		changed := d.Version != "" && prevVer != "" && d.Version != prevVer
+		if d.Version != "" {
+			prevVer = d.Version
+		}
+		if len(out) == 0 || out[len(out)-1].WeekStart != w {
+			start, _ := time.Parse(time.DateOnly, w)
+			out = append(out, KPIVisit{WeekStart: w, WeekEnd: start.AddDate(0, 0, 6).Format(time.DateOnly),
+				Current: w == currentWeek, Resolved: 0, New: 0})
+		}
+		k := &out[len(out)-1]
+		k.Days++
+		k.Day, k.At, k.Version = d.Day, d.At, d.Version
+		k.Points, k.High, k.Services, k.CovNum, k.CovDen = d.Points, d.High, d.Services, d.CovNum, d.CovDen
+		k.VersionChanged = k.VersionChanged || changed
+		if d.Resolved < 0 || d.New < 0 || k.Resolved < 0 {
+			k.Resolved, k.New, k.NewCheck = -1, -1, 0
+			continue
+		}
+		k.Resolved += d.Resolved
+		k.New += d.New
+		k.NewCheck += d.NewCheck
+	}
+	return out
 }
 
 // PutKPISnapshot grava uma foto pronta (dados de demonstração do devseed).

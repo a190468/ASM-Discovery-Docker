@@ -61,9 +61,9 @@ func Seed(ctx context.Context, e *inventory.Engine, end time.Time) error {
 	if err := e.AgentConnected(ctx, AgentID, "demo", proto.VersionMax); err != nil {
 		return err
 	}
-	// Indicadores: três visitas anteriores (uma semana entre elas), com os
+	// Indicadores: fotos de três semanas anteriores (uma por semana), com os
 	// pontos caindo; a de 14 dias atrás foi a primeira com a versão atual.
-	// Antes das rodadas, para a foto de hoje já comparar com a de 7 dias atrás.
+	// Antes das rodadas, para a semana atual já comparar com a passada.
 	for _, v := range []inventory.KPIVisit{
 		{At: store.FormatTime(end.AddDate(0, 0, -21)), Version: "0.0.9", Points: 15, High: 3, Services: 4, Resolved: -1, New: -1, CovNum: 5, CovDen: 7},
 		{At: store.FormatTime(end.AddDate(0, 0, -14)), Points: 13, High: 2, Services: 4, Resolved: 3, New: 2, NewCheck: 1, CovNum: 6, CovDen: 7},

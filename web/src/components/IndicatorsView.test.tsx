@@ -12,10 +12,10 @@ const base = { version: '0.1.0', version_changed: false, new_check: 0 };
 const data: Indicators = {
   network_id: 'net_default',
   live: true,
-  max: 5,
+  max: 8,
   visits: [
-    { ...base, day: '2026-12-10', at: '', today: false, points: 9, high: 2, services: 3, resolved: -1, new: -1, cov_num: 6, cov_den: 6 },
-    { ...base, day: '2026-12-17', at: '', today: true, points: 5, high: 1, services: 2, resolved: 2, new: 1, cov_num: 4, cov_den: 6 },
+    { ...base, day: '2026-12-13', week_start: '2026-12-07', week_end: '2026-12-13', days: 7, at: '', current: false, points: 9, high: 2, services: 3, resolved: -1, new: -1, cov_num: 6, cov_den: 6 },
+    { ...base, day: '2026-12-17', week_start: '2026-12-14', week_end: '2026-12-20', days: 4, at: '', current: true, points: 5, high: 1, services: 2, resolved: 2, new: 1, cov_num: 4, cov_den: 6 },
   ],
 };
 
@@ -40,8 +40,8 @@ describe('IndicatorsView', () => {
         />
       </LangProvider>,
     );
-    await waitFor(() => expect(screen.getByTestId('verdict')).toHaveTextContent('A segurança melhorou desde 10/12'));
-    expect(screen.getByTestId('indicators-sub')).toHaveTextContent('Casa · visita de hoje');
+    await waitFor(() => expect(screen.getByTestId('verdict')).toHaveTextContent('A segurança melhorou desde a semana passada'));
+    expect(screen.getByTestId('indicators-sub')).toHaveTextContent('Casa · semana de 14/12–20/12 (em andamento)');
     expect(screen.getByTestId('kpi-points')).toHaveAttribute('data-status', '1');
     expect(screen.getByTestId('kpi-high')).toHaveAttribute('data-status', '3');
     expect(screen.getByTestId('kpi-coverage')).toHaveTextContent('67%');
@@ -52,6 +52,7 @@ describe('IndicatorsView', () => {
     expect(screen.queryByTestId('indicators-help')).toBeNull();
     fireEvent.click(screen.getByTestId('indicators-help-button'));
     expect(screen.getByTestId('indicators-help')).toHaveTextContent('alto vale 3, médio 2 e baixo 1');
+    expect(screen.getByTestId('indicators-help')).toHaveTextContent('junta tudo por semana, de segunda a domingo');
     expect(onHelp).toHaveBeenCalledWith(true);
   });
 });

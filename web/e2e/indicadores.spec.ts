@@ -11,8 +11,10 @@ test('mostra o veredito, os cinco indicadores, o que fazer e a ajuda', async ({ 
 
   await page.getByRole('button', { name: 'Indicadores', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Indicadores da rede', level: 2 })).toBeVisible();
-  // Banco de demonstração: três visitas anteriores com 15, 13 e 11 pontos; hoje os achados do devseed dão 9.
-  await expect(page.getByTestId('verdict')).toContainText('A segurança melhorou desde');
+  // Banco de demonstração: três semanas anteriores com 15, 13 e 11 pontos; nesta semana os achados do devseed dão 9.
+  await expect(page.getByTestId('verdict')).toContainText('A segurança melhorou desde a semana passada');
+  // No e2e não há agente conectado: o painel só lê.
+  await expect(page.getByTestId('indicators-sub')).toContainText('última semana com dados');
   await expect(page.getByTestId('kpi-points')).toContainText('9');
   await expect(page.getByTestId('kpi-points')).toContainText('↓ 2');
   await expect(page.getByTestId('kpi-high')).toHaveAttribute('data-status', '3');

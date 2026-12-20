@@ -16,8 +16,8 @@ export interface IndicatorHelp {
 }
 
 export const INDICATOR_INTRO: Record<Lang, string> = {
-  pt: 'Este painel responde uma pergunta: a segurança desta rede está melhorando? Cada visita é um dia em que o ASM olhou a rede (com o agente sempre ligado, todo dia conta). Os cartões comparam a visita de hoje com a anterior. As barrinhas embaixo de cada cartão são as últimas visitas: a azul é hoje e a roxa marca uma versão nova do app, que pode trazer checagens novas e subir os pontos sem a rede ter piorado.',
-  en: 'This panel answers one question: is this network getting more secure? Each visit is a day when ASM looked at the network (with the agent always on, every day counts). The cards compare today with the previous visit. The small bars under each card are the last visits: blue is today and purple marks a new app version, which can bring new checks and raise the points without the network getting worse.',
+  pt: 'Este painel responde uma pergunta: a segurança desta rede está melhorando? O agente olha a rede todo dia, mas o painel junta tudo por semana, de segunda a domingo, porque de um dia para o outro quase nada muda. Os cartões comparam esta semana (ainda em andamento) com a semana passada. Pontos, altos, serviços e cobertura mostram como a rede está agora; Resolvidos × novos soma tudo o que foi resolvido e tudo o que apareceu na semana. As barrinhas embaixo de cada cartão são as últimas 8 semanas: a azul é a semana atual e a roxa marca uma semana com versão nova do app, que pode trazer checagens novas e subir os pontos sem a rede ter piorado.',
+  en: 'This panel answers one question: is this network getting more secure? The agent looks at the network every day, but the panel groups everything by week, Monday to Sunday, because almost nothing changes from one day to the next. The cards compare this week (still in progress) with last week. Points, high findings, services and coverage show how the network is right now; Fixed × new adds up everything fixed and everything that showed up during the week. The small bars under each card are the last 8 weeks: blue is the current week and purple marks a week with a new app version, which can bring new checks and raise the points without the network getting worse.',
 };
 
 export const INDICATOR_HELP: IndicatorHelp[] = [
@@ -28,7 +28,7 @@ export const INDICATOR_HELP: IndicatorHelp[] = [
       pt: 'A soma de todos os problemas abertos da rede, pesando a gravidade: alto vale 3, médio 2 e baixo 1. É o número que resume a segurança da casa.',
       en: 'The sum of every open problem on the network, weighted by severity: high is 3, medium 2 and low 1. It is the one number that sums up the home security.',
     },
-    ok: { pt: 'Verde: zero, ou caiu desde a visita anterior.', en: 'Green: zero, or it dropped since the previous visit.' },
+    ok: { pt: 'Verde: zero, ou caiu desde a semana passada.', en: 'Green: zero, or it dropped since last week.' },
     bad: {
       pt: 'Amarelo: ficou igual (ou subiu só por causa de checagens novas do app). Vermelho: subiu. Abra Riscos da rede e resolva primeiro os altos: cada alto resolvido tira 3 pontos.',
       en: 'Yellow: unchanged (or it rose only because of new app checks). Red: it rose. Open Network risks and fix the high ones first: each high fixed removes 3 points.',
@@ -64,12 +64,12 @@ export const INDICATOR_HELP: IndicatorHelp[] = [
     key: 'resolved_new',
     title: { pt: 'Resolvidos × novos', en: 'Fixed × new' },
     what: {
-      pt: 'Compara quantos problemas foram resolvidos com quantos apareceram desde a visita anterior. Acima de 1 quer dizer que você está resolvendo mais rápido do que surgem problemas. Achados que só apareceram por checagem nova do app não contam.',
-      en: 'Compares how many problems were fixed with how many showed up since the previous visit. Above 1 means you are fixing faster than problems appear. Findings that showed up only because of a new app check do not count.',
+      pt: 'Compara quantos problemas foram resolvidos com quantos apareceram nesta semana (de segunda até agora). Acima de 1 quer dizer que você está resolvendo mais rápido do que surgem problemas. Achados que só apareceram por checagem nova do app não contam.',
+      en: 'Compares how many problems were fixed with how many showed up this week (from Monday until now). Above 1 means you are fixing faster than problems appear. Findings that showed up only because of a new app check do not count.',
     },
     ok: {
-      pt: 'Verde: resolveu mais do que apareceu. Cinza: primeira visita, ou nada mudou.',
-      en: 'Green: more fixed than new. Gray: first visit, or nothing changed.',
+      pt: 'Verde: resolveu mais do que apareceu. Cinza: primeira semana, ou nada mudou ainda nesta semana (na segunda de manhã é comum).',
+      en: 'Green: more fixed than new. Gray: first week, or nothing has changed yet this week (common on Monday morning).',
     },
     bad: {
       pt: 'Amarelo: empatou. Vermelho: apareceu mais do que foi resolvido. Veja os novos em Riscos da rede: costuma ser aparelho novo ou porta nova.',

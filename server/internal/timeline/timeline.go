@@ -30,7 +30,7 @@ const (
 // Event é uma linha de device_history.
 type Event struct {
 	At    time.Time // observed_at
-	Kind  string    // new | returned | absent | changed | mac_changed | port_opened | port_closed | approval | merged | edited
+	Kind  string    // new | returned | absent | changed | mac_changed | port_opened | port_closed | approval | merged | edited | analyzed
 	Field string
 	Old   string
 	New   string
@@ -100,6 +100,14 @@ func Build(events []Event) []Line {
 			if l, ok := approvalLine(e); ok {
 				lines = append(lines, l)
 			}
+		case e.Kind == "analyzed":
+			// Analisar aparelho com Claude: New = "sim provável enviadas".
+			text := "Análise de vulnerabilidade"
+			var yes, likely, sent int
+			if n, _ := fmt.Sscanf(e.New, "%d %d %d", &yes, &likely, &sent); n == 3 {
+				text += fmt.Sprintf(": %d se aplica(m), %d provável(is), de %d CVE(s) candidata(s)", yes, likely, sent)
+			}
+			lines = append(lines, Line{At: e.At, Kind: e.Kind, Text: text})
 		case e.Kind == "merged" && e.Field == "merged_from":
 			text := "Registros juntados"
 			if why := mergeWhyText(e.Ref); why != "" {

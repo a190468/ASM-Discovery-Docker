@@ -53,6 +53,8 @@ export function translateLine(lang: Lang, text: string): string {
     const why = m[1]!.split(', ').map((w) => translate(lang, w)).join(', ');
     return `${translate(lang, 'Registros juntados')}${translate(lang, ' (MAC privado: ')}${why})`;
   }
+  m = /^Análise de vulnerabilidade: (\d+) se aplica\(m\), (\d+) provável\(is\), de (\d+) CVE\(s\) candidata\(s\)$/.exec(text);
+  if (m) return `${translate(lang, 'Análise de vulnerabilidade: ')}${m[1]}${translate(lang, ' se aplica(m), ')}${m[2]}${translate(lang, ' provável(is), de ')}${m[3]}${translate(lang, ' CVE(s) candidata(s)')}`;
   m = /^Saiu e voltou à rede (\d+) vezes$/.exec(text);
   if (m) return `${translate(lang, 'Saiu e voltou à rede ')}${m[1]}${translate(lang, ' vezes')}`;
   return text;

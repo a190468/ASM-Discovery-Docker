@@ -59,6 +59,8 @@ type agentConfig struct {
 	AnthropicKey string
 	// AnthropicBaseURL troca o endereço da API (ASM_ANTHROPIC_BASE_URL, só para testes).
 	AnthropicBaseURL string
+	// NVDBaseURL troca o endereço do NVD (ASM_NVD_BASE_URL, só para testes).
+	NVDBaseURL string
 }
 
 func agentConfigFromEnv(getenv func(string) string) agentConfig {
@@ -77,6 +79,7 @@ func agentConfigFromEnv(getenv func(string) string) agentConfig {
 		MasterKey:        getenv("ASM_MASTER_KEY"),
 		AnthropicKey:     getenv("ANTHROPIC_API_KEY"),
 		AnthropicBaseURL: getenv("ASM_ANTHROPIC_BASE_URL"),
+		NVDBaseURL:       getenv("ASM_NVD_BASE_URL"),
 	}
 	if c.HTTPSAddr == "" {
 		c.HTTPSAddr = defaultHTTPSAddr

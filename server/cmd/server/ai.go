@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"path/filepath"
+	"time"
 
 	"github.com/a190468/asm-discovery-docker/server/internal/ai"
+	"github.com/a190468/asm-discovery-docker/server/internal/authz"
 	"github.com/a190468/asm-discovery-docker/server/internal/crypto"
 	"github.com/a190468/asm-discovery-docker/server/internal/store"
 )
@@ -30,4 +33,39 @@ func setupAI(db *store.DB, ac agentConfig, logger *slog.Logger) *ai.Service {
 		logger.Warn("ASM_ANTHROPIC_BASE_URL definido: a análise com Claude fala com outro endereço (uso de teste)", "url", ac.AnthropicBaseURL)
 	}
 	return ai.New(db.DB, opts)
+}
+
+// setupAnalyzer prepara o Analisar aparelho: NVD com cache, sessões de
+// análise, auditoria ai.analyze e a purga diária do texto enviado (90 dias).
+func setupAnalyzer(ctx context.Context, db *store.DB, ac agentConfig, svc *ai.Service, auth *authz.Service, logger *slog.Logger) *ai.Analyzer {
+	if ac.NVDBaseURL != "" {
+		logger.Warn("ASM_NVD_BASE_URL definido: a busca de CVEs fala com outro endereço (uso de teste)", "url", ac.NVDBaseURL)
+	}
+	nvd := ai.NewNVD(db.DB, ac.NVDBaseURL, nil, nil)
+	audit := func(ctx context.Context, userID, networkID, deviceID string, detail map[string]any) {
+		if err := auth.Audit(ctx, authz.Entry{ActorUserID: userID, NetworkID: networkID, Action: "ai.analyze",
+			TargetType: "device", TargetID: deviceID, Detail: detail}); err != nil {
+			logger.Error("auditoria", "action", "ai.analyze", "err", err)
+		}
+	}
+	an := ai.NewAnalyzer(ctx, svc, nvd, audit, logger)
+	go func() {
+		t := time.NewTicker(24 * time.Hour)
+		defer t.Stop()
+		for {
+			if n, err := an.PurgeTexts(ctx); err != nil {
+				if ctx.Err() == nil {
+					logger.Error("purga do texto das análises falhou", "err", err)
+				}
+			} else if n > 0 {
+				logger.Info("texto de análises com mais de 90 dias apagado (o hash fica)", "count", n)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	return an
 }

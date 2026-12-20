@@ -19,6 +19,7 @@ const dotColor: Record<string, string> = {
   approval_unrecognized: '#FF3B30',
   approval_authorized: '#30D158',
   approval_removed: '#8E8E93',
+  analyzed: '#AF52DE',
 };
 
 /** Histórico de um aparelho (linha do tempo com flapping agrupado na exibição). */
@@ -33,6 +34,7 @@ export function HistoryView({
   networkId,
   csvFormat = 'excel',
   onCsvFormat,
+  onAnalyze,
 }: {
   api: Api;
   devices: Device[];
@@ -47,6 +49,8 @@ export function HistoryView({
   networkId?: string;
   csvFormat?: CsvFormat;
   onCsvFormat?: (f: CsvFormat) => void;
+  /** Analisar com Claude (só aparece com o papel ai.analyze). */
+  onAnalyze?: () => void;
 }) {
   const { t, lang } = useLang();
   const [period, setPeriod] = useState<'24h' | '7d'>('24h');
@@ -108,6 +112,23 @@ export function HistoryView({
         </select>
       </div>
       {device && <DeviceSummary d={device} canEdit={canEdit} onEdit={() => setEditing(true)} />}
+      {device && onAnalyze && (
+        <div className="mt-3 flex items-center gap-3 rounded-lg border border-[#E5E5EA] bg-white px-3 py-2">
+          <div className="min-w-0 flex-1 text-[12.5px] text-[#3A3A3C]">
+            <span className="font-semibold text-[#1D1D1F]">{t('Análise de vulnerabilidade com Claude')}</span>
+            <span className="text-[#6E6E73]">
+              {' · '}
+              {t('Opcional, com custo na sua conta Anthropic')}
+            </span>
+            <div className="text-[12px] text-[#6E6E73]">
+              {t('O app busca no NVD as falhas conhecidas do fabricante e do modelo, mostra exatamente o que vai mandar e só envia ao Claude depois do seu clique.')}
+            </div>
+          </div>
+          <button type="button" className={btn} onClick={onAnalyze}>
+            {t('Analisar com Claude...')}
+          </button>
+        </div>
+      )}
       {device && editing && <DeviceEditDialog d={device} onSave={saveEdit} onClose={() => setEditing(false)} />}
       <div className="mb-3 mt-5 flex flex-wrap items-center gap-3">
         <h2 className="text-[15px] font-semibold text-[#1D1D1F]">{t('Histórico')}</h2>

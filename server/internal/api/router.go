@@ -57,6 +57,8 @@ type Options struct {
 	Vendors *vendors.Store
 	// AI é a análise com Claude (chave, níveis, Consumo). nil = rotas 503.
 	AI *ai.Service
+	// Analyzer: Analisar aparelho com Claude (sessões, NVD). nil = rotas 503.
+	Analyzer *ai.Analyzer
 }
 
 // AgentLister é a parte do hub de agentes que a API consulta.
@@ -154,6 +156,13 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("DELETE /api/ai/key", a.sameOrigin(a.authed(a.aiOwner(a.deleteAIKey))))
 	mux.HandleFunc("POST /api/ai/key/test", a.sameOrigin(a.authed(a.aiGuard(a.testAIKey))))
 	mux.HandleFunc("GET /api/ai/usage", a.authed(a.aiGuard(a.aiUsage)))
+	// Analisar aparelho (Marco 5, PR 2): NVD, revisão do texto e envio.
+	mux.HandleFunc("POST /api/devices/{id}/analysis", a.sameOrigin(a.authed(a.analyzerGuard(a.startAnalysis))))
+	mux.HandleFunc("GET /api/devices/{id}/analyses", a.authed(a.analyzerGuard(a.deviceAnalyses)))
+	mux.HandleFunc("GET /api/analyses/{aid}", a.authed(a.analyzerGuard(a.analysisRecord)))
+	mux.HandleFunc("GET /api/ai/analyses/{sid}", a.authed(a.analyzerGuard(a.analysisSession)))
+	mux.HandleFunc("POST /api/ai/analyses/{sid}/send", a.sameOrigin(a.authed(a.analyzerGuard(a.sendAnalysis))))
+	mux.HandleFunc("DELETE /api/ai/analyses/{sid}", a.sameOrigin(a.authed(a.analyzerGuard(a.cancelAnalysis))))
 	mux.HandleFunc("GET /api/ws", a.authed(a.uiWebSocket))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found")

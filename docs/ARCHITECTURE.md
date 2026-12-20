@@ -580,8 +580,9 @@ A purga roda em job diário, em lotes, seguida de `VACUUM` incremental no SQLite
    - Na primeira execução o servidor cria a CA interna e a chave de comando (volume `asm-server-data`) e publica no volume `asm-bootstrap` o que o agente local precisa: `ca.crt`, `command.pub`, `server.pin` e um `pairing.token` de uso único. O agente monta esse volume somente leitura, pareia e guarda o próprio certificado no volume `asm-agent-data`.
    - O listener de agentes (`8443`) escuta só em loopback por padrão. A política local vem de `deploy/agent/policy.yaml`, montado somente leitura em `/etc/asm-agent/policy.yaml`.
 2. **Central + Agentes Remotos (Multi-cliente) — Marco 2:**
-   - Servidor central com `docker-compose.server.yml` (atrás de Caddy/Traefik com HTTPS/WSS automático).
-   - Pontas remotas com `docker-compose.agent.yml` contendo `ASM_SERVER_URL=wss://...`, `ASM_PAIRING_TOKEN=...` (uso único), o fingerprint do servidor para pinning e o volume da política local.
+   - Servidor central com `docker-compose.server.yml`: listener de agentes aberto (`8443`), `ASM_TLS_SANS` obrigatório e `ASM_AGENT_PUBLIC_URL` opcional. A interface web pode ficar atrás de Caddy/Traefik; a porta de agentes não pode ter TLS terminado no proxy (mTLS + pin), só passagem TCP.
+   - Pontas remotas com `docker-compose.agent.yml` e um `.env.agent` gerado pela tela *Agentes deste local*: `ASM_SERVER_URL=wss://...`, `ASM_SERVER_PIN` (pin SPKI do servidor) e `ASM_PAIRING_TOKEN` (uso único, prazo de 1 h a 7 dias, já ligado a uma rede). Não há CA nem chave de comando para copiar: o pareamento, autenticado pelo pin, devolve o certificado do agente e a chave pública de comando, que o agente guarda em `identity/command.pub` e nunca troca depois.
+   - Tokens ficam no banco só como SHA-256 (`pairing_tokens`). *Remover* um agente grava `agents.revoked_at`: o servidor recusa o WebSocket dele (403) e derruba a sessão aberta.
 3. **Teste Efêmero de Rede Visitantes — Marco 3:**
    - Execução pontual: `docker run --rm --network host ghcr.io/.../asm-agent guest-test --server wss://... --token <guest_token>`. Token de uso único, TTL padrão 15 min, só permite enviar o resultado do teste daquela rede.
 
@@ -680,7 +681,7 @@ flowchart LR
 **Pendências levadas adiante:** tela Sondar portas, Exportar CSV, avisos empilhados e sino, favoritos e edição de aparelho pela UI.
 
 ### Marco 2 — Multi-site e multi-agente
-- [ ] Central + agentes remotos (`docker-compose.server.yml` / `.agent.yml`), pareamento por token de uso único, pinning do servidor.
+- [x] Central + agentes remotos (`docker-compose.server.yml` / `.agent.yml`), pareamento por token de uso único, pinning do servidor (PR 1 do Marco 2: tela *Agentes deste local*, convite, remover agente).
 - [ ] Agente cobrindo várias VLANs/roteadores (`AGENT_SCOPES`).
 - [ ] **Multi-site:** Seletor *Aqui agora* vs *Outros locais (modo leitura/remoto)*, modal de *Roteador novo* (com mesclagem de roteador substituído), *Gerenciar locais* (arquivamento, contato, endereço, notas).
 - [ ] Multiusuário com RBAC por rede, `AUDIT_LOG` e tela de auditoria.
@@ -799,6 +800,7 @@ flowchart LR
 | 2.26 | 2026-12-19 | Atualizar fabricantes: base OUI movida para `proto/oui` (agente e servidor), §2 e §3.3 descrevem o download com permissão (IEEE, reserva do projeto), a importação de arquivo, a validação e o recálculo; auditoria `oui.update`. Sem migration. |
 | 2.27 | 2026-12-19 | Atualizar fabricantes automaticamente a cada 15 dias (§3.3): interruptor ligado por padrão, nova tentativa em 1 dia após falha, selo *falhou* na barra lateral, auditoria `oui.auto` e `oui.update_failed`. Sem migration. |
 | 2.28 | 2026-12-19 | Guia: selo e faixa de retorno verdes só com 10/10; com pendência ficam laranja (decisão do André). |
+| 2.40 | 2026-12-20 | Marco 2, PR 1 (agentes remotos): §6.7 descreve `docker-compose.server.yml`, `docker-compose.agent.yml` e o `.env.agent` gerado em *Agentes deste local*; o pareamento entrega a chave de comando (campo opcional `command_pub_pem` no `EnrollResponse`, compatível com o v1); tokens no banco (migration `0013_agentes_remotos`: `pairing_tokens`, `agents.revoked_at`), remoção de agente com 403 no WebSocket; auditoria `agent.token_issued`, `agent.token_cancelled`, `agent.revoked`; §8 marca o item. Decisão do André: modelo central (todos os locais ao vivo, sem modo só leitura). |
 | 2.39 | 2026-12-20 | README ganha *Acesso à internet (firewall)*: destinos de saída do servidor e do agente, para quê, quando saem, trava e o que é enviado; §2 aponta para lá. Sem mudança de código. |
 | 2.38 | 2026-12-20 | Firmware do roteador × CVE (NVD) e KEV (CISA): §2 acrescenta o KEV e a confirmação antes de sair; §3.3 descreve `fwvuln`, as rotas `router/firmware` e `router/vulns(/preview)`, os estados, os achados `router_kev`/`router_cve` e o selo KEV no Analisar e no Shodan; §8 marca o item. Sem migration: `SETTINGS` (`router_fw.*`, `router_vulns.*`) e `NVD_CACHE` (`cpe:*`, `cves-cpe:*`, `kev:catalog`). `ASM_KEV_URL` só para testes. |
 | 2.37 | 2026-12-20 | Indicadores por semana (segunda a domingo) em vez de por dia: §3.3 descreve o agrupamento na leitura (estado = última foto da semana, resolvidos/novos somados), 8 semanas no painel; §8 atualizado. Sem migration. |

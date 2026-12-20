@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
@@ -21,6 +22,13 @@ import (
 )
 
 // enrollServer imita POST /v1/enroll: aceita um token uma única vez.
+// commandPub é a chave de comando que o servidor de teste entrega no pareamento.
+var commandPub = func() string {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	b, _ := proto.MarshalPublicKeyPEM(pub)
+	return string(b)
+}()
+
 func enrollServer(t *testing.T, token string, agentID string) *httptest.Server {
 	t.Helper()
 	caKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -48,6 +56,7 @@ func enrollServer(t *testing.T, token string, agentID string) *httptest.Server {
 		der, _ := x509.CreateCertificate(rand.Reader, tmpl, ca, csr.PublicKey, caKey)
 		_ = json.NewEncoder(w).Encode(proto.EnrollResponse{
 			AgentID: agentID, CertPEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
+			CommandPubPEM: commandPub,
 		})
 	}))
 }
@@ -73,6 +82,9 @@ func TestEnrollSavesIdentityAndTokenIsSingleUse(t *testing.T) {
 	}
 	if st, err := os.Stat(dir + "/agent.key"); err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("chave privada deve ser 0600: %v %v", st.Mode(), err)
+	}
+	if b, err := os.ReadFile(dir + "/" + CommandPubFile); err != nil || string(b) != commandPub {
+		t.Fatalf("chave de comando do pareamento não foi guardada: %q %v", b, err)
 	}
 
 	_, err = Enroll(context.Background(), srv.Client(), srv.URL+proto.EnrollPath, "tok", "test", t.TempDir())

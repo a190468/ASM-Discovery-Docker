@@ -113,6 +113,31 @@ export interface AgentView {
   auto_scan_paused?: boolean;
 }
 
+/** Convite de pareamento pendente (Agentes deste local). */
+export interface PairingToken {
+  id: string;
+  network_id: string;
+  label?: string;
+  created_by?: string;
+  created_at: string;
+  expires_at: string;
+}
+
+/** GET /api/networks/{id}/agent-tokens. */
+export interface PairingInfo {
+  server_url: string;
+  server_pin: string;
+  tokens: PairingToken[];
+}
+
+/** Convite recém-gerado: o token aparece só aqui, dentro do .env do agente. */
+export interface IssuedToken extends PairingToken {
+  token: string;
+  server_url: string;
+  server_pin: string;
+  env_file: string;
+}
+
 /** Linha do painel de eventos (sino da barra superior). */
 export interface EventLine extends HistoryLine {
   unread: boolean;
@@ -897,6 +922,13 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     sessionLog: (net: string) => call<SessionLog>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/session-log`),
     agents: (net: string) =>
       call<{ agents: AgentView[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agents`).then((r) => r.agents),
+    pairingInfo: (net: string) => call<PairingInfo>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agent-tokens`),
+    issuePairingToken: (net: string, label: string, ttlHours: number) =>
+      call<IssuedToken>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/agent-tokens`, { label, ttl_hours: ttlHours }),
+    cancelPairingToken: (net: string, id: string) =>
+      call<void>(fetchFn, 'DELETE', `/api/networks/${encodeURIComponent(net)}/agent-tokens/${encodeURIComponent(id)}`, {}),
+    revokeAgent: (net: string, agent: string) =>
+      call<void>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/agents/${encodeURIComponent(agent)}/revoke`, {}),
     scan: (net: string) => call<{ scans: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/scan`, {}),
     probe: (net: string, deviceId: string, mode: ProbeMode = 'quick') =>
       call<{ probes: { agent_id: string; probe_id: string; targets: number; mode: ProbeMode }[] }>(

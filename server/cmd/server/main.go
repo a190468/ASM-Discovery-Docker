@@ -123,8 +123,9 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 
 	var hub *agents.Hub
 	var agentSrv *http.Server
+	var agentPin string
 	if ac.Addr != "off" {
-		if hub, agentSrv, err = setupAgents(ac, ctrl, logger); err != nil {
+		if hub, agentSrv, agentPin, err = setupAgents(ac, ctrl, logger); err != nil {
 			return err
 		}
 		ctrl.SetHub(hub)
@@ -159,6 +160,11 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 	}
 	if hub != nil {
 		opts.Agents = hub
+		opts.Pairing = &api.PairingConfig{ServerURL: ac.AgentPublicURL, ServerPin: agentPin, Forget: hub.Forget}
+		if ac.AgentPublicURL == "" {
+			logger.Warn("agentes remotos: sem ASM_AGENT_PUBLIC_URL nem ASM_TLS_SANS, a tela Adicionar agente não " +
+				"consegue montar o endereço do servidor")
+		}
 	}
 	httpsOn := ac.HTTPSAddr != "off"
 	if !httpsOn && addr == "off" {

@@ -63,6 +63,9 @@ type agentConfig struct {
 	NVDBaseURL string
 	// KEVURL troca o endereço do catálogo KEV (ASM_KEV_URL, só para testes).
 	KEVURL string
+	// AgentPublicURL: endereço wss:// que os agentes remotos usam
+	// (ASM_AGENT_PUBLIC_URL). Vazio = wss://<1º ASM_TLS_SANS>:<ASM_AGENT_PUBLIC_PORT>.
+	AgentPublicURL string
 }
 
 func agentConfigFromEnv(getenv func(string) string) agentConfig {
@@ -84,6 +87,7 @@ func agentConfigFromEnv(getenv func(string) string) agentConfig {
 		NVDBaseURL:       getenv("ASM_NVD_BASE_URL"),
 		KEVURL:           getenv("ASM_KEV_URL"),
 	}
+	c.AgentPublicURL = agentPublicURL(getenv)
 	if c.HTTPSAddr == "" {
 		c.HTTPSAddr = defaultHTTPSAddr
 	}
@@ -120,24 +124,55 @@ type policySource interface {
 	AgentPolicy(ctx context.Context, agentID string, base proto.Policy) proto.Policy
 }
 
-func setupAgents(c agentConfig, sink agents.Sink, logger *slog.Logger) (*agents.Hub, *http.Server, error) {
+// agentPublicURL monta o endereço que vai no .env dos agentes remotos.
+func agentPublicURL(getenv func(string) string) string {
+	if u := strings.TrimSpace(getenv("ASM_AGENT_PUBLIC_URL")); u != "" {
+		if !strings.HasPrefix(u, "wss://") {
+			u = "wss://" + strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
+		}
+		return strings.TrimRight(u, "/")
+	}
+	host := ""
+	for _, s := range strings.Split(getenv("ASM_TLS_SANS"), ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			host = s
+			break
+		}
+	}
+	if host == "" {
+		return ""
+	}
+	port := strings.TrimSpace(getenv("ASM_AGENT_PUBLIC_PORT"))
+	if port == "" {
+		port = "8443"
+	}
+	return "wss://" + net.JoinHostPort(host, port)
+}
+
+func setupAgents(c agentConfig, sink agents.Sink, logger *slog.Logger) (*agents.Hub, *http.Server, string, error) {
 	pkiDir := filepath.Join(c.DataDir, "pki")
 	ca, err := crypto.LoadOrCreateCA(pkiDir)
 	if err != nil {
-		return nil, nil, fmt.Errorf("CA interna: %w", err)
+		return nil, nil, "", fmt.Errorf("CA interna: %w", err)
 	}
 	signer, err := crypto.LoadOrCreateCommandKey(c.CommandKeyFile)
 	if err != nil {
-		return nil, nil, fmt.Errorf("chave de comando: %w", err)
+		return nil, nil, "", fmt.Errorf("chave de comando: %w", err)
 	}
 	hosts := append([]string{"localhost", "127.0.0.1", "::1"}, c.SANs...)
 	serverCert, err := ca.ServerCert(filepath.Join(pkiDir, "server.key"), hosts)
 	if err != nil {
-		return nil, nil, fmt.Errorf("certificado do servidor: %w", err)
+		return nil, nil, "", fmt.Errorf("certificado do servidor: %w", err)
 	}
 	tokens := agents.NewTokens(nil)
+	// O token do bootstrap (memória, rede padrão) e os emitidos pela interface
+	// em "Adicionar agente" (banco, rede do token).
+	redeemers := agents.Redeemers{tokens}
+	if r, ok := sink.(agents.Redeemer); ok {
+		redeemers = append(redeemers, r)
+	}
 	opts := agents.Options{
-		CA: ca, Signer: signer, Tokens: tokens, Logger: logger, Sink: sink,
+		CA: ca, Signer: signer, Tokens: redeemers, Logger: logger, Sink: sink,
 		// Scan ativo: o servidor permite; quem decide é o kill-switch local
 		// (active_scan_enabled no policy.yaml do agente, padrão desligado).
 		Policy: proto.Policy{ScanIntervalSeconds: 600, ActiveScanEnabled: true},
@@ -150,7 +185,7 @@ func setupAgents(c agentConfig, sink agents.Sink, logger *slog.Logger) (*agents.
 	}
 	hub, err := agents.New(opts)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, "", err
 	}
 
 	pin := crypto.SPKIPin(serverCert.Leaf)
@@ -160,7 +195,7 @@ func setupAgents(c agentConfig, sink agents.Sink, logger *slog.Logger) (*agents.
 	if c.BootstrapDir != "" {
 		pubPEM, err := proto.MarshalPublicKeyPEM(signer.PublicKey())
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, "", err
 		}
 		files := map[string][]byte{
 			"ca.crt":        ca.CertPEM,
@@ -170,7 +205,7 @@ func setupAgents(c agentConfig, sink agents.Sink, logger *slog.Logger) (*agents.
 		}
 		for name, data := range files {
 			if err := crypto.WritePublicFile(filepath.Join(c.BootstrapDir, name), data); err != nil {
-				return nil, nil, fmt.Errorf("bootstrap %s: %w", name, err)
+				return nil, nil, "", fmt.Errorf("bootstrap %s: %w", name, err)
 			}
 		}
 		logger.Info("bootstrap do agente local publicado", "dir", c.BootstrapDir)
@@ -183,5 +218,5 @@ func setupAgents(c agentConfig, sink agents.Sink, logger *slog.Logger) (*agents.
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelDebug),
 	}
-	return hub, srv, nil
+	return hub, srv, pin, nil
 }

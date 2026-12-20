@@ -70,8 +70,9 @@ func TestTrustIsRequired(t *testing.T) {
 	if _, err := FromEnv(env(map[string]string{"ASM_COMMAND_PUBKEY_FILE": "/x", "ASM_SERVER_PIN": "abc"})); err == nil {
 		t.Error("pin sem prefixo sha256/ deveria falhar")
 	}
-	if _, err := FromEnv(env(map[string]string{"ASM_SERVER_CA_FILE": "/x"})); err == nil {
-		t.Error("sem chave de comando deveria falhar")
+	// Sem ASM_COMMAND_PUBKEY_FILE o agente usa a chave entregue no pareamento.
+	if c, err := FromEnv(env(map[string]string{"ASM_SERVER_CA_FILE": "/x"})); err != nil || c.CommandPubKeyFile != "" {
+		t.Errorf("sem chave de comando deveria aceitar (chave vem do pareamento): %+v %v", c, err)
 	}
 }
 

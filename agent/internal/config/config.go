@@ -32,6 +32,8 @@ type Config struct {
 	ServerPin    string
 
 	// CommandPubKeyFile: chave(s) Ed25519 que podem assinar comandos (PEM).
+	// Vazio = a chave que o servidor entregou no pareamento (agente remoto),
+	// guardada em DataDir/identity/command.pub.
 	CommandPubKeyFile string
 
 	// Token de pareamento de uso único. Só é lido se o agente ainda não tem
@@ -71,9 +73,6 @@ func FromEnv(getenv func(string) string) (Config, error) {
 	}
 	if c.ServerPin != "" && !strings.HasPrefix(c.ServerPin, "sha256/") {
 		return Config{}, fmt.Errorf("ASM_SERVER_PIN deve ter o formato sha256/<base64>, veio %q", c.ServerPin)
-	}
-	if c.CommandPubKeyFile == "" {
-		return Config{}, errors.New("ASM_COMMAND_PUBKEY_FILE é obrigatório: sem a chave de comando o agente não aceita nenhuma ordem")
 	}
 	return c, nil
 }

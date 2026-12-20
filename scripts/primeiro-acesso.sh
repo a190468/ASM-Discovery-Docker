@@ -11,7 +11,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 USERNAME="${1:-admin}"
-COMPOSE=(docker compose -f docker-compose.yml)
+# Servidor central (docker-compose.server.yml): ASM_COMPOSE_FILE=docker-compose.server.yml
+COMPOSE=(docker compose -f "${ASM_COMPOSE_FILE:-docker-compose.yml}")
 
 if ! "${COMPOSE[@]}" ps --status running --services 2>/dev/null | grep -qx asm-server; then
   echo "O asm-server não está rodando. Suba com: docker compose up -d" >&2

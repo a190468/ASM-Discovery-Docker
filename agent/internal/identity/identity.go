@@ -28,6 +28,9 @@ import (
 const (
 	keyFile  = "agent.key"
 	certFile = "agent.crt"
+	// CommandPubFile guarda a chave de comando recebida no pareamento (agente
+	// remoto sem ASM_COMMAND_PUBKEY_FILE). Escrita só no pareamento.
+	CommandPubFile = "command.pub"
 )
 
 // Identity é a identidade do agente.
@@ -124,6 +127,16 @@ func Enroll(ctx context.Context, client *http.Client, url, token, agentVersion, 
 	}
 	if err := writeAtomic(filepath.Join(dir, keyFile), keyPEM, 0o600); err != nil {
 		return nil, err
+	}
+	if er.CommandPubPEM != "" {
+		if _, err := proto.ParsePublicKeysPEM([]byte(er.CommandPubPEM)); err != nil {
+			return nil, fmt.Errorf("chave de comando do pareamento: %w", err)
+		}
+		// Antes do certificado: sem certificado o agente pareia de novo, então
+		// nunca fica um certificado sem a chave que veio com ele.
+		if err := writeAtomic(filepath.Join(dir, CommandPubFile), []byte(er.CommandPubPEM), 0o644); err != nil {
+			return nil, err
+		}
 	}
 	if err := writeAtomic(filepath.Join(dir, certFile), []byte(er.CertPEM), 0o644); err != nil {
 		return nil, err

@@ -108,6 +108,14 @@ func Build(events []Event) []Line {
 				text += fmt.Sprintf(": %d se aplica(m), %d provável(is), de %d CVE(s) candidata(s)", yes, likely, sent)
 			}
 			lines = append(lines, Line{At: e.At, Kind: e.Kind, Text: text})
+		case e.Kind == "active_scan":
+			// Scan ativo com Claude: New = "altas médias verificações".
+			text := "Scan ativo"
+			var high, medium, checks int
+			if n, _ := fmt.Sscanf(e.New, "%d %d %d", &high, &medium, &checks); n == 3 {
+				text += fmt.Sprintf(": %d alta(s), %d média(s), %d verificações", high, medium, checks)
+			}
+			lines = append(lines, Line{At: e.At, Kind: e.Kind, Text: text})
 		case e.Kind == "merged" && e.Field == "merged_from":
 			text := "Registros juntados"
 			if why := mergeWhyText(e.Ref); why != "" {

@@ -117,6 +117,7 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 	analyzer := setupAnalyzer(ctx, db, ac, aiSvc, auth, logger)
 	broker := control.NewBroker()
 	ctrl := control.New(engine, broker, logger)
+	activeScanner := setupActiveScanner(ctx, aiSvc, ctrl, auth, logger)
 
 	var hub *agents.Hub
 	var agentSrv *http.Server
@@ -137,20 +138,21 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 	}
 
 	opts := api.Options{
-		Version:      buildinfo.Version,
-		Commit:       buildinfo.Commit,
-		UI:           webui.FS(),
-		Logger:       logger,
-		Auth:         auth,
-		Inventory:    engine,
-		Control:      ctrl,
-		Broker:       broker,
-		CookieSecure: ac.CookieSecure,
-		TrustProxy:   ac.TrustProxy,
-		SupportEmail: ac.SupportEmail,
-		Vendors:      vend,
-		AI:           aiSvc,
-		Analyzer:     analyzer,
+		Version:       buildinfo.Version,
+		Commit:        buildinfo.Commit,
+		UI:            webui.FS(),
+		Logger:        logger,
+		Auth:          auth,
+		Inventory:     engine,
+		Control:       ctrl,
+		Broker:        broker,
+		CookieSecure:  ac.CookieSecure,
+		TrustProxy:    ac.TrustProxy,
+		SupportEmail:  ac.SupportEmail,
+		Vendors:       vend,
+		AI:            aiSvc,
+		Analyzer:      analyzer,
+		ActiveScanner: activeScanner,
 	}
 	if hub != nil {
 		opts.Agents = hub

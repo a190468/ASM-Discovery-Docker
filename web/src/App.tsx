@@ -22,6 +22,7 @@ import { ExportDialog } from './components/ExportDialog';
 import { VendorsDialog } from './components/VendorsDialog';
 import { AISettingsDialog } from './components/AISettingsDialog';
 import { UsageDialog } from './components/UsageDialog';
+import { ActiveScanDialog } from './components/ActiveScanDialog';
 import { AnalysisDialog } from './components/AnalysisDialog';
 import { ProbeDialog } from './components/ProbeDialog';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
@@ -136,6 +137,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [vendorsOpen, setVendorsOpen] = useState(false);
   const [usageOpen, setUsageOpen] = useState(false);
   const [analyzing, setAnalyzing] = useState<string | null>(null);
+  const [activeScan, setActiveScan] = useState<string | null>(null);
+  const [activeKey, setActiveKey] = useState(0);
   const [vendorsFailed, setVendorsFailed] = useState(false);
   const [csvFormat, setCsvFormat] = useState<CsvFormat>('excel');
   const [riskChecking, setRiskChecking] = useState(false);
@@ -259,6 +262,10 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
     true,
     (e: LiveEvent) => {
       if (e.network_id !== networkId) return;
+      if (e.type === 'active_scan') {
+        setActiveKey((k) => k + 1);
+        return;
+      }
       if (e.type === 'isolation_finished') {
         setGuestBusy(false);
         setRiskKey((k) => k + 1);
@@ -313,6 +320,20 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
       return;
     }
     setAnalyzing(id);
+  }
+
+  /** Scan ativo com Claude: mesmo caminho do Analisar (aparelho selecionado e papel certo). */
+  function activeScanOpen(id: string | null) {
+    setNotice(null);
+    if (!network?.can.includes('active_scan.run')) {
+      setNotice(t('O seu papel nesta rede não permite o Scan ativo.'));
+      return;
+    }
+    if (!id || !devices.some((d) => d.id === id)) {
+      setNotice(t('Selecione um aparelho na lista e clique em Scan ativo de novo.'));
+      return;
+    }
+    setActiveScan(id);
   }
 
   function openItem(item: TopBarItem) {
@@ -424,6 +445,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
           else if (a === 'consumo') setUsageOpen(true);
           else if (a === 'analisar') analyze(selected);
           else if (a === 'probe') setProbeOpen(true);
+          else if (a === 'scan') activeScanOpen(selected);
           else setVendorsOpen(true);
         }}
         total={total}
@@ -527,6 +549,25 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               setOpen('ajustes');
             }}
             onSaved={() => setRefreshKey((k) => k + 1)}
+          />
+        )}
+        {activeScan && (
+          <ActiveScanDialog
+            api={api}
+            deviceId={activeScan}
+            deviceName={(() => {
+              const d = devices.find((x) => x.id === activeScan);
+              return d ? displayName(d, lang).text : '';
+            })()}
+            liveKey={activeKey}
+            onClose={() => {
+              setActiveScan(null);
+              setRefreshKey((k) => k + 1);
+            }}
+            onOpenSettings={() => {
+              setActiveScan(null);
+              setOpen('ajustes');
+            }}
           />
         )}
         {usageOpen && <UsageDialog api={api} networks={networks} networkId={networkId} onClose={() => setUsageOpen(false)} />}
@@ -702,6 +743,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               csvFormat={csvFormat}
               onCsvFormat={rememberCsvFormat}
               onAnalyze={network.can.includes('ai.analyze') ? () => analyze(selected) : undefined}
+              onActiveScan={network.can.includes('active_scan.run') ? () => activeScanOpen(selected) : undefined}
             />
           )}
         </main>

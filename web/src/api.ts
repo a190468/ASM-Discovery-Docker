@@ -1,7 +1,15 @@
 /** Cliente da API do asm-server. A sessão vai no cookie HttpOnly (same-origin). */
 
 export type Role = 'admin' | 'technician' | 'viewer';
-export type Action = 'network.view' | 'scan.run' | 'devices.approve' | 'network.manage' | 'internet.consent' | 'guide.run' | 'ai.analyze';
+export type Action =
+  | 'network.view'
+  | 'scan.run'
+  | 'devices.approve'
+  | 'network.manage'
+  | 'internet.consent'
+  | 'guide.run'
+  | 'ai.analyze'
+  | 'active_scan.run';
 
 export interface User {
   id: string;
@@ -158,8 +166,11 @@ export interface LiveEvent {
     | 'router_check_finished'
     | 'risk_check_started'
     | 'risk_check_finished'
-    | 'internet_check_finished';
+    | 'internet_check_finished'
+    | 'active_scan';
   network_id: string;
+  /** Em active_scan: o aparelho cujo Scan ativo mudou. */
+  device_id?: string;
   agent_id?: string;
   scan_id?: string;
   probe_id?: string;
@@ -675,6 +686,53 @@ export interface AnalysisSession {
   result?: AIResult;
 }
 
+/** Scan ativo com Claude (GET /api/devices/{id}/active-scan). */
+export interface ActiveFinding {
+  title: string;
+  severity: 'alta' | 'media' | 'baixa' | 'info';
+  evidence: string;
+  plain_explanation: string;
+  recommendation: string;
+}
+
+export interface ActiveReport {
+  summary: string;
+  findings: ActiveFinding[];
+  not_verified: string[];
+  high: number;
+  medium: number;
+  checks: number;
+  served_model: string;
+  cost_usd: number;
+  analysis_id: number;
+  saved: boolean;
+}
+
+export interface ActiveRun {
+  id: string;
+  state: 'running' | 'done' | 'stopped';
+  device_id: string;
+  device_name: string;
+  started_at: string;
+  step: string;
+  checks: number;
+  max_checks: number;
+  turns: number;
+  cost_usd: number;
+  log: { at: string; kind: 'sent' | 'claude' | 'info' | 'error'; text: string }[];
+  error?: string;
+  report?: ActiveReport;
+}
+
+export interface ActiveScanState {
+  blocker: '' | 'not_private' | 'is_agent' | 'ai_off' | 'no_agent' | 'kill_switch';
+  ip: string;
+  agent?: { agent_id: string; hostname?: string; connected: boolean; active_scan_enabled: boolean; last_rejection?: string };
+  ai_ready: boolean;
+  can_run: boolean;
+  run: ActiveRun | null;
+}
+
 /** Análise gravada (GET /api/devices/{id}/analyses e /api/analyses/{id}). */
 export interface SavedAnalysis {
   id: number;
@@ -853,6 +911,10 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     sendAnalysis: (sid: string, level: AILevelID, text: string) =>
       call<AnalysisSession>(fetchFn, 'POST', `/api/ai/analyses/${encodeURIComponent(sid)}/send`, { level, text }),
     cancelAnalysis: (sid: string) => call<void>(fetchFn, 'DELETE', `/api/ai/analyses/${encodeURIComponent(sid)}`, {}),
+    activeScan: (deviceId: string) => call<ActiveScanState>(fetchFn, 'GET', `/api/devices/${encodeURIComponent(deviceId)}/active-scan`),
+    startActiveScan: (deviceId: string, lang: string) =>
+      call<ActiveRun>(fetchFn, 'POST', `/api/devices/${encodeURIComponent(deviceId)}/active-scan`, { lang, authorized: true }),
+    stopActiveScan: (deviceId: string) => call<void>(fetchFn, 'POST', `/api/devices/${encodeURIComponent(deviceId)}/active-scan/stop`, {}),
     deviceAnalyses: (deviceId: string) => call<SavedAnalysis[]>(fetchFn, 'GET', `/api/devices/${encodeURIComponent(deviceId)}/analyses`),
     savedAnalysis: (id: number) => call<SavedAnalysis>(fetchFn, 'GET', `/api/analyses/${id}`),
     rejectMerge: (net: string, a: string, b: string) =>

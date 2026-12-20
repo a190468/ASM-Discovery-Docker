@@ -67,6 +67,9 @@ const (
 	// ActionAnalyze: Analisar aparelho com Claude (manda à Anthropic o texto
 	// revisado). Admin e técnico da rede (Marco 5).
 	ActionAnalyze Action = "ai.analyze"
+	// ActionActiveScan: Scan ativo com Claude (o agente conecta no aparelho).
+	// Admin e técnico da rede (Marco 5).
+	ActionActiveScan Action = "active_scan.run"
 )
 
 // Allows diz se o papel permite a ação.
@@ -74,7 +77,7 @@ func (r Role) Allows(a Action) bool {
 	switch a {
 	case ActionViewNetwork:
 		return r.Valid()
-	case ActionRunScan, ActionGuide, ActionAnalyze:
+	case ActionRunScan, ActionGuide, ActionAnalyze, ActionActiveScan:
 		return r == RoleAdmin || r == RoleTechnician
 	case ActionApproveDevices, ActionManageNetwork, ActionInternetConsent:
 		return r == RoleAdmin

@@ -17,10 +17,11 @@ import ic_roteador from '../assets/sidebar/roteador.png';
 import ic_isolamento from '../assets/sidebar/isolamento.png';
 import ic_guia from '../assets/sidebar/guia.png';
 import ic_consumo from '../assets/sidebar/consumo.png';
+import ic_usuarios from '../assets/sidebar/usuarios.png';
 import appIcon from '../assets/sidebar/app.png';
 import sparkle from '../assets/sidebar/sparkle.png';
 
-export type View = 'aparelhos' | 'indicadores' | 'historico' | 'autorizados' | 'riscos' | 'roteador' | 'isolamento' | 'comparar' | 'guia';
+export type View = 'aparelhos' | 'indicadores' | 'historico' | 'autorizados' | 'riscos' | 'roteador' | 'isolamento' | 'comparar' | 'guia' | 'usuarios';
 
 /** Itens do SidebarView.Layout do v0.8.5. Os demais chegam nos próximos PRs. */
 const layout: string[] = [
@@ -45,6 +46,8 @@ const layout: string[] = [
   'S|CONSUMO|',
   'I|consumo|Consumo API',
 ];
+/** Seção só do dono do servidor (não existia na v0.8.5, que era monousuário). */
+const ownerLayout: string[] = ['S|ADMINISTRAÇÃO|', 'I|usuarios|Usuários e acesso'];
 const enabled = new Set<string>([
   'aparelhos',
   'indicadores',
@@ -57,6 +60,7 @@ const enabled = new Set<string>([
   'comparar',
   'guia',
   'scan',
+  'usuarios',
 ]);
 /** Itens que abrem uma janela em vez de trocar a tela. */
 export type SidebarAction = 'exportar' | 'oui' | 'consumo' | 'analisar' | 'probe' | 'scan';
@@ -79,6 +83,7 @@ const icons: Record<string, string> = {
   isolamento: ic_isolamento,
   guia: ic_guia,
   consumo: ic_consumo,
+  usuarios: ic_usuarios,
 };
 
 interface Props {
@@ -100,6 +105,8 @@ interface Props {
   lastScanAt?: string;
   /** Interruptor de repetição da rede; false mostra "Pausado". */
   autoScan?: boolean;
+  /** Dono do servidor: mostra a seção Administração (Usuários e acesso). */
+  isOwner?: boolean;
 }
 
 /**
@@ -121,6 +128,7 @@ export function Sidebar({
   vendorsFailed = false,
   lastScanAt,
   autoScan = true,
+  isOwner = false,
 }: Props) {
   const { t, lang } = useLang();
   const monitoring = agents.some((a) => a.connected);
@@ -137,7 +145,7 @@ export function Sidebar({
         </div>
       </div>
       <ul className="flex-1 overflow-y-auto pb-3">
-        {layout.map((entry, i) => {
+        {(isOwner ? [...layout, ...ownerLayout] : layout).map((entry, i) => {
           const [kind, key, mark] = entry.split('|');
           if (kind === 'S') {
             return (

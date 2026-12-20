@@ -47,6 +47,10 @@ func (a *app) authed(next http.HandlerFunc) http.HandlerFunc {
 			a.internal(w, "autenticar sessão", err)
 			return
 		}
+		if p.MustChangePassword && !passwordChangeAllowed[r.Method+" "+r.URL.Path] {
+			writeError(w, http.StatusForbidden, "password_change_required")
+			return
+		}
 		next(w, r.WithContext(context.WithValue(r.Context(), principalKey, p)))
 	}
 }

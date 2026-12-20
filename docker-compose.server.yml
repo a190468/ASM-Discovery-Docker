@@ -1,0 +1,58 @@
+# Servidor central (Marco 2): só o asm-server, para receber agentes remotos de
+# vários locais. Ver docs/ARCHITECTURE.md §6.7.
+#
+#   docker compose -f docker-compose.server.yml up -d --build
+#   ASM_COMPOSE_FILE=docker-compose.server.yml scripts/primeiro-acesso.sh   # cria o administrador
+#
+# No arquivo .env ao lado deste:
+#   ASM_TLS_SANS=asm.exemplo.com.br,203.0.113.10   nomes/IPs que navegador e agentes usam
+#   ASM_AGENT_PUBLIC_URL=wss://asm.exemplo.com.br:8443   (opcional; padrão: 1º SAN + porta)
+#
+# A porta dos agentes (8443) fica aberta em todas as interfaces e precisa
+# chegar ao servidor SEM proxy que termine o TLS: os agentes usam mTLS e
+# conferem o pin da chave deste servidor. Num proxy reverso, use passagem TCP
+# (Caddy layer4, Traefik TCP router com tls.passthrough, HAProxy mode tcp). A
+# interface web (443) pode ficar atrás de um proxy HTTPS comum.
+#
+# Para ter também um agente neste mesmo host, use o docker-compose.yml
+# (standalone) em vez deste arquivo.
+
+name: asm-discovery
+
+services:
+  asm-server:
+    image: ghcr.io/a190468/asm-server:${ASM_VERSION:-dev}
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      args:
+        VERSION: ${ASM_VERSION:-dev}
+        COMMIT: ${ASM_COMMIT:-unknown}
+    restart: unless-stopped
+    ports:
+      - "${ASM_HTTPS_PORT:-443}:9443"
+      - "${ASM_HTTP_PORT:-80}:8080"
+      # Agentes remotos: aberta de propósito.
+      - "${ASM_AGENT_BIND:-0.0.0.0}:${ASM_AGENT_PORT:-8443}:8443"
+    environment:
+      ASM_LOG_LEVEL: ${ASM_LOG_LEVEL:-info}
+      ASM_TLS_SANS: ${ASM_TLS_SANS:?defina ASM_TLS_SANS no .env (nome ou IP público do servidor)}
+      ASM_AGENT_PUBLIC_URL: ${ASM_AGENT_PUBLIC_URL:-}
+      ASM_AGENT_PUBLIC_PORT: ${ASM_AGENT_PORT:-8443}
+      ASM_HTTPS_PUBLIC_PORT: ${ASM_HTTPS_PORT:-443}
+      ASM_SUPPORT_EMAIL: ${ASM_SUPPORT_EMAIL:-}
+      TZ: ${TZ:-America/Sao_Paulo}
+      ASM_MASTER_KEY_FILE: ${ASM_MASTER_KEY_FILE:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      # CA interna, chave de comando e banco. Faça backup: perder este volume
+      # obriga a parear todos os agentes de novo.
+      - asm-server-data:/var/lib/asm-server
+      - ./deploy/server/tls:/etc/asm-server/tls:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  asm-server-data:

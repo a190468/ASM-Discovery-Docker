@@ -218,9 +218,14 @@ type EnrollRequest struct {
 }
 
 // EnrollResponse devolve o agent_id (também o CN do certificado) e o certificado.
+// CommandPubPEM (opcional) leva a chave pública de comando: o agente remoto que
+// não recebeu ASM_COMMAND_PUBKEY_FILE guarda essa chave junto da identidade. O
+// canal do pareamento já autentica o servidor pelo pin (ou pela CA), então a
+// chave chega com a mesma confiança do pin, e o agente nunca a troca depois.
 type EnrollResponse struct {
-	AgentID string `json:"agent_id"`
-	CertPEM string `json:"cert_pem"`
+	AgentID       string `json:"agent_id"`
+	CertPEM       string `json:"cert_pem"`
+	CommandPubPEM string `json:"command_pub_pem,omitempty"`
 }
 
 // ScanResult é o Result.Data de kind=scan (SCAN_RESULT em ARCHITECTURE.md §4.1).

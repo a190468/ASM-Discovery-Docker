@@ -25,6 +25,7 @@ import { UsageDialog } from './components/UsageDialog';
 import { ActiveScanDialog } from './components/ActiveScanDialog';
 import { AnalysisDialog } from './components/AnalysisDialog';
 import { ProbeDialog } from './components/ProbeDialog';
+import { AgentsDialog } from './components/AgentsDialog';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
 import { applyFont } from './fonts';
 import { DeviceList } from './components/DeviceList';
@@ -120,6 +121,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
   const [networkId, setNetworkId] = useState(me.networks[0]?.id ?? '');
   const network = networks.find((n) => n.id === networkId);
   const [renaming, setRenaming] = useState(false);
+  const [agentsOpen, setAgentsOpen] = useState(false);
   const [view, setView] = useState<View>('aparelhos');
   const [devices, setDevices] = useState<Device[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -486,6 +488,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
             onItem={openItem}
             networks={networks}
             onRenameNetwork={() => setRenaming(true)}
+            onAgents={() => setAgentsOpen(true)}
             networkId={networkId}
             onNetwork={(id) => {
               setNetworkId(id);
@@ -536,6 +539,9 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: () => void })
               setRenaming(false);
             }}
           />
+        )}
+        {agentsOpen && network && (
+          <AgentsDialog api={api} networkId={network.id} networkName={networkLabel(network, lang)} onClose={() => setAgentsOpen(false)} />
         )}
         {open === 'ajustes' && <AISettingsDialog api={api} onClose={() => setOpen(null)} onChanged={() => undefined} />}
         {probeOpen && (

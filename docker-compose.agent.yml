@@ -1,0 +1,57 @@
+# Agente remoto (Marco 2): só o asm-agent, num host Linux na rede do cliente,
+# falando com um asm-server central. Ver docs/ARCHITECTURE.md §6.7.
+#
+#   1. Na interface do servidor: menu da rede > "Agentes deste local…" >
+#      "Adicionar agente". Salve o texto gerado como .env.agent nesta pasta.
+#   2. docker compose -f docker-compose.agent.yml --env-file .env.agent up -d --build
+#
+# O .env.agent traz três valores:
+#   ASM_SERVER_URL     wss://<servidor>:8443 (porta dos agentes do servidor)
+#   ASM_SERVER_PIN     pin da chave do servidor: o agente só conversa com ele
+#   ASM_PAIRING_TOKEN  convite de uso único, com prazo, que diz o local
+# No primeiro contato o agente troca o convite por um certificado próprio e
+# recebe a chave que assina os comandos; os dois ficam no volume asm-agent-data.
+# Depois disso o convite não serve para mais nada. Para parear de novo (agente
+# removido na interface, servidor reinstalado), apague o volume e use um
+# convite novo: docker compose -f docker-compose.agent.yml down -v
+#
+# O agente precisa de acesso L2 real: host Linux ligado na rede (bare metal, VM
+# em bridge ou Raspberry Pi). Docker Desktop no macOS/Windows não enxerga a LAN.
+
+name: asm-agent
+
+services:
+  asm-agent:
+    image: ghcr.io/a190468/asm-agent:${ASM_VERSION:-dev}
+    build:
+      context: .
+      dockerfile: agent/Dockerfile
+      args:
+        VERSION: ${ASM_VERSION:-dev}
+        COMMIT: ${ASM_COMMIT:-unknown}
+    restart: unless-stopped
+    network_mode: host
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      ASM_SERVER_URL: ${ASM_SERVER_URL:?defina ASM_SERVER_URL no .env.agent (gerado em Agentes deste local)}
+      ASM_SERVER_PIN: ${ASM_SERVER_PIN:?defina ASM_SERVER_PIN no .env.agent (gerado em Agentes deste local)}
+      ASM_PAIRING_TOKEN: ${ASM_PAIRING_TOKEN:-}
+      ASM_LOG_LEVEL: ${ASM_LOG_LEVEL:-info}
+    volumes:
+      # Identidade mTLS, chave de comando recebida no pareamento, buffer de
+      # resultados sem ACK (o agente segue varrendo sem link) e estado UDP.
+      - asm-agent-data:/var/lib/asm-agent
+      # Política local: edite deploy/agent/policy.yaml neste host. O servidor
+      # pode restringir o que está ali, nunca ampliar.
+      - ./deploy/agent/policy.yaml:/etc/asm-agent/policy.yaml:ro
+      # DNS real do host com systemd-resolved (ver docker-compose.yml).
+      - ${ASM_RESOLVED_DIR:-./deploy/agent/sem-systemd-resolved}:/run/systemd/resolve:ro
+
+volumes:
+  asm-agent-data:

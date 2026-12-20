@@ -421,9 +421,19 @@ func (c *Control) AgentActivity(ctx context.Context, agentID string) {
 	c.agentStatus(ctx, agentID)
 }
 
-// AgentEnrolled implementa agents.Sink.
-func (c *Control) AgentEnrolled(ctx context.Context, id, hostname, version, sourceIP string) error {
-	return c.engine.AgentEnrolled(ctx, id, hostname, version, sourceIP)
+// AgentPaired implementa agents.Sink.
+func (c *Control) AgentPaired(ctx context.Context, id, networkID, hostname, version, sourceIP string) error {
+	return c.engine.AgentEnrolledIn(ctx, id, networkID, hostname, version, sourceIP)
+}
+
+// Redeem consome um token de pareamento emitido pela interface (agents.Redeemer).
+func (c *Control) Redeem(ctx context.Context, tok, agentID string) (string, bool, error) {
+	return c.engine.RedeemPairingToken(ctx, tok, agentID)
+}
+
+// AgentRevoked diz se o agente foi removido pela interface (agents.RevocationSink).
+func (c *Control) AgentRevoked(ctx context.Context, id string) (bool, error) {
+	return c.engine.AgentRevoked(ctx, id)
 }
 
 // AgentConnected implementa agents.Sink.

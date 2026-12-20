@@ -188,6 +188,31 @@ A instalação (`make up`) também baixa as imagens base (`docker.io`, `gcr.io`)
 dependências de build (`proxy.golang.org`, `registry.npmjs.org`). Depois de instalado, o
 produto não precisa mais delas.
 
+## Servidor central e agentes remotos (vários locais)
+
+Para atender vários clientes de um lugar só, suba só o servidor num host que os
+clientes alcancem e ponha um agente em cada local.
+
+1. No servidor, crie o `.env` com `ASM_TLS_SANS=<nome ou IP público>` e rode
+   `docker compose -f docker-compose.server.yml up -d --build`. Crie o
+   administrador com `ASM_COMPOSE_FILE=docker-compose.server.yml scripts/primeiro-acesso.sh`.
+2. Libere a porta dos agentes (8443) no firewall. Ela precisa chegar ao servidor
+   **sem proxy que termine o TLS**: os agentes usam mTLS e conferem o pin da chave
+   do servidor. Atrás de um proxy reverso, use passagem TCP. O endereço que vai
+   para os agentes é `wss://<1º ASM_TLS_SANS>:8443`; troque com `ASM_AGENT_PUBLIC_URL`.
+3. Na interface, abra o menu da rede > **Agentes deste local…** > **Adicionar
+   agente**. A tela gera um convite de uso único (vence em 1 hora, 24 horas ou
+   7 dias) já dentro do arquivo `.env.agent` e mostra os passos.
+4. No computador Linux do cliente: clone este repositório, salve o `.env.agent`
+   na pasta e rode
+   `docker compose -f docker-compose.agent.yml --env-file .env.agent up -d --build`.
+
+O agente entra no local do convite, guarda o próprio certificado e a chave que
+assina os comandos no volume `asm-agent-data`, e o convite deixa de valer. Em
+**Remover…** o agente para de conectar na hora; os aparelhos e o histórico ficam.
+Para ele voltar, apague o volume (`docker compose -f docker-compose.agent.yml down -v`)
+e use um convite novo.
+
 ## Desenvolvimento
 
 Veja [CONTRIBUTING.md](CONTRIBUTING.md) para o fluxo de PR, a Definition of Done e os

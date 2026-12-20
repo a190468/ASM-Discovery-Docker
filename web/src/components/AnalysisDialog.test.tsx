@@ -236,4 +236,21 @@ describe('AnalysisDialog', () => {
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('meu texto CVE-2023-1111');
     expect(screen.getByRole('radio', { name: /Profunda/ })).toHaveAttribute('aria-checked', 'true');
   });
+
+  it('aparelho sem modelo (listas nulas do servidor) não derruba a tela', async () => {
+    const bare = { ...session, queries: null, notes: null, known: null } as unknown as AnalysisSession;
+    const { api } = fetcher((c) => {
+      if (c.url.endsWith('/api/ai/settings')) return json(settings);
+      if (c.url.endsWith('/analysis')) return json(bare);
+      if (c.url.endsWith('/api/ai/analyses/s1')) return json({ ...ready, queries: null, candidates: 0, notes: ['Sem modelo nem software identificado: não houve busca no NVD.'] });
+    });
+    render(
+      <LangProvider initial="en">
+        <AnalysisDialog api={api} deviceId="d1" deviceName="Router" onClose={() => undefined} />
+      </LangProvider>,
+    );
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('analysis-step').textContent).toContain('Sem modelo nem software'), { timeout: 3000 });
+  });
 });
+

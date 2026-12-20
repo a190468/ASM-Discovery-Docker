@@ -45,6 +45,25 @@ export function privateWarning(text: string, known: string[], pt: boolean): stri
   return '';
 }
 
+/** O servidor em Go manda lista vazia como null; a tela sempre recebe listas. */
+export function normalize(v: AnalysisSession): AnalysisSession {
+  const r = v.result;
+  return {
+    ...v,
+    queries: v.queries ?? [],
+    notes: v.notes ?? [],
+    dossier: v.dossier ?? [],
+    known: v.known ?? [],
+    result: r && {
+      ...r,
+      findings: r.findings ?? [],
+      general_recommendations: r.general_recommendations ?? [],
+      not_verified: r.not_verified ?? [],
+      dropped: r.dropped ?? [],
+    },
+  };
+}
+
 function bytesOf(s: string): number {
   return new TextEncoder().encode(s).length;
 }
@@ -126,7 +145,7 @@ export function AnalysisDialog({
           return;
         }
         sid.current = v.id;
-        setS(v);
+        setS(normalize(v));
         setLevel(v.level);
       })
       .catch((e: unknown) => {
@@ -150,7 +169,7 @@ export function AnalysisDialog({
     const id = window.setTimeout(() => {
       api
         .analysisSession(s.id)
-        .then(setS)
+        .then((v) => setS(normalize(v)))
         .catch(() => setErr(t('Não consegui falar com o servidor.')));
     }, 1000);
     return () => window.clearTimeout(id);
@@ -199,7 +218,7 @@ export function AnalysisDialog({
     api
       .sendAnalysis(s.id, level, text)
       .then((v) => {
-        setS(v);
+        setS(normalize(v));
         setReview(false);
       })
       .catch((e: unknown) => {

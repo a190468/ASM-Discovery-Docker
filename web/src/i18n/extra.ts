@@ -204,16 +204,42 @@ export const extra: Record<string, string> = {
     'Loading…',
   'Ajuda: o que significa cada indicador':
     'Help: what each indicator means',
-  ' visitas (dias em que o agente olhou esta rede)':
-    ' visits (days when the agent looked at this network)',
+  ' semanas, de segunda a domingo (a azul é a mais recente)':
+    ' weeks, Monday to Sunday (blue is the latest)',
   'na meta':
     'on target',
-  'quase lá ou igual à visita anterior':
-    'almost there or same as the previous visit',
+  'quase lá ou igual à semana passada':
+    'almost there or same as last week',
   'fora da meta, precisa agir':
     'off target, needs action',
-  'sem dado ainda (primeira visita)':
-    'no data yet (first visit)',
+  'sem dado ainda (primeira semana)':
+    'no data yet (first week)',
+  'a semana passada':
+    'last week',
+  'a semana de ':
+    'the week of ',
+  'Ainda não há dados nesta rede':
+    'No data on this network yet',
+  'Primeira semana desta rede':
+    'First week of this network',
+  ' A comparação começa na semana que vem.':
+    ' The comparison starts next week.',
+  ' Na semana, resolvidos: ':
+    ' This week, fixed: ',
+  'Nesta semana apareceram mais achados do que foram resolvidos. Veja os novos na Central de riscos.':
+    'This week more findings appeared than were fixed. See the new ones in the Risk center.',
+  'Nada a fazer agora. Na semana que vem, confira se continua assim.':
+    'Nothing to do now. Next week, check that it stays this way.',
+  ' · semana de ':
+    ' · week of ',
+  ' (em andamento)':
+    ' (in progress)',
+  ' · última semana com dados: ':
+    ' · last week with data: ',
+  ' dia com foto':
+    ' day with a snapshot',
+  ' dias com foto':
+    ' days with a snapshot',
   ' está ligada, mas sem IP':
     ' is up, but has no IP',
   ' não deu para alcançar a rede principal. Aparelho fora do ar no último scan não entra na conta.':

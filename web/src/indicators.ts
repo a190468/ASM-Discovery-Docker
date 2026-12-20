@@ -3,7 +3,9 @@ import type { KPIVisit } from './api';
 /**
  * Regras do painel Indicadores (IndicatorsWindow do v0.8.5): semáforo de cada
  * indicador, textos dos cartões, veredito e linhas de "O que fazer". O
- * servidor só manda as fotos das visitas; tudo o que é cor e texto fica aqui.
+ * servidor manda uma foto por semana (segunda a domingo); a "visita" do
+ * original virou a semana, porque o agente olha a rede todo dia. Tudo o que é
+ * cor e texto fica aqui.
  */
 
 /** 0 = sem dado (cinza), 1 = verde, 2 = amarelo, 3 = vermelho. */
@@ -23,6 +25,24 @@ type T = (s: string) => string;
 export function dayLabel(day: string): string {
   if (day.length < 10) return day;
   return day.slice(8, 10) + '/' + day.slice(5, 7);
+}
+
+/** Semana "dd/mm–dd/mm". */
+export function weekLabel(v: KPIVisit): string {
+  return dayLabel(v.week_start) + '–' + dayLabel(v.week_end);
+}
+
+/** "AAAA-MM-DD" + 7 dias. */
+function nextWeek(day: string): string {
+  const d = new Date(day + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + 7);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Desde quando o veredito compara: "a semana passada" ou "a semana de dd/mm". */
+export function sinceLabel(prev: KPIVisit, cur: KPIVisit, t: T): string {
+  if (nextWeek(prev.week_start) === cur.week_start) return t('a semana passada');
+  return t('a semana de ') + dayLabel(prev.week_start);
 }
 
 /** Novos sem contar os que só vieram de checagem nova de uma versão nova do app. */
@@ -166,7 +186,7 @@ export function verdict(visits: KPIVisit[], t: T): Verdict {
   const cur = visits[visits.length - 1];
   if (!cur) {
     return {
-      title: t('Ainda não há visitas nesta rede'),
+      title: t('Ainda não há dados nesta rede'),
       detail: t('Faça uma varredura e rode a Central de riscos para os indicadores aparecerem.'),
       kind: 0,
     };
@@ -174,9 +194,9 @@ export function verdict(visits: KPIVisit[], t: T): Verdict {
   const head = ok + t(' de 5 indicadores na meta.');
   const prev = visits.length > 1 ? visits[visits.length - 2] : undefined;
   if (!prev) {
-    return { title: t('Primeira visita desta rede'), detail: head + t(' A comparação começa na próxima visita.'), kind: 0 };
+    return { title: t('Primeira semana desta rede'), detail: head + t(' A comparação começa na semana que vem.'), kind: 0 };
   }
-  const since = dayLabel(prev.day);
+  const since = sinceLabel(prev, cur, t);
   const c = cur.points;
   const p = prev.points;
   let title: string;
@@ -197,7 +217,7 @@ export function verdict(visits: KPIVisit[], t: T): Verdict {
   let detail = head + t(' Pontos de risco: de ') + p + t(' para ') + c + '.';
   const r = cur.resolved;
   const n = newAdj(cur);
-  if (r >= 0 && n >= 0) detail += t(' Resolvidos: ') + r + t(', novos: ') + n + '.';
+  if (r >= 0 && n >= 0) detail += t(' Na semana, resolvidos: ') + r + t(', novos: ') + n + '.';
   if (out.length > 0) detail += t(' Fora da meta: ') + out.join(', ') + '.';
   return { title, detail, kind };
 }
@@ -244,7 +264,7 @@ export function todo(visits: KPIVisit[], t: T): TodoRow[] {
   if (sr >= 2) {
     rows.push({
       title: t('Resolvidos × novos abaixo da meta'),
-      text: t('Apareceram mais achados do que foram resolvidos desde a visita anterior. Veja os novos na Central de riscos.'),
+      text: t('Nesta semana apareceram mais achados do que foram resolvidos. Veja os novos na Central de riscos.'),
       action: 'riscos',
       status: sr,
     });
@@ -261,7 +281,7 @@ export function todo(visits: KPIVisit[], t: T): TodoRow[] {
   if (rows.length === 0) {
     rows.push({
       title: t('Tudo na meta'),
-      text: t('Nada a fazer agora. Na próxima visita, confira se continua assim.'),
+      text: t('Nada a fazer agora. Na semana que vem, confira se continua assim.'),
       action: '',
       status: 1,
     });

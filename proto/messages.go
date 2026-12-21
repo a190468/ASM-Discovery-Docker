@@ -204,6 +204,11 @@ func Negotiate(agentMin, agentMax, serverMin, serverMax int) (int, bool) {
 // EnrollPath é a rota HTTPS de pareamento no listener de agentes do servidor.
 const EnrollPath = "/v1/enroll"
 
+// RenewPath é a rota HTTPS de renovação do certificado do agente, no mesmo
+// listener. Não tem corpo: o certificado de cliente ainda válido diz quem é o
+// agente e prova a posse da chave.
+const RenewPath = "/v1/renew"
+
 // AgentWSPath é a rota do WebSocket de agentes (exige certificado de cliente).
 const AgentWSPath = "/ws/agent"
 
@@ -226,6 +231,13 @@ type EnrollResponse struct {
 	AgentID       string `json:"agent_id"`
 	CertPEM       string `json:"cert_pem"`
 	CommandPubPEM string `json:"command_pub_pem,omitempty"`
+}
+
+// RenewResponse devolve o certificado novo, para o mesmo agent_id e a mesma
+// chave do certificado apresentado.
+type RenewResponse struct {
+	AgentID string `json:"agent_id"`
+	CertPEM string `json:"cert_pem"`
 }
 
 // ScanResult é o Result.Data de kind=scan (SCAN_RESULT em ARCHITECTURE.md §4.1).

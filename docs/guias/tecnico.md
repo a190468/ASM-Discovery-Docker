@@ -154,6 +154,12 @@ Os agentes reconectam sozinhos, porque a CA e a chave são as mesmas.
   aparelhos e o histórico ficam. No host do agente: `docker compose -f docker-compose.agent.yml down -v`.
 - **Parear de novo** (servidor reinstalado sem backup, agente removido): no host do agente,
   `docker compose -f docker-compose.agent.yml down -v`, gere um convite novo e suba de novo.
+- **Certificado do agente:** vale 365 dias e se renova sozinho, a partir de uns 4 meses antes
+  de vencer. Não precisa fazer nada, desde que o agente e o servidor estejam atualizados e o
+  agente consiga falar com o servidor nesse período. Se o agente ficar desligado até o
+  certificado vencer, o log dele diz *o certificado do agente venceu*: pareie de novo.
+- **Host do agente roubado ou copiado:** use **Remover…** na hora. O certificado se renova,
+  então não conte com o vencimento para cortar o acesso.
 - **Mudar o que o agente pode tocar:** edite `deploy/agent/policy.yaml` no host do agente e
   rode `docker compose -f docker-compose.agent.yml restart`. O servidor não consegue ampliar
   essa política.

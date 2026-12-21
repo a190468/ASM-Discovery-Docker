@@ -195,10 +195,11 @@ func (h *Hub) TLSConfig(serverCert tls.Certificate) *tls.Config {
 	}
 }
 
-// Handler atende POST /v1/enroll e GET /ws/agent no listener de agentes.
+// Handler atende POST /v1/enroll, POST /v1/renew e GET /ws/agent no listener de agentes.
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+proto.EnrollPath, h.enroll)
+	mux.HandleFunc("POST "+proto.RenewPath, h.renew)
 	mux.HandleFunc("GET "+proto.AgentWSPath, h.serveWS)
 	return mux
 }
@@ -238,27 +239,56 @@ func (h *Hub) enroll(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(proto.EnrollResponse{AgentID: id, CertPEM: string(certPEM), CommandPubPEM: h.commandPub})
 }
 
-func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request) {
-	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
-		http.Error(w, "certificado de cliente obrigatório", http.StatusUnauthorized)
+// renew emite um certificado novo para o agente que apresenta o atual. A chave
+// é a mesma: a renovação nunca passa a identidade para outra chave.
+func (h *Hub) renew(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.authAgent(w, r)
+	if !ok {
 		return
 	}
-	id := r.TLS.VerifiedChains[0][0].Subject.CommonName
+	cur := r.TLS.VerifiedChains[0][0]
+	certPEM, err := h.o.CA.SignAgentKey(cur.PublicKey, id, h.o.Now())
+	if err != nil {
+		h.o.Logger.Error("falha ao renovar o certificado do agente", "agent_id", id, "err", err)
+		http.Error(w, "erro interno", http.StatusInternalServerError)
+		return
+	}
+	h.o.Logger.Info("certificado do agente renovado", "agent_id", id, "old_not_after", cur.NotAfter, "remote", r.RemoteAddr)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(proto.RenewResponse{AgentID: id, CertPEM: string(certPEM)})
+}
+
+// authAgent identifica o agente pelo certificado de cliente e recusa o que foi
+// removido pela interface. Com ok = false, a resposta de erro já foi enviada.
+func (h *Hub) authAgent(w http.ResponseWriter, r *http.Request) (id string, ok bool) {
+	if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
+		http.Error(w, "certificado de cliente obrigatório", http.StatusUnauthorized)
+		return "", false
+	}
+	id = r.TLS.VerifiedChains[0][0].Subject.CommonName
 	if !agentIDPattern.MatchString(id) {
 		http.Error(w, "certificado de cliente sem agent_id válido", http.StatusForbidden)
-		return
+		return "", false
 	}
 	if rs, ok := h.o.Sink.(RevocationSink); ok {
 		revoked, err := rs.AgentRevoked(r.Context(), id)
 		if err != nil {
 			http.Error(w, "erro interno", http.StatusInternalServerError)
-			return
+			return "", false
 		}
 		if revoked {
 			h.o.Logger.Warn("agente removido tentou conectar", "agent_id", id, "remote", r.RemoteAddr)
 			http.Error(w, "agente removido deste servidor", http.StatusForbidden)
-			return
+			return "", false
 		}
+	}
+	return id, true
+}
+
+func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request) {
+	id, ok := h.authAgent(w, r)
+	if !ok {
+		return
 	}
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {

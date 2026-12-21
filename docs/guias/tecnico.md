@@ -1,0 +1,231 @@
+# Guia técnico (operação e manutenção)
+
+Para quem mantém o servidor e os agentes funcionando: rotinas, comandos e o que fazer
+quando algo dá errado. Para instalar, veja o [Guia de instalação](instalacao.md).
+
+Nos comandos abaixo, `docker compose` vale para o modo de uma rede só. No servidor central,
+acrescente `-f docker-compose.server.yml`; num agente remoto, `-f docker-compose.agent.yml`.
+Rode tudo dentro da pasta do projeto.
+
+---
+
+## 1. Rotina
+
+| Quando | O quê | Como |
+| :--- | :--- | :--- |
+| Toda semana | Ver se os agentes estão online | Seletor de rede > **Gerenciar locais…** (bolinha verde em cada local) |
+| Toda semana | Ver se há atualização | `git fetch && git log --oneline HEAD..origin/main` |
+| Todo dia (automático) | Backup do volume do servidor | Seção 3, num `cron` |
+| Todo mês | Conferir o espaço em disco | `docker system df` e `df -h` |
+| A cada 30 dias por rede | Refazer o **Guia do técnico** | O selo fica laranja quando a verificação vence |
+
+---
+
+## 2. Atualizar
+
+### Servidor (e agente local, no modo de uma rede só)
+
+```bash
+cd ASM-Discovery-Docker
+git pull
+make up                        # recompila e sobe; a versão nova aparece em Sobre
+docker compose ps              # asm-server "healthy"
+```
+
+Ao subir, o servidor aplica as mudanças de banco pendentes e, antes disso, grava uma cópia
+`asm.db.v<versão>.bak` no mesmo volume. Para ver ou desfazer:
+
+```bash
+docker compose run --rm asm-server migrate status
+docker compose run --rm asm-server migrate down     # volta uma versão (com backup antes)
+```
+
+### Agente remoto
+
+```bash
+cd ASM-Discovery-Docker
+git pull
+docker compose -f docker-compose.agent.yml --env-file .env.agent up -d --build
+```
+
+O agente guarda a identidade no volume, então não precisa de convite novo. Se o
+`.env.agent` já foi apagado, crie um arquivo com só `ASM_SERVER_URL` e `ASM_SERVER_PIN`
+(os mesmos de antes), sem o convite. Servidor e agente conversam mesmo em versões
+diferentes; atualize o servidor primeiro.
+
+---
+
+## 3. Backup e restauração
+
+O que importa é o volume **`asm-server-data`**: banco, certificados, chave de comando e
+chave mestra. Sem ele, todos os agentes precisam ser pareados de novo.
+
+### Backup
+
+```bash
+docker compose stop asm-server           # cópia consistente do SQLite (para alguns segundos)
+docker run --rm \
+  -v asm-discovery_asm-server-data:/data:ro \
+  -v "$PWD/backups":/backup \
+  alpine tar czf /backup/asm-server-data-$(date +%F).tgz -C /data .
+docker compose start asm-server
+```
+
+O nome do volume tem o prefixo do projeto (`asm-discovery_`). Confira com
+`docker volume ls | grep asm`.
+
+> **Guarde o backup longe do servidor** e trate como segredo: ele tem a chave privada da CA
+> interna e a chave que assina os comandos. Quem tiver o arquivo consegue se passar pelo
+> servidor para os agentes. Se usar `ASM_MASTER_KEY_FILE`, guarde esse arquivo em outro lugar;
+> sem ele, a chave da Anthropic guardada no banco não pode ser lida (basta colar de novo).
+
+### Restaurar
+
+```bash
+docker compose down
+docker volume rm asm-discovery_asm-server-data
+docker volume create asm-discovery_asm-server-data
+docker run --rm \
+  -v asm-discovery_asm-server-data:/data \
+  -v "$PWD/backups":/backup:ro \
+  alpine sh -c 'tar xzpf /backup/asm-server-data-AAAA-MM-DD.tgz -C /data'
+make up
+```
+
+Os agentes reconectam sozinhos, porque a CA e a chave são as mesmas.
+
+---
+
+## 4. Usuários e senhas
+
+| Papel | O que pode |
+| :--- | :--- |
+| **Dono do servidor** | Tudo, em todas as redes, e é o único que vê **Usuários e acesso**. Criado só pela linha de comando. |
+| **Administrador** (por rede) | Tudo na rede, inclusive aprovar a lista de aparelhos, gerar convites de agente e renomear a rede |
+| **Técnico** (por rede) | Varre, sonda e edita aparelhos, mas não aprova |
+| **Leitura** (por rede) | Só olha |
+
+- **Adicionar alguém:** barra lateral > **Usuários e acesso** > **+ Adicionar usuário**.
+  Defina uma senha inicial e entregue pessoalmente; no primeiro acesso a pessoa troca.
+- **Saiu da equipe:** **Desativar**. O login para na hora e o histórico do que a pessoa fez
+  fica.
+- **Senha esquecida** (inclusive do dono):
+
+  ```bash
+  docker compose exec asm-server /asm-server admin reset-password --username <usuário>
+  ```
+
+- **Outro dono:** `scripts/primeiro-acesso.sh <novo-usuário>`.
+- **Tempo de sessão:** engrenagem > **Ajustes** > **Parâmetros** > *Tempo de inatividade da
+  página* (padrão 30 min). Vale para todos.
+
+---
+
+## 5. Certificado HTTPS
+
+- **Ver o certificado em uso:** `docker compose exec asm-server /asm-server tls-info`
+  (tipo, validade, nomes cobertos e impressão digital).
+- **Acrescentar um IP ou nome:** inclua em `ASM_TLS_SANS` no `.env` e rode `make up`. O
+  certificado autoassinado é refeito, e os navegadores pedem para aceitar de novo.
+- **Usar um certificado próprio** (some o aviso do navegador):
+
+  ```bash
+  cp fullchain.pem deploy/server/tls/cert.pem
+  cp privkey.pem   deploy/server/tls/key.pem
+  sudo chown 10001 deploy/server/tls/*.pem
+  sudo chmod 600 deploy/server/tls/key.pem
+  docker compose restart asm-server
+  docker compose exec asm-server /asm-server tls-info   # "tipo: próprio"
+  ```
+
+  O servidor confere a pasta a cada hora, então a renovação entra sozinha. Esse certificado
+  vale só para a interface; a porta dos agentes continua com a CA interna.
+
+---
+
+## 6. Agentes
+
+- **Ver todos:** seletor de rede > **Gerenciar locais…**; os de um local, em **Agentes deste
+  local…**.
+- **Tirar um agente:** **Remover…** em Agentes deste local. Ele para de conectar na hora; os
+  aparelhos e o histórico ficam. No host do agente: `docker compose -f docker-compose.agent.yml down -v`.
+- **Parear de novo** (servidor reinstalado sem backup, agente removido): no host do agente,
+  `docker compose -f docker-compose.agent.yml down -v`, gere um convite novo e suba de novo.
+- **Mudar o que o agente pode tocar:** edite `deploy/agent/policy.yaml` no host do agente e
+  rode `docker compose -f docker-compose.agent.yml restart`. O servidor não consegue ampliar
+  essa política.
+- **Ligar o Scan ativo num local:** `active_scan_enabled: true` na política daquele agente.
+  Só com autorização escrita do cliente: o Scan ativo conversa com os serviços dos aparelhos.
+- **Intervalo da varredura:** engrenagem > **Ajustes** > **Parâmetros** (padrão 10 min, de
+  5 min a 24 h). Vai na hora para os agentes conectados.
+
+---
+
+## 7. Logs e diagnóstico
+
+```bash
+docker compose ps
+docker compose logs -f asm-server
+docker compose logs -f asm-agent
+curl -k https://localhost/healthz
+docker compose exec asm-server /asm-server version
+```
+
+Para mais detalhe, `ASM_LOG_LEVEL=debug` no `.env` (ou no `.env.agent`) e suba de novo.
+Volte para `info` depois: o modo `debug` escreve muito.
+
+Na interface, o **Log da sessão** (rodapé da tela Aparelhos) diz o que a última varredura e a
+última sondagem fizeram, e o sino na barra superior mostra os eventos das últimas 24 h ou 7
+dias. **Relatar um problema** (inseto) junta a versão e o contato de suporte.
+
+---
+
+## 8. Problemas comuns
+
+### Agente não conecta
+
+| Sinal | Causa provável | O que fazer |
+| :--- | :--- | :--- |
+| Log do agente: `connection refused` ou tempo esgotado | Porta 8443 fechada ou só em loopback | No standalone, `ASM_AGENT_BIND=0.0.0.0` no `.env` do servidor; libere a 8443 no firewall. Teste com `nc -zv <servidor> 8443` |
+| Log do agente: erro de pin ou de certificado | Proxy abrindo o TLS no meio, ou servidor reinstalado | Passagem TCP no proxy; se o servidor mudou, `down -v` no agente e convite novo |
+| Convite recusado | Convite vencido, já usado ou cancelado | Gere outro em Agentes deste local |
+| Agente removido tenta voltar (403) | Foi removido na interface | `down -v` no agente e convite novo |
+| "Falta configurar o endereço deste servidor" ao gerar convite | Sem `ASM_TLS_SANS` nem `ASM_AGENT_PUBLIC_URL` | Preencha no `.env` do servidor e suba de novo |
+| Agente nem sobe; log fala da política | Campo escrito errado no `policy.yaml` | Corrija o campo citado no log |
+
+### Varredura acha poucos aparelhos ou nenhum
+
+| Causa | Como saber | O que fazer |
+| :--- | :--- | :--- |
+| Docker Desktop ou VM em NAT | O agente só acha o próprio host | Linux de verdade ou VM em bridge |
+| Wi-Fi com isolamento de clientes | Pelo cabo aparece muito mais | Agente no cabo |
+| `allowed_cidrs` estreito demais, ou faixa em `denied_cidrs` | Log do agente cita a política | Ajuste o `policy.yaml` |
+| Rede maior que /22 | O agente varre só a /24 do próprio host, como a v0.8.5 | Liste as faixas em `allowed_cidrs` |
+| Aparelhos dormindo (celulares com tela apagada) | Aparecem e somem | Normal; **Comparar com DHCP** mostra quem o roteador conhece |
+
+### Interface
+
+| Sinal | O que fazer |
+| :--- | :--- |
+| Aviso de certificado de novo | O certificado foi refeito (IP novo em `ASM_TLS_SANS` ou renovação). Confira a impressão digital com `tls-info` e aceite |
+| Servidor não sobe depois de pôr certificado próprio | Falta `cert.pem` ou `key.pem`, ou a permissão não deixa ler. O motivo está em `docker compose logs asm-server` |
+| Aparelhos todos cinza ("desconhecido") | O agente está offline. Nada saiu da rede; quando ele voltar, o buffer chega |
+| "Sai sozinho" no meio do trabalho | Tempo de inatividade em Ajustes > Parâmetros |
+| Análise com Claude não aparece | Falta a chave da Anthropic em engrenagem > Ajustes > Análise com Claude, ou o servidor não alcança `api.anthropic.com` |
+| Scan ativo "recusado pelo agente" | `active_scan_enabled: false` na política daquele agente |
+
+### Banco
+
+- **Disco cheio:** `docker system df`; apague imagens antigas com `docker image prune`
+  (cada versão vira uma tag nova).
+- **Voltar uma atualização:** `migrate down` (seção 2) e `git checkout <versão anterior>`
+  seguido de `make up`. Os arquivos `asm.db.v<N>.bak` no volume são as cópias de antes de
+  cada mudança de banco.
+
+---
+
+## 9. Validação numa rede real
+
+Depois de uma instalação nova ou de uma mudança grande, rode o checklist de
+[`docs/discovery-lan-checklist.md`](../discovery-lan-checklist.md) (descoberta e portas) e, se
+usar a IA, o de [`docs/ai-lan-checklist.md`](../ai-lan-checklist.md).

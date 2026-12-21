@@ -189,7 +189,7 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 		}
 		return false
 	}
-	scope := proto.ScanScope{Interface: ifc.Name, Subnet: ifc.Prefix.String(), AgentIP: ifc.Addr.String(),
+	scope := proto.ScanScope{Interface: ifc.Name, VLANID: ifc.VLAN, Subnet: ifc.Prefix.String(), AgentIP: ifc.Addr.String(),
 		AgentMAC: FormatMAC(ifc.MAC)}
 
 	devs := map[netip.Addr]*devAcc{}

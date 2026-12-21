@@ -168,6 +168,17 @@ export interface SiteRouter {
   /** Fabricante do gateway. */
   vendor?: string;
   created_at: string;
+  /** Por onde os agentes enxergam o roteador (interface e VLAN do host). */
+  scopes?: RouterScope[];
+}
+
+/** Interface de agente que cobre um roteador (AGENT_SCOPES). */
+export interface RouterScope {
+  agent_id: string;
+  hostname?: string;
+  interface: string;
+  vlan_id?: number;
+  last_scan_at?: string;
 }
 
 export interface SiteDetails {

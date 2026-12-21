@@ -30,6 +30,7 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -114,13 +115,19 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	if err != nil {
 		return err
 	}
+	local.Scopes = cfg.Scopes
 	eff, err := local.Resolve(local.ConnectedSubnets)
 	if err != nil {
 		return err
 	}
 	logger.Info("política local carregada", "file", cfg.PolicyFile, "allowed", eff.Allowed, "denied", eff.Denied,
 		"active_scan_enabled", eff.ActiveScanEnabled, "internet_lookup_enabled", eff.InternetLookupEnabled,
-		"max_targets_per_cmd", eff.MaxTargetsPerCmd)
+		"max_targets_per_cmd", eff.MaxTargetsPerCmd, "scopes", scopeNames(cfg.Scopes))
+	for _, sc := range cfg.Scopes {
+		if _, err := net.InterfaceByName(sc.Iface); err != nil {
+			logger.Warn("ASM_AGENT_SCOPES: interface não existe neste host; nada será varrido nela", "interface", sc.Iface)
+		}
+	}
 
 	// Com ASM_COMMAND_PUBKEY_FILE, a chave é lida antes do pareamento (erro de
 	// configuração aparece já na partida). Sem ele, vem do pareamento.
@@ -153,7 +160,7 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		return err
 	}
 	logger.Info("base OUI carregada", "prefixes", ouiDB.Len())
-	collector := discovery.New(discovery.Options{Net: discovery.SystemNet{Skip: local.GuestInterfaces}, OUI: ouiDB, Logger: logger})
+	collector := discovery.New(discovery.Options{Net: discovery.SystemNet{Skip: local.GuestInterfaces, Only: local.ScopeIfaces()}, OUI: ouiDB, Logger: logger})
 	catalog, err := prober.DefaultCatalog()
 	if err != nil {
 		return err
@@ -221,7 +228,7 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 // para o checklist manual em LAN real (docs/discovery-lan-checklist.md).
 func runScanOnce(ctx context.Context, cidrs []string, getenv func(string) string, stdout, stderr io.Writer) int {
 	logger := newLogger(stderr, "info")
-	local, err := guard.LoadLocalPolicy(cmp.Or(getenv("ASM_POLICY_FILE"), config.DefaultPolicyFile))
+	local, err := loadLocalPolicy(getenv)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
@@ -245,7 +252,7 @@ func runScanOnce(ctx context.Context, cidrs []string, getenv func(string) string
 		_, _ = fmt.Fprintln(stderr, err)
 		return 1
 	}
-	res, err := discovery.New(discovery.Options{Net: discovery.SystemNet{Skip: local.GuestInterfaces}, OUI: db, Logger: logger}).
+	res, err := discovery.New(discovery.Options{Net: discovery.SystemNet{Skip: local.GuestInterfaces, Only: local.ScopeIfaces()}, OUI: db, Logger: logger}).
 		Scan(ctx, proto.NewID("scan"), cidrs)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "varredura falhou:", err)
@@ -310,7 +317,7 @@ func runProbeOnce(ctx context.Context, args []string, getenv func(string) string
 	}
 
 	logger := newLogger(stderr, "info")
-	local, err := guard.LoadLocalPolicy(cmp.Or(getenv("ASM_POLICY_FILE"), config.DefaultPolicyFile))
+	local, err := loadLocalPolicy(getenv)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
@@ -538,7 +545,7 @@ func runRouterOnce(ctx context.Context, args []string, getenv func(string) strin
 		gw = best.Gateway.String()
 	}
 	logger := newLogger(stderr, "info")
-	local, err := guard.LoadLocalPolicy(cmp.Or(getenv("ASM_POLICY_FILE"), config.DefaultPolicyFile))
+	local, err := loadLocalPolicy(getenv)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
@@ -576,7 +583,7 @@ func runIsolationOnce(ctx context.Context, args []string, getenv func(string) st
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	local, err := guard.LoadLocalPolicy(cmp.Or(getenv("ASM_POLICY_FILE"), config.DefaultPolicyFile))
+	local, err := loadLocalPolicy(getenv)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
@@ -646,7 +653,7 @@ func runActiveOnce(ctx context.Context, args []string, getenv func(string) strin
 	if cmd.Check == proto.CheckHTTPGet {
 		cmd.Path = cmp.Or(fs.Arg(3), "/")
 	}
-	local, err := guard.LoadLocalPolicy(cmp.Or(getenv("ASM_POLICY_FILE"), config.DefaultPolicyFile))
+	local, err := loadLocalPolicy(getenv)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, err)
 		return 2
@@ -672,4 +679,27 @@ func runActiveOnce(ctx context.Context, args []string, getenv func(string) strin
 		return 1
 	}
 	return 0
+}
+
+// loadLocalPolicy lê a política local dos comandos de linha (scan, probe…),
+// com ASM_AGENT_SCOPES como no agente.
+func loadLocalPolicy(getenv func(string) string) (guard.LocalPolicy, error) {
+	local, err := guard.LoadLocalPolicy(cmp.Or(getenv("ASM_POLICY_FILE"), config.DefaultPolicyFile))
+	if err != nil {
+		return local, err
+	}
+	local.Scopes, err = guard.ParseScopes(getenv("ASM_AGENT_SCOPES"))
+	return local, err
+}
+
+// scopeNames formata ASM_AGENT_SCOPES para o log ("todas" quando vazio).
+func scopeNames(sc []guard.Scope) string {
+	if len(sc) == 0 {
+		return "todas as interfaces"
+	}
+	out := make([]string, len(sc))
+	for i, s := range sc {
+		out[i] = s.String()
+	}
+	return strings.Join(out, ",")
 }

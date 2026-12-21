@@ -104,3 +104,16 @@ func TestReadPairingToken(t *testing.T) {
 		t.Errorf("arquivo tem precedência e é aparado: %q", tok)
 	}
 }
+
+func TestAgentScopes(t *testing.T) {
+	c, err := FromEnv(env(base(map[string]string{"ASM_AGENT_SCOPES": "eth0.10,eth0.20=10.0.20.0/23"})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Scopes) != 2 || c.Scopes[1].String() != "eth0.20=10.0.20.0/23" {
+		t.Fatalf("Scopes = %+v", c.Scopes)
+	}
+	if _, err := FromEnv(env(base(map[string]string{"ASM_AGENT_SCOPES": "eth0=xyz"}))); err == nil {
+		t.Fatal("ASM_AGENT_SCOPES inválido deveria falhar na partida")
+	}
+}

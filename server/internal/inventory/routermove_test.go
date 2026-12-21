@@ -174,3 +174,52 @@ func TestMoveRouter(t *testing.T) {
 		t.Fatalf("rodada seguinte deveria cair no destino: %+v", r)
 	}
 }
+
+// Um agente com duas VLANs (AGENT_SCOPES): cada escopo vira um roteador, com a
+// interface e o ID da VLAN. Os dois chegam na primeira rodada do local, então
+// nenhum gera o aviso "Roteador novo"; uma VLAN que aparece depois gera.
+func TestAgentScopesVLAN(t *testing.T) {
+	te := newTest(t)
+	te.now = te.now.Add(10 * time.Minute)
+	sr := proto.ScanResult{ScanID: "scn", StartedAt: te.now.UnixMilli(), FinishedAt: te.now.UnixMilli(),
+		CIDRs: []string{"192.168.0.0/24", "192.168.20.0/24"},
+		Scopes: []proto.ScanScope{
+			{Interface: "eth0", Subnet: "192.168.0.0/24", AgentIP: "192.168.0.2", GatewayIP: "192.168.0.1", GatewayMAC: gwMAC, Swept: true,
+				Devices: []proto.ScanDevice{dev("192.168.0.10", "aa:00:00:00:00:01")}},
+			{Interface: "eth0.20", VLANID: 20, Subnet: "192.168.20.0/24", AgentIP: "192.168.20.2", GatewayIP: "192.168.20.1",
+				GatewayMAC: newGwMAC, Swept: true, Devices: []proto.ScanDevice{dev("192.168.20.30", "aa:00:00:00:00:02")}},
+		}}
+	te.ingest(proto.KindScan, "res_vlan", te.now, sr)
+	list := te.routers(DefaultNetwork)
+	if len(list) != 2 {
+		t.Fatalf("roteadores = %+v", list)
+	}
+	byIface := map[string]SiteRouter{}
+	for _, r := range list {
+		if len(r.Scopes) != 1 || r.Scopes[0].AgentID != agentID {
+			t.Fatalf("escopos de %s = %+v", r.ID, r.Scopes)
+		}
+		byIface[r.Scopes[0].Interface] = r
+	}
+	if v := byIface["eth0.20"]; v.Scopes[0].VLANID != 20 || v.Subnet != "192.168.20.0/24" || v.Devices != 1 {
+		t.Fatalf("VLAN 20 = %+v", v)
+	}
+	if v := byIface["eth0"]; v.Scopes[0].VLANID != 0 {
+		t.Fatalf("eth0 não é VLAN: %+v", v)
+	}
+	for _, r := range list {
+		if r.Pending {
+			t.Fatalf("roteador da primeira rodada não deveria gerar aviso: %+v", r)
+		}
+	}
+	te.scanGW("12:34:56:78:9a:bc", dev("192.168.0.50", "aa:00:00:00:00:09"))
+	pending := 0
+	for _, r := range te.routers(DefaultNetwork) {
+		if r.Pending {
+			pending++
+		}
+	}
+	if pending != 1 {
+		t.Fatalf("roteador que aparece depois deveria gerar o aviso: %d pendentes", pending)
+	}
+}

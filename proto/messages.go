@@ -273,6 +273,9 @@ type ScanScope struct {
 	AgentMAC   string `json:"agent_mac"` // MAC da interface
 	GatewayIP  string `json:"gateway_ip,omitempty"`
 	GatewayMAC string `json:"gateway_mac,omitempty"`
+	// VLANID é o ID 802.1Q quando a interface é uma VLAN do host (ex.: eth0.20).
+	// Opcional (Marco 2, PR 4); 0 = sem VLAN ou desconhecido.
+	VLANID int `json:"vlan_id,omitempty"`
 	// Swept indica se o ARP sweep ativo rodou (false = só fontes passivas).
 	Swept   bool         `json:"swept"`
 	Devices []ScanDevice `json:"devices"`

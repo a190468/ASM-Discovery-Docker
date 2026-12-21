@@ -73,6 +73,15 @@ O que o agente pode tocar na rede é decidido no host, em
 limites e o kill-switch do Scan Ativo (desligado por padrão). O servidor só consegue
 restringir essa política, nunca ampliar.
 
+**Agente com várias VLANs.** O agente varre todas as interfaces do host, inclusive VLANs
+802.1Q já configuradas (ex.: `eth0.20`), e cada sub-rede vira um roteador do local, com a
+interface e o ID da VLAN em *Gerenciar locais*. Para escolher só algumas, ou trocar a
+sub-rede padrão de uma interface (a da interface, cortada em /24 quando maior que /22), use
+`ASM_AGENT_SCOPES`, com entradas separadas por vírgula: `eth0,eth0.20,eth0.30=10.0.30.0/23`.
+A política local continua mandando: uma sub-rede fora de `allowed_cidrs`, dentro de
+`denied_cidrs` ou numa interface de `guest_interfaces` impede o agente de subir, com a
+mensagem do motivo. O agente não cria VLANs (não tem `NET_ADMIN`); isso é feito no host.
+
 Toda a API, inclusive `GET /api/agents`, exige login. A sessão vai num cookie `HttpOnly`,
 `SameSite=Strict` e `Secure` (o navegador só o envia por HTTPS).
 

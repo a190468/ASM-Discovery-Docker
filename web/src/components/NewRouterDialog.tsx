@@ -14,6 +14,14 @@ export function routerDetail(r: SiteRouter, t: (s: string) => string): string {
   return [r.subnet, mac].filter(Boolean).join(' · ');
 }
 
+/** "Visto por raspberry em eth0.20 (VLAN 20)"; vazio sem escopo. */
+export function routerSeenBy(r: SiteRouter, t: (s: string) => string): string {
+  const parts = (r.scopes ?? []).map(
+    (s) => `${s.hostname || s.agent_id} ${t('em')} ${s.interface}${s.vlan_id ? ` (VLAN ${s.vlan_id})` : ''}`,
+  );
+  return parts.length ? `${t('Visto por ')}${parts.join(', ')}` : '';
+}
+
 const select =
   'h-8 w-full rounded-md border border-[#D2D2D7] bg-white px-2 text-[13px] text-[#1D1D1F] outline-none focus:border-[#1E7BFF] focus:ring-2 focus:ring-[#1E7BFF]/25 disabled:bg-[#F2F2F7] disabled:text-[#8E8E93]';
 
@@ -136,6 +144,7 @@ export function NewRouterDialog({
         {router.devices}
         {t(' aparelhos')}
       </p>
+      {routerSeenBy(router, t) && <p className="text-[11.5px] text-[#6E6E73]">{routerSeenBy(router, t)}</p>}
       <p className="mt-2 text-[12.5px] leading-snug text-[#6E6E73]">
         {t(
           'O agente encontrou um roteador que este local ainda não conhecia. Ele já aparece na lista. Diga o que ele é, para o histórico dos aparelhos não ficar dividido em dois.',

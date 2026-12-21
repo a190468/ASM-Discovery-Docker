@@ -152,9 +152,9 @@ O comando para testar cada destino está no [README](../../README.md#acesso-à-i
 | Host do servidor | `deploy/server/tls/` | Certificado HTTPS próprio, se houver | Sim, se usar |
 | Host do agente | `deploy/agent/policy.yaml` | Política local | Sim (ou mantenha no seu controle de configuração) |
 
-Retenção: resultados brutos de varredura ficam 90 dias; o histórico de cada aparelho e a
-auditoria não são apagados pela aplicação; o texto enviado à Anthropic é apagado em 90 dias
-(fica só um resumo). Detalhes em [ARCHITECTURE §6.6](../ARCHITECTURE.md#66-retenção-e-purga-de-dados).
+Retenção: resultados brutos de varredura ficam 90 dias; a auditoria e o consumo da API,
+2 anos (um job diário apaga o que passou disso e registra a limpeza); o histórico de cada
+aparelho não expira; o texto enviado à Anthropic é apagado em 90 dias (fica só um resumo). Detalhes em [ARCHITECTURE §6.6](../ARCHITECTURE.md#66-retenção-e-purga-de-dados).
 
 ---
 
@@ -182,7 +182,7 @@ flowchart LR
   arquivos só leitura. O agente tem só `NET_RAW` (para o ARP) e `no-new-privileges`.
 - **Acesso por papel e por rede.** Cada usuário tem um papel em cada rede: administrador,
   técnico ou só leitura. Quem não tem papel numa rede nem a vê. Toda ação importante vai para
-  a auditoria, que a aplicação não deixa apagar.
+  a auditoria, que ninguém consegue editar nem apagar antes de 2 anos.
 - **Sessão.** A interface só funciona em HTTPS; o cookie de sessão é `HttpOnly`, `Secure` e
   `SameSite=Strict`, e cai por inatividade (padrão 30 min).
 - **Segredos.** A chave da Anthropic fica cifrada no banco (AES-256-GCM). A chave mestra fica
@@ -198,4 +198,4 @@ flowchart LR
 | VM do agente com rede em NAT | Mesma coisa: a VM não está na LAN | Mude a placa da VM para bridge |
 | Proxy que termina TLS na 8443 | Quebra o mTLS e o pin | Passagem TCP (Caddy layer4, Traefik `tls.passthrough`, HAProxy `mode tcp`) |
 | Agente só no Wi-Fi com isolamento de clientes | O roteador esconde os outros aparelhos | Cabo, ou Wi-Fi sem isolamento |
-| Agente numa VLAN sem rota para as outras | ARP não atravessa roteador | Um agente por VLAN, ou subinterface VLAN no host |
+| Agente numa VLAN sem rota para as outras | ARP não atravessa roteador | Um agente por VLAN, ou o host numa porta *trunk* com uma subinterface por VLAN ([Instalação §4.5](instalacao.md#45-várias-vlans-com-um-agente-só)) |

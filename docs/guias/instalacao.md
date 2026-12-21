@@ -249,10 +249,50 @@ Se não conectar, veja [Agente não conecta](tecnico.md#agente-não-conecta) no 
 
 ### 4.5 Várias VLANs com um agente só
 
-Hoje o agente varre as redes ligadas às placas do host (inclusive subinterfaces VLAN
-`eth0.20` já configuradas no Linux), dentro do `allowed_cidrs`. A escolha explícita de quais
-VLANs cada agente cobre (`ASM_AGENT_SCOPES`) está no PR 64, ainda em revisão; quando entrar,
-este guia ganha o passo a passo.
+Um agente cobre várias VLANs quando o host dele está ligado a todas elas, numa porta *trunk*
+do switch. O agente **não cria VLANs** (não tem permissão para isso): elas são configuradas
+no Linux do host. Cada sub-rede encontrada vira um roteador do local, com a interface e o
+número da VLAN em **Gerenciar locais…**
+
+**1. Criar as VLANs no host** (exemplo: VLANs 20 e 30 na `eth0`, Debian/Ubuntu com
+NetworkManager):
+
+```bash
+sudo nmcli con add type vlan con-name vlan20 dev eth0 id 20 ipv4.method auto
+sudo nmcli con add type vlan con-name vlan30 dev eth0 id 30 ipv4.method auto
+ip -br addr                      # eth0.20 e eth0.30 precisam aparecer com IP
+```
+
+O host precisa de um IP em cada VLAN (DHCP ou fixo) para o agente varrer.
+
+**2. Escolher o que o agente varre (opcional).** Sem nada, o agente varre **todas** as
+interfaces do host. Para escolher, acrescente `ASM_AGENT_SCOPES` no `.env.agent` (agente
+remoto) ou no `.env` (modo de uma rede só), com as interfaces separadas por vírgula:
+
+```bash
+ASM_AGENT_SCOPES=eth0,eth0.20,eth0.30=10.0.30.0/23
+```
+
+| Entrada | Quer dizer |
+| :--- | :--- |
+| `eth0` | Varre a rede da `eth0` |
+| `eth0.20` | Varre a VLAN 20 |
+| `eth0.30=10.0.30.0/23` | Varre a VLAN 30, mas nesta faixa, em vez da padrão |
+
+A faixa padrão de cada interface é a dela, cortada em /24 quando for maior que /22. Use
+`interface=faixa` quando a VLAN for maior e você quiser varrer tudo.
+
+**3. Subir de novo:**
+
+```bash
+docker compose -f docker-compose.agent.yml --env-file .env.agent up -d   # agente remoto
+make up                                                                  # modo de uma rede só
+docker compose -f docker-compose.agent.yml logs asm-agent | grep -i scope
+```
+
+**A política local continua mandando.** Se uma faixa ficar fora de `allowed_cidrs`, dentro de
+`denied_cidrs`, ou se a interface estiver em `guest_interfaces`, o agente **não sobe** e o
+log diz o motivo. Uma interface listada que não existe no host só gera um aviso no log.
 
 ---
 

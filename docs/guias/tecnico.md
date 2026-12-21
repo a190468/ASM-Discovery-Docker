@@ -116,6 +116,9 @@ Os agentes reconectam sozinhos, porque a CA e a chave são as mesmas.
   ```
 
 - **Outro dono:** `scripts/primeiro-acesso.sh <novo-usuário>`.
+- **Quem fez o quê:** barra lateral > **Auditoria** (dono e administradores; cada
+  administrador vê só os locais que administra). Filtre por local, ação, pessoa e período e
+  use **Exportar CSV** para guardar ou mandar a alguém. Os registros ficam 2 anos.
 - **Tempo de sessão:** engrenagem > **Ajustes** > **Parâmetros** > *Tempo de inatividade da
   página* (padrão 30 min). Vale para todos.
 
@@ -156,6 +159,10 @@ Os agentes reconectam sozinhos, porque a CA e a chave são as mesmas.
   essa política.
 - **Ligar o Scan ativo num local:** `active_scan_enabled: true` na política daquele agente.
   Só com autorização escrita do cliente: o Scan ativo conversa com os serviços dos aparelhos.
+- **Agente desatualizado:** quando um agente está numa versão anterior à do servidor, aparece
+  a faixa **Agente desatualizado** e o selo *desatualizado* em Agentes deste local, com o
+  comando de atualização. Atualize como na seção 2.
+- **Várias VLANs:** veja [Instalação §4.5](instalacao.md#45-várias-vlans-com-um-agente-só).
 - **Intervalo da varredura:** engrenagem > **Ajustes** > **Parâmetros** (padrão 10 min, de
   5 min a 24 h). Vai na hora para os agentes conectados.
 

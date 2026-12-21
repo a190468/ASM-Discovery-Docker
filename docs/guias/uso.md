@@ -251,6 +251,13 @@ varredura automática. Valem para todos os usuários e todas as redes.
 por rede (administrador, técnico ou leitura), redefinir senha e desativar. Veja o que cada
 papel pode fazer no [Guia técnico](tecnico.md#4-usuários-e-senhas).
 
+![Auditoria](img/23-auditoria.jpg)
+
+**Auditoria** (dono e administradores): quem fez o quê, quando e de onde: logins, varreduras,
+aprovações, convites de agente, envios para a Anthropic. Filtre por local, ação, pessoa e
+período; **Exportar CSV** baixa o resultado. Cada administrador vê só os locais que
+administra.
+
 ---
 
 ## 15. Roteiro de um atendimento típico

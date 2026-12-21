@@ -50,6 +50,17 @@ type SiteRouter struct {
 	// Vendor: fabricante do aparelho que é o gateway deste roteador.
 	Vendor    string `json:"vendor,omitempty"`
 	CreatedAt string `json:"created_at"`
+	// Scopes: por onde os agentes enxergam este roteador (interface e VLAN do host).
+	Scopes []RouterScope `json:"scopes"`
+}
+
+// RouterScope é uma interface de agente que cobre o roteador (AGENT_SCOPES).
+type RouterScope struct {
+	AgentID    string `json:"agent_id"`
+	Hostname   string `json:"hostname,omitempty"`
+	Interface  string `json:"interface"`
+	VLANID     int    `json:"vlan_id,omitempty"`
+	LastScanAt string `json:"last_scan_at,omitempty"`
 }
 
 // SiteDetails são os campos da ficha do local.
@@ -196,9 +207,34 @@ func (e *Engine) SiteRouters(ctx context.Context, networkID string) ([]SiteRoute
 		if err := rows.Scan(&r.ID, &r.Nickname, &r.Subnet, &r.GatewayMAC, &r.GatewayIP, &r.Devices, &r.LastScanAt, &r.Pending, &r.Vendor, &r.CreatedAt); err != nil {
 			return nil, err
 		}
+		r.Scopes = []RouterScope{}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
+	srows, err := e.db.QueryContext(ctx, `SELECT s.router_id, s.agent_id, COALESCE(a.hostname,''), s.interface, COALESCE(s.vlan_id, 0),
+			COALESCE(s.last_scan_at,'')
+		FROM agent_scopes s JOIN routers r ON r.id = s.router_id LEFT JOIN agents a ON a.id = s.agent_id
+		WHERE r.network_id = ? AND (a.revoked_at IS NULL) ORDER BY s.last_scan_at DESC, s.interface`, networkID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = srows.Close() }()
+	for srows.Next() {
+		var rid string
+		var sc RouterScope
+		if err := srows.Scan(&rid, &sc.AgentID, &sc.Hostname, &sc.Interface, &sc.VLANID, &sc.LastScanAt); err != nil {
+			return nil, err
+		}
+		for i := range out {
+			if out[i].ID == rid {
+				out[i].Scopes = append(out[i].Scopes, sc)
+			}
+		}
+	}
+	return out, srows.Err()
 }
 
 // SetRouterNickname dá um apelido ao roteador do local ("Loja Centro").

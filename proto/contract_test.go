@@ -315,6 +315,10 @@ func TestContractScanResultExample(t *testing.T) {
 					WSD: &WSDInfo{UUID: "b5c6d7e8-1234-5678-9abc-b827eb123456", Types: []string{"wsdp:Device", "pub:Computer"},
 						XAddrs: []string{"http://192.168.1.40:5357/b5c6d7e8"}}},
 			},
+		}, {
+			// VLAN 802.1Q do host (Marco 2, PR 4): vlan_id é opcional e aditivo no v1.
+			Interface: "eth0.20", VLANID: 20, Subnet: "192.168.20.0/24", AgentIP: "192.168.20.10", AgentMAC: "dc:a6:32:01:02:03",
+			GatewayIP: "192.168.20.1", GatewayMAC: "f0:9f:c2:11:22:34", Swept: true, Devices: []ScanDevice{},
 		}},
 		Warnings: []string{"eth0: WS-Discovery: exemplo de aviso"},
 	}

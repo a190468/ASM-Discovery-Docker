@@ -87,6 +87,17 @@
           }
         }
       ]
+    },
+    {
+      "interface": "eth0.20",
+      "subnet": "192.168.20.0/24",
+      "agent_ip": "192.168.20.10",
+      "agent_mac": "dc:a6:32:01:02:03",
+      "gateway_ip": "192.168.20.1",
+      "gateway_mac": "f0:9f:c2:11:22:34",
+      "vlan_id": 20,
+      "swept": true,
+      "devices": []
     }
   ],
   "warnings": [

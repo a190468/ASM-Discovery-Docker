@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/a190468/asm-discovery-docker/agent/internal/guard"
 	"github.com/a190468/asm-discovery-docker/proto"
 )
 
@@ -43,6 +44,10 @@ type Config struct {
 
 	// PolicyFile é a política local (somente leitura no container).
 	PolicyFile string
+
+	// Scopes vem de ASM_AGENT_SCOPES: interfaces (e sub-redes) que o agente
+	// varre. Vazio = todas as interfaces do host.
+	Scopes []guard.Scope
 }
 
 // FromEnv monta a Config a partir de getenv (normalmente os.Getenv).
@@ -57,6 +62,11 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		PairingTokenFile:  getenv("ASM_PAIRING_TOKEN_FILE"),
 		PolicyFile:        or(getenv("ASM_POLICY_FILE"), DefaultPolicyFile),
 	}
+	scopes, err := guard.ParseScopes(getenv("ASM_AGENT_SCOPES"))
+	if err != nil {
+		return Config{}, err
+	}
+	c.Scopes = scopes
 	u, err := parseServerURL(or(getenv("ASM_SERVER_URL"), DefaultServerURL))
 	if err != nil {
 		return Config{}, err

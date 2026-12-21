@@ -14,6 +14,8 @@ type Iface struct {
 	MAC    net.HardwareAddr
 	Addr   netip.Addr
 	Prefix netip.Prefix // já mascarado
+	// VLAN: ID 802.1Q se a interface for uma VLAN do host; 0 = não é ou desconhecido.
+	VLAN int
 }
 
 // Datagram é um envio UDP.

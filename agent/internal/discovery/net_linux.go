@@ -28,6 +28,8 @@ type SystemNet struct {
 	// Skip: interfaces que a varredura ignora (guest_interfaces da política
 	// local: a rede de visitantes não entra no inventário da principal).
 	Skip []string
+	// Only: se não vazio, só estas interfaces entram (ASM_AGENT_SCOPES).
+	Only []string
 }
 
 func (s SystemNet) procNet(name string) string {
@@ -43,11 +45,17 @@ func (s SystemNet) Interfaces() ([]Iface, error) {
 	if err != nil {
 		return nil, err
 	}
+	vlans := map[string]int{}
+	if f, err := os.Open(s.procNet("vlan/config")); err == nil {
+		vlans = parseProcNetVLAN(f)
+		_ = f.Close()
+	}
 	var out []Iface
 	for _, ifi := range ifs {
 		if ifi.Flags&net.FlagUp == 0 || ifi.Flags&net.FlagLoopback != 0 ||
 			ifi.Flags&net.FlagBroadcast == 0 || len(ifi.HardwareAddr) != 6 ||
-			proto.IsVirtualInterface(ifi.Name) || slices.Contains(s.Skip, ifi.Name) {
+			proto.IsVirtualInterface(ifi.Name) || slices.Contains(s.Skip, ifi.Name) ||
+			(len(s.Only) > 0 && !slices.Contains(s.Only, ifi.Name)) {
 			continue
 		}
 		addrs, err := ifi.Addrs()
@@ -64,7 +72,7 @@ func (s SystemNet) Interfaces() ([]Iface, error) {
 				continue
 			}
 			out = append(out, Iface{Name: ifi.Name, Index: ifi.Index, MAC: ifi.HardwareAddr,
-				Addr: p.Addr(), Prefix: p.Masked()})
+				Addr: p.Addr(), Prefix: p.Masked(), VLAN: vlanID(ifi.Name, vlans)})
 		}
 	}
 	return out, nil

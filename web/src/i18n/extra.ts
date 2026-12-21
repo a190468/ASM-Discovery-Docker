@@ -862,4 +862,7 @@ export const extra: Record<string, string> = {
   'para:': 'to:',
   'É de outro local': 'It belongs to another site',
   'É um roteador a mais nesta rede': 'It is an extra router in this network',
+  // Agente com várias VLANs (Marco 2, PR 4).
+  'Visto por ': 'Seen by ',
+  em: 'on',
 };

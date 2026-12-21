@@ -94,6 +94,10 @@ type ScanLog struct {
 func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID string, observedAt time.Time, sr *proto.ScanResult) error {
 	observed := store.FormatTime(observedAt)
 	var nets []string // redes com rodada aplicada, para a lista aprovada
+	// Redes que não tinham roteador antes desta rodada: os roteadores criados
+	// nela (ex.: um agente com várias VLANs na primeira varredura) entram
+	// confirmados, sem o aviso "Roteador novo".
+	fresh := map[string]bool{}
 	for i := range sr.Scopes {
 		sc := &sr.Scopes[i]
 		// Agente antigo que ainda varre as pontes do Docker (docker0, br-<id>):
@@ -101,15 +105,19 @@ func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID st
 		if proto.IsVirtualInterface(sc.Interface) {
 			continue
 		}
-		routerID, lastScan, err := e.ensureRouter(ctx, tx, agentID, sc, observed)
+		routerID, lastScan, err := e.ensureRouter(ctx, tx, agentID, sc, observed, fresh)
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO agent_scopes (agent_id, router_id, interface, subnet_cidr, agent_ip, agent_mac, last_scan_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT(agent_id, router_id, interface) DO UPDATE SET subnet_cidr = excluded.subnet_cidr,
+		var vlan any
+		if sc.VLANID > 0 {
+			vlan = sc.VLANID
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO agent_scopes (agent_id, router_id, interface, subnet_cidr, vlan_id, agent_ip, agent_mac, last_scan_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(agent_id, router_id, interface) DO UPDATE SET subnet_cidr = excluded.subnet_cidr, vlan_id = excluded.vlan_id,
 				agent_ip = excluded.agent_ip, agent_mac = excluded.agent_mac, last_scan_at = MAX(COALESCE(last_scan_at, ''), excluded.last_scan_at)`,
-			agentID, routerID, sc.Interface, sc.Subnet, nullStr(sc.AgentIP), nullStr(sc.AgentMAC), observed); err != nil {
+			agentID, routerID, sc.Interface, sc.Subnet, vlan, nullStr(sc.AgentIP), nullStr(sc.AgentMAC), observed); err != nil {
 			return err
 		}
 
@@ -210,7 +218,8 @@ func msTime(ms int64) any {
 
 // ensureRouter acha ou cria o roteador do escopo (chave: MAC do gateway, ou a
 // sub-rede quando não há gateway com MAC). Devolve id e last_scan_at.
-func (e *Engine) ensureRouter(ctx context.Context, tx *sql.Tx, agentID string, sc *proto.ScanScope, observed string) (string, string, error) {
+func (e *Engine) ensureRouter(ctx context.Context, tx *sql.Tx, agentID string, sc *proto.ScanScope, observed string,
+	fresh map[string]bool) (string, string, error) {
 	key := strings.ToLower(sc.GatewayMAC)
 	if key == "" {
 		key = "subnet:" + sc.Subnet
@@ -233,14 +242,17 @@ func (e *Engine) ensureRouter(ctx context.Context, tx *sql.Tx, agentID string, s
 	// Modelo central (Marco 2): o roteador novo entra na rede do agente e já
 	// aparece nas telas. Se o local já tinha outro roteador, fica sem
 	// confirmed_at e a interface pergunta ao admin se é um roteador novo ou se
-	// substituiu outro (RouterReplace). O primeiro roteador do local entra
-	// confirmado.
+	// substituiu outro (ReplaceRouter). Os roteadores da primeira rodada do
+	// local entram confirmados.
 	var others int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM routers WHERE network_id = ?`, netID).Scan(&others); err != nil {
 		return "", "", err
 	}
-	var confirmed any
 	if others == 0 {
+		fresh[netID] = true
+	}
+	var confirmed any
+	if fresh[netID] {
 		confirmed = now
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO routers (id, network_id, router_key, gateway_mac, gateway_ip, subnet_cidr, created_at, confirmed_at)

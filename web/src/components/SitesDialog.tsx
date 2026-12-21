@@ -4,7 +4,7 @@ import { useLang } from '../i18n/i18n';
 import { networkLabel } from '../model';
 import { AGENT_DOT, siteAgentState, siteColor } from '../sites';
 import { btn, btnPrimary, Modal } from './Dialogs';
-import { NewRouterDialog, routerDetail, routerName } from './NewRouterDialog';
+import { NewRouterDialog, routerDetail, routerName, routerSeenBy } from './NewRouterDialog';
 
 /** dd/mm hh:mm na hora local (ou mm-dd em inglês). */
 function when(iso: string | undefined, pt: boolean): string {
@@ -436,6 +436,7 @@ export function SitesDialog({
                           {t(' aparelhos')}
                           {r.last_scan_at ? ` · ${when(r.last_scan_at, pt)}` : ''}
                         </div>
+                        {routerSeenBy(r, t) && <div className="truncate text-[11px] text-[#8E8E93]">{routerSeenBy(r, t)}</div>}
                       </div>
                       {isAdmin && r.pending && (
                         <button type="button" className={btnPrimary} onClick={() => setAnswering(r)}>

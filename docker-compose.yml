@@ -93,6 +93,8 @@ services:
       ASM_COMMAND_PUBKEY_FILE: /run/asm-bootstrap/command.pub
       ASM_PAIRING_TOKEN_FILE: /run/asm-bootstrap/pairing.token
       ASM_LOG_LEVEL: ${ASM_LOG_LEVEL:-info}
+      # Interfaces/VLANs que o agente varre (vazio = todas). Ver README.
+      ASM_AGENT_SCOPES: ${ASM_AGENT_SCOPES:-}
     volumes:
       # Identidade mTLS do agente, buffer de resultados sem ACK e estado UDP da sondagem.
       - asm-agent-data:/var/lib/asm-agent

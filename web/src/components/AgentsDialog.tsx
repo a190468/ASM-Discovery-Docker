@@ -6,6 +6,40 @@ import { btn, btnPrimary, Modal } from './Dialogs';
 /** Endereço do projeto, para o técnico baixar o docker-compose.agent.yml. */
 export const REPO_URL = 'https://github.com/a190468/ASM-Discovery-Docker.git';
 const UP_CMD = 'docker compose -f docker-compose.agent.yml --env-file .env.agent up -d --build';
+/** Atualizar um agente remoto: baixa o código novo e reconstrói a imagem. */
+export const UPDATE_CMD = 'git pull && ' + UP_CMD;
+
+/**
+ * Faixa de agente desatualizado (§6.5): o agente reporta a versão e o servidor
+ * compara com a dele. O agente não se atualiza sozinho (precisaria do socket
+ * Docker do host); quem atualiza é o técnico, no computador do agente.
+ */
+export function AgentUpdateBanner({ agents, canManage, onOpen }: { agents: AgentView[]; canManage: boolean; onOpen: () => void }) {
+  const { t } = useLang();
+  const old = agents.filter((a) => a.version_status === 'outdated');
+  if (old.length === 0) return null;
+  const a = old[0]!;
+  return (
+    <div role="status" className="flex items-center gap-3 border-b border-[#F5D48A] bg-[#FFF6E0] px-5 py-2 text-[12.5px] text-[#5C4400]">
+      <span aria-hidden className="text-[15px]">
+        ⚠︎
+      </span>
+      <div className="min-w-0 flex-1">
+        <span className="font-semibold">{t('Agente desatualizado')}</span>
+        {': '}
+        {a.hostname || a.id}
+        {old.length > 1 ? ` (+${old.length - 1})` : ''}
+        {` ${t('está na versão')} ${a.version}, ${t('o servidor na')} ${a.server_version}. `}
+        {t('Pode faltar recurso novo ou correção. Atualize o agente no computador onde ele roda.')}
+      </div>
+      {canManage && (
+        <button type="button" className={btn} onClick={onOpen}>
+          {t('Ver agentes…')}
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** dd/mm hh:mm na hora local (ou mm-dd em inglês). */
 function when(iso: string | undefined, pt: boolean): string {
@@ -191,7 +225,20 @@ export function AgentsDialog({
                     ? `${t('Offline desde ')}${when(a.offline_since, pt)}`
                     : t('Nunca conectou')}
                 {a.version ? ` · ${t('versão')} ${a.version}` : ''}
+                {a.version_status === 'outdated' && (
+                  <span className="ml-1.5 inline-flex h-[16px] items-center rounded-full bg-[#FFF2DF] px-1.5 text-[10px] font-bold text-[#C46A00]">
+                    {t('desatualizado')}
+                  </span>
+                )}
               </div>
+              {a.version_status === 'outdated' && (
+                <div className="text-[11.5px] text-[#8A5A00]">
+                  {t('O servidor está na versão ')}
+                  {a.server_version}
+                  {t('. Atualize o agente no computador onde ele roda: ')}
+                  <code className="font-mono text-[11px]">{UPDATE_CMD}</code>
+                </div>
+              )}
               {a.network_id && a.network_id !== networkId && (
                 <div className="text-[11.5px] text-[#8A5A00]">
                   {t('Pareado em outro local. Atende este porque enxerga um roteador que foi movido para cá.')}

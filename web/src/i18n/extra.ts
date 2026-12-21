@@ -938,4 +938,14 @@ export const extra: Record<string, string> = {
   'Iniciou um scan ativo': 'Started an active scan',
   'Parou um scan ativo': 'Stopped an active scan',
   'Scan ativo terminou': 'Active scan finished',
+  // Versão dos agentes (Marco 2, PR 6).
+  'desatualizado': 'outdated',
+  'O servidor está na versão ': 'The server is on version ',
+  '. Atualize o agente no computador onde ele roda: ': '. Update the agent on the computer where it runs: ',
+  'Agente desatualizado': 'Outdated agent',
+  'está na versão': 'is on version',
+  'o servidor na': 'the server on',
+  'Pode faltar recurso novo ou correção. Atualize o agente no computador onde ele roda.': 'It may be missing new features or fixes. Update the agent on the computer where it runs.',
+  'Ver agentes…': 'View agents…',
+  'Apagou registros com mais de 2 anos': 'Deleted records older than 2 years',
 };

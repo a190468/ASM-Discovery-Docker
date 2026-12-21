@@ -30,7 +30,7 @@ import { UsageDialog } from './components/UsageDialog';
 import { ActiveScanDialog } from './components/ActiveScanDialog';
 import { AnalysisDialog } from './components/AnalysisDialog';
 import { ProbeDialog } from './components/ProbeDialog';
-import { AgentsDialog } from './components/AgentsDialog';
+import { AgentsDialog, AgentUpdateBanner } from './components/AgentsDialog';
 import { SitesDialog } from './components/SitesDialog';
 import { NewRouterBanner, NewRouterDialog } from './components/NewRouterDialog';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
@@ -608,6 +608,9 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
             />
           )}
         </div>
+        {network && (
+          <AgentUpdateBanner agents={agents} canManage={network.can.includes('network.manage')} onOpen={() => setAgentsOpen(true)} />
+        )}
         {pendingRouters[0] && network && (
           <NewRouterBanner
             router={pendingRouters[0]}

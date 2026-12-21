@@ -83,6 +83,18 @@ type AgentView struct {
 	ScanIntervalSeconds int        `json:"scan_interval_seconds,omitempty"`
 	// AutoScanPaused: o agente confirmou a pausa da varredura automática.
 	AutoScanPaused bool `json:"auto_scan_paused,omitempty"`
+	// VersionStatus: current | outdated | unknown, comparando com a versão
+	// do servidor (e o protocolo, se o agente conectou numa versão antiga).
+	VersionStatus string `json:"version_status"`
+}
+
+// agentVersionStatus: versão do agente contra a do servidor; protocolo
+// abaixo do atual também conta como desatualizado.
+func agentVersionStatus(agentVer, serverVer string, connectedProto int) string {
+	if connectedProto > 0 && connectedProto < proto.VersionMax {
+		return agents.VersionOutdated
+	}
+	return agents.VersionStatus(agentVer, serverVer)
 }
 
 func (a *app) networkAgents(w http.ResponseWriter, r *http.Request) {
@@ -105,11 +117,19 @@ func (a *app) networkAgents(w http.ResponseWriter, r *http.Request) {
 			if l.Connected {
 				v.Activity, v.NextScanAt, v.ScanIntervalSeconds = l.Activity, l.NextScanAt, l.ScanIntervalSeconds
 				v.AutoScanPaused = l.AutoScanPaused
+				if l.Version != "" {
+					v.Version = l.Version
+				}
 			}
 		}
+		pv := 0
+		if l, ok := live[ag.ID]; ok && l.Connected {
+			pv = l.Proto
+		}
+		v.VersionStatus = agentVersionStatus(v.Version, a.o.Version, pv)
 		out = append(out, v)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": out})
+	writeJSON(w, http.StatusOK, map[string]any{"agents": out, "server_version": a.o.Version})
 }
 
 func (a *app) runScan(w http.ResponseWriter, r *http.Request) {

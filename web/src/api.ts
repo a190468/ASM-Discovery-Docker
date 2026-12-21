@@ -177,6 +177,10 @@ export interface AgentView {
   auto_scan_paused?: boolean;
   /** Local onde o agente foi pareado; diferente do local aberto quando ele enxerga um roteador movido para cá. */
   network_id?: string;
+  /** Versão do agente contra a do servidor: outdated pede atualização; unknown = build de desenvolvimento. */
+  version_status?: 'current' | 'outdated' | 'unknown';
+  /** Versão do servidor, para o aviso de agente desatualizado. */
+  server_version?: string;
 }
 
 /** Local (rede de cliente) em Gerenciar locais e no seletor. */
@@ -1060,7 +1064,9 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     summary: (net: string) => call<Summary>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/summary`),
     sessionLog: (net: string) => call<SessionLog>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/session-log`),
     agents: (net: string) =>
-      call<{ agents: AgentView[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agents`).then((r) => r.agents),
+      call<{ agents: AgentView[]; server_version?: string }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agents`).then((r) =>
+        r.agents.map((a) => ({ ...a, server_version: r.server_version })),
+      ),
     sites: () => call<{ sites: Site[]; can_create: boolean }>(fetchFn, 'GET', '/api/sites'),
     createSite: (name: string) => call<{ id: string; name: string }>(fetchFn, 'POST', '/api/sites', { name }),
     updateSite: (id: string, d: SiteDetails) => call<{ id: string; name: string }>(fetchFn, 'PUT', `/api/sites/${encodeURIComponent(id)}`, d),

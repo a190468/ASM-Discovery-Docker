@@ -42,6 +42,7 @@ import { SessionLog } from './components/SessionLog';
 import { Login, SetupNeeded } from './components/Login';
 import { ChangePassword } from './components/ChangePassword';
 import { UsersView } from './components/UsersView';
+import { AuditView } from './components/AuditView';
 import { Sidebar, type View } from './components/Sidebar';
 import { SummaryCards } from './components/SummaryCards';
 import { TopBar, type TopBarItem } from './components/TopBar';
@@ -484,6 +485,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     }
   }
 
+  const canAudit = me.user.is_owner || me.networks.some((n) => n.role === 'admin');
   const titles: Record<View, string> = {
     aparelhos: t('Aparelhos'),
     indicadores: t('Indicadores'),
@@ -495,6 +497,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     comparar: t('Comparar com DHCP'),
     guia: t('Guia do técnico'),
     usuarios: t('Usuários e acesso'),
+    auditoria: t('Auditoria'),
   };
 
   async function logout() {
@@ -549,6 +552,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
         lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at}
         autoScan={autoScan !== false}
         isOwner={me.user.is_owner}
+        canAudit={canAudit}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="relative">
@@ -868,6 +872,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
             />
           ) : view === 'usuarios' && me.user.is_owner ? (
             <UsersView api={api} myId={me.user.id} />
+          ) : view === 'auditoria' && canAudit ? (
+            <AuditView api={api} />
           ) : view === 'riscos' ? (
             <RisksView
               api={api}

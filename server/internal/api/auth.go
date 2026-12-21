@@ -187,14 +187,14 @@ func (a *app) secureCookie(r *http.Request) bool {
 	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
-// clientIP é o IP de origem para auditoria.
+// clientIP é o IP de origem, para a auditoria e os limites de login. Com
+// TrustProxy vale o último IP do X-Forwarded-For, o que o proxy acrescentou:
+// os anteriores vieram do próprio cliente e podem ser forjados.
 func (a *app) clientIP(r *http.Request) string {
 	if a.o.TrustProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first, _, _ := strings.Cut(xff, ",")
-			if ip := net.ParseIP(strings.TrimSpace(first)); ip != nil {
-				return ip.String()
-			}
+		xff := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+		if ip := net.ParseIP(strings.TrimSpace(xff[len(xff)-1])); ip != nil {
+			return ip.String()
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

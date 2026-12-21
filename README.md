@@ -149,7 +149,7 @@ ele não sobe e diz o motivo no log (`docker compose logs asm-server`).
 
 **Atrás de um proxy reverso.** Se um proxy com TLS (Caddy, nginx, Traefik) já cuida do
 HTTPS, aponte-o para a porta HTTPS do container. Use `ASM_TRUST_PROXY=1` para a auditoria
-registrar o IP real do cliente. `ASM_HTTPS_ADDR=off` serve a interface em HTTP puro e
+e os limites de login usarem o IP real do cliente (o último do `X-Forwarded-For`). `ASM_HTTPS_ADDR=off` serve a interface em HTTP puro e
 existe só para desenvolvimento local (`make dev-demo`).
 
 `ASM_SUPPORT_EMAIL` define o e-mail que aparece em "Relatar um problema" (botão do inseto

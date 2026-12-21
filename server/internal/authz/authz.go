@@ -2,7 +2,7 @@
 // e a auditoria do asm-server (ARCHITECTURE.md §3.1 e §6.3).
 //
 //   - Senhas com Argon2id (pacote crypto). Bloqueio progressivo depois de
-//     MaxFailures falhas seguidas.
+//     MaxFailures falhas seguidas do mesmo IP, e limites por IP e por conta.
 //   - Sessão = token aleatório num cookie HttpOnly; o banco guarda só o
 //     SHA-256 dele. Logout e desativação valem na hora (sem JWT para revogar).
 //   - Papel por rede em role_bindings (admin, technician, viewer). O papel
@@ -92,8 +92,9 @@ const (
 	// parâmetro "Tempo de inatividade" com SetIdle.
 	SessionIdle     = 12 * time.Hour
 	SessionAbsolute = 7 * 24 * time.Hour
-	// MaxFailures falhas seguidas bloqueiam o login por LockBase, dobrando a
-	// cada nova falha até LockMax.
+	// MaxFailures falhas seguidas do mesmo IP na mesma conta bloqueiam o login
+	// dali por LockBase, dobrando a cada nova falha até LockMax. Os limites por
+	// IP e por conta estão em loginlimit.go.
 	MaxFailures = 5
 	LockBase    = time.Minute
 	LockMax     = 15 * time.Minute
@@ -166,6 +167,8 @@ type Service struct {
 	sem  chan struct{}
 	fake string       // hash de referência para igualar o tempo com usuário inexistente
 	idle atomic.Int64 // inatividade máxima da sessão (time.Duration)
+
+	limiter *loginLimiter
 }
 
 // New cria o serviço. now nil = time.Now.
@@ -177,7 +180,7 @@ func New(db *store.DB, now func() time.Time) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Service{db: db, now: now, sem: make(chan struct{}, maxParallelHashes), fake: fake}
+	s := &Service{db: db, now: now, sem: make(chan struct{}, maxParallelHashes), fake: fake, limiter: newLoginLimiter()}
 	s.idle.Store(int64(SessionIdle))
 	return s, nil
 }
@@ -360,13 +363,17 @@ func (s *Service) Login(ctx context.Context, username, password string, li Login
 	var (
 		id, hash        string
 		owner, disabled bool
-		failures        int
 		locked          sql.NullString
 	)
-	err := s.db.QueryRowContext(ctx, `SELECT id, password_hash, is_owner, disabled, failed_logins, locked_until FROM users WHERE username = ?`,
-		username).Scan(&id, &hash, &owner, &disabled, &failures, &locked)
+	now, ip := s.now(), ipKey(li.SourceIP)
+	err := s.db.QueryRowContext(ctx, `SELECT id, password_hash, is_owner, disabled, locked_until FROM users WHERE username = ?`,
+		username).Scan(&id, &hash, &owner, &disabled, &locked)
 	if errors.Is(err, sql.ErrNoRows) {
-		// Mesmo custo de um usuário existente, para não revelar quem existe.
+		// Mesmos limites e mesmo custo de um usuário existente, para não
+		// revelar quem existe.
+		if _, until, report := s.limiter.begin(now, "?"+strings.ToLower(username), ip, "", false); !until.IsZero() {
+			return "", nil, s.lockedLogin(ctx, "", username, until, report, li)
+		}
 		_, _ = s.verify(ctx, password, s.fake)
 		s.auditLoginFailure(ctx, "", username, "unknown_user", li)
 		return "", nil, ErrInvalidCredentials
@@ -374,12 +381,24 @@ func (s *Service) Login(ctx context.Context, username, password string, li Login
 	if err != nil {
 		return "", nil, err
 	}
-	now := s.now()
-	if locked.Valid {
-		if until, err := store.ParseTime(locked.String); err == nil && now.Before(until) {
-			s.auditLoginFailure(ctx, id, username, "locked", li)
-			return "", nil, &LockedError{Until: until}
-		}
+	known, err := s.knownIP(ctx, id, li.SourceIP)
+	if err != nil {
+		return "", nil, err
+	}
+	if until := lockedUntil(locked, now); !until.IsZero() && !known {
+		return "", nil, s.lockedLogin(ctx, id, username, until, s.limiter.reportAccount(now, id, until), li)
+	}
+	at, until, report := s.limiter.begin(now, id, ip, hash, known)
+	if !until.IsZero() {
+		return "", nil, s.lockedLogin(ctx, id, username, until, report, li)
+	}
+	// A falha é contada antes de conferir a senha, como no limiter: tentativas
+	// simultâneas não podem ler todas o mesmo contador.
+	if until, err = s.countAccountAttempt(ctx, id, now, known); err != nil {
+		return "", nil, err
+	}
+	if !until.IsZero() {
+		return "", nil, s.lockedLogin(ctx, id, username, until, s.limiter.reportAccount(now, id, until), li)
 	}
 	ok, err := s.verify(ctx, password, hash)
 	if err != nil && !errors.Is(err, crypto.ErrBadHash) {
@@ -389,18 +408,6 @@ func (s *Service) Login(ctx context.Context, username, password string, li Login
 		reason := "bad_password"
 		if ok && disabled {
 			reason = "disabled"
-		}
-		if !ok {
-			failures++
-			var until any
-			if failures >= MaxFailures {
-				d := LockBase << min(failures-MaxFailures, 4)
-				d = min(d, LockMax)
-				until = store.FormatTime(now.Add(d))
-			}
-			if _, err := s.db.ExecContext(ctx, `UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?`, failures, until, id); err != nil {
-				return "", nil, err
-			}
 		}
 		s.auditLoginFailure(ctx, id, username, reason, li)
 		return "", nil, ErrInvalidCredentials
@@ -430,11 +437,55 @@ func (s *Service) Login(ctx context.Context, username, password string, li Login
 	if err != nil {
 		return "", nil, err
 	}
+	s.limiter.succeed(now, at, id, li.SourceIP)
 	p, err := s.principal(ctx, id, tokenHash)
 	if err != nil {
 		return "", nil, err
 	}
 	return token, p, nil
+}
+
+func lockedUntil(v sql.NullString, now time.Time) time.Time {
+	if v.Valid {
+		if until, err := store.ParseTime(v.String); err == nil && now.Before(until) {
+			return until
+		}
+	}
+	return time.Time{}
+}
+
+// countAccountAttempt soma uma falha à conta (o login com sucesso zera) e, ao
+// passar de AccountMaxFailures, bloqueia a conta para IPs desconhecidos.
+// Devolve o bloqueio se ele começou depois da leitura feita em Login.
+func (s *Service) countAccountAttempt(ctx context.Context, id string, now time.Time, known bool) (until time.Time, err error) {
+	err = s.db.Tx(ctx, func(tx *sql.Tx) error {
+		var failures int
+		var locked sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT failed_logins, locked_until FROM users WHERE id = ?`, id).Scan(&failures, &locked); err != nil {
+			return err
+		}
+		if until = lockedUntil(locked, now); !until.IsZero() && !known {
+			return nil
+		}
+		until = time.Time{}
+		failures++
+		var lock any
+		if d := lockFor(failures, AccountMaxFailures); d > 0 {
+			lock = store.FormatTime(now.Add(d))
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE users SET failed_logins = ?, locked_until = ? WHERE id = ?`, failures, lock, id)
+		return err
+	})
+	return until, err
+}
+
+// lockedLogin devolve o LockedError e audita só a primeira recusa de cada
+// bloqueio, para a insistência não encher a auditoria.
+func (s *Service) lockedLogin(ctx context.Context, userID, username string, until time.Time, report bool, li LoginInfo) error {
+	if report {
+		s.auditLoginFailure(ctx, userID, username, "locked", li)
+	}
+	return &LockedError{Until: until}
 }
 
 func (s *Service) auditLoginFailure(ctx context.Context, userID, username, reason string, li LoginInfo) {

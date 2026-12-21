@@ -39,7 +39,8 @@ func openDB(ctx context.Context, dataDir string, logger *slog.Logger) (*store.DB
 	return db, nil
 }
 
-// purgeLoop aplica a retenção dos resultados brutos uma vez por dia (e no início).
+// purgeLoop aplica a retenção (§6.6) uma vez por dia (e no início): resultados
+// brutos (90 dias), auditoria e consumo da API (2 anos).
 func purgeLoop(ctx context.Context, e *inventory.Engine, logger *slog.Logger) {
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
@@ -50,6 +51,13 @@ func purgeLoop(ctx context.Context, e *inventory.Engine, logger *slog.Logger) {
 			}
 		} else if n > 0 {
 			logger.Info("resultados brutos expirados apagados", "count", n)
+		}
+		if r, err := e.PurgeLogs(ctx); err != nil {
+			if ctx.Err() == nil {
+				logger.Error("purga da auditoria e do consumo da API falhou", "err", err)
+			}
+		} else if r.Audit+r.APIUsage > 0 {
+			logger.Info("registros com mais de 2 anos apagados", "audit", r.Audit, "api_usage", r.APIUsage)
 		}
 		select {
 		case <-ctx.Done():

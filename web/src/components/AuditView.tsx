@@ -66,6 +66,7 @@ export const auditActionName: Record<string, string> = {
   'active_scan.start': 'Iniciou um scan ativo',
   'active_scan.stop': 'Parou um scan ativo',
   'active_scan.done': 'Scan ativo terminou',
+  'retention.purge': 'Apagou registros com mais de 2 anos',
 };
 
 const input =

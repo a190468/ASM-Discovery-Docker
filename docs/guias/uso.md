@@ -1,0 +1,273 @@
+# Guia de uso do software
+
+Para o técnico que atende a rede. Cada tela é explicada em linguagem simples: o que ela
+mostra, o que significa e o que fazer. As imagens usam a rede de demonstração do
+`make dev-demo`; numa rede real os nomes e números mudam.
+
+> **Dica:** quase toda tela tem um **?** no canto. Ele abre uma explicação mais longa, ali
+> mesmo, sem sair da tela.
+
+---
+
+## 1. Entrar
+
+![Tela de login](img/01-login.jpg)
+
+Abra `https://<endereço do servidor>` e entre com o usuário e a senha que o administrador
+passou. Se foi o administrador quem criou seu usuário, o ASM pede para trocar a senha no
+primeiro acesso. Se a página ficar sem uso pelo
+tempo definido em Ajustes (padrão 30 min), o ASM avisa um minuto antes e depois sai sozinho.
+
+## 2. A tela principal: Aparelhos
+
+![Lista de aparelhos](img/02-aparelhos.jpg)
+
+**Barra lateral (esquerda):** todas as telas, agrupadas em Visão geral, Análise com IA,
+Ferramentas, Segurança, Consumo e Administração. No rodapé, o cartão do **agente**: verde
+quando está online, laranja com "offline desde HH:MM" quando parou de falar com o servidor.
+
+**Barra superior:**
+
+| Item | O que faz |
+| :--- | :--- |
+| Seletor de rede | Troca o local que você está vendo. Só aparecem as redes em que você tem acesso |
+| **Varrer agora** | Pede ao agente uma varredura na hora. Depois dela as portas são sondadas sozinhas |
+| Chave + "10 min" | Liga ou desliga a varredura automática. O intervalo muda em Ajustes |
+| Busca | Filtra por qualquer palavra: nome, tipo, IP, MAC, fabricante, cômodo, responsável |
+| Todos / Online / Offline | Filtra pelo estado, com a contagem de cada um |
+| Sino | Eventos das últimas 24 h ou 7 dias |
+| Aa | Fonte e tamanho do texto |
+| Engrenagem | Ajustes: parâmetros e análise com Claude |
+| (i) e inseto | Sobre (versão) e Relatar um problema |
+| PT / EN | Troca o idioma na hora |
+| Porta vermelha | Sair |
+
+**Cartões de resumo:** aparelhos online, tipos de aparelho, portas abertas e tempo médio de
+resposta, com a variação desde a varredura anterior e um minigráfico das últimas.
+
+**Lista:** os aparelhos agrupados (Rede, Celulares e tablets, Computadores, TV e casa
+conectada, Não identificados e, recolhido, Ausentes e só no roteador). Em cada linha:
+
+- **Bolinha:** verde = online agora; cinza = sem resposta ou estado desconhecido.
+- **Etiquetas:** `GATEWAY` é o roteador; `AGENTE` é o computador onde o agente roda;
+  `AUSENTE` sumiu há 2 varreduras seguidas.
+- **Fabricante:** vem do começo do MAC. "MAC privado" quer dizer que o aparelho (quase
+  sempre um celular) usa um MAC sorteado, então não dá para saber o fabricante.
+- **Chips:** portas abertas. Verdes são TCP; azuis com `/udp` são UDP. Porta aberta não é
+  problema por si só: é um serviço que o aparelho oferece. Os riscos ficam em Riscos da rede.
+- **Tempo de resposta:** em ms, com barrinhas de sinal.
+
+**Log da sessão (rodapé):** o que a última varredura e a última sondagem fizeram, em números.
+É o primeiro lugar para olhar quando algo parece estranho.
+
+Clique numa linha para selecionar; **duplo clique** abre o histórico do aparelho.
+
+## 3. Locais (redes)
+
+![Menu do seletor de rede](img/03-seletor-de-rede.jpg)
+
+Clique no seletor de rede para:
+
+- trocar de local (a bolinha mostra se o agente dali está online);
+- **Gerenciar locais…**: criar, arquivar, ver os roteadores de cada local e mover um
+  roteador de local;
+- **Renomear esta rede…** e **Agentes deste local…** (só administrador do local). O passo a
+  passo do agente adicional está no [Guia de instalação](instalacao.md#4-agente-adicional-em-outro-computador).
+
+Quando um agente encontra um roteador que o servidor ainda não conhece, aparece o aviso
+**Roteador novo neste local**: confirme ou mova para o local certo.
+
+## 4. Histórico e edição de um aparelho
+
+![Histórico do aparelho](img/04-historico.jpg)
+
+O histórico mostra o resumo do aparelho (IP, MAC, visto pela primeira vez, portas) e a linha
+do tempo: apareceu, saiu, voltou, porta abriu ou fechou, IP mudou, MAC trocado. Eventos que se
+repetem muito (aparelho que entra e sai, porta que abre e fecha) aparecem agrupados em
+amarelo. **Exportar CSV…** baixa os eventos do período.
+
+![Editar aparelho](img/05-editar-aparelho.jpg)
+
+**Editar informações** deixa dar nome, tipo, cômodo, responsável, mês de compra e notas.
+Campo vazio volta a mostrar o que a varredura detectou. Cada mudança entra no histórico e na
+auditoria. O nome e o responsável contam no Guia do técnico.
+
+## 5. Sondar portas
+
+![Sondar portas](img/06-sondar-portas.jpg)
+
+A sondagem já roda sozinha depois de cada varredura (modo Rápido). Use esta janela para
+sondar de novo, num aparelho só ou em todos, e para escolher um modo mais completo:
+
+| Modo | Portas | Tempo típico (25 aparelhos) | Quando usar |
+| :--- | :--- | :--- | :--- |
+| **Rápido** | 94 TCP + 10 UDP | 1 a 2 min | Sempre; é o automático |
+| **Padrão** | + câmeras, alarmes, impressoras, NAS, automação | 2 a 5 min | Visita técnica |
+| **Profundo** | + todas as TCP de 1 a 1024 | 5 a 15 min | Investigar um aparelho específico |
+
+A sondagem só testa se a porta responde: não manda senha e não muda nada no aparelho. Dá
+para fechar a janela; ela continua.
+
+## 6. Indicadores
+
+![Indicadores](img/07-indicadores.jpg)
+
+A resposta vem primeiro: **a segurança melhorou, piorou ou ficou igual** desde a semana
+passada, e quantos indicadores estão na meta. Os pontos de risco somam os achados abertos
+(alto = 3, médio = 2, baixo = 1). Cada medidor tem um **?** com o que significa e o que fazer
+para chegar à meta. Use esta tela para mostrar evolução ao cliente.
+
+## 7. Riscos da rede
+
+![Riscos da rede](img/08-riscos.jpg)
+
+Checagens **sem senha e sem exploit**, só nas portas que a sondagem já achou: Telnet, ADB,
+SMBv1, FTP, UPnP, SNMP com comunidade "public", painel de administração sem criptografia,
+TLS antigo ou certificado vencido. Os achados vêm por gravidade: **alto** (resolva logo),
+**médio** e **baixo**.
+
+![Detalhe de um risco](img/09-riscos-detalhe.jpg)
+
+Clique num achado para ver **O que é, Risco real, O que fazer e Evidência**. **Verificar
+agora** roda de novo depois que você corrigir.
+
+**Consultar a exposição na internet** (caixa no fim) manda só o IP público da rede ao Shodan
+InternetDB, para saber se alguma porta está aberta para a internet. Só o administrador da
+rede liga, e o agente também precisa permitir na política local.
+
+## 8. Aparelhos autorizados
+
+![Aparelhos autorizados](img/10-autorizados.jpg)
+
+Serve para saber quando entra um aparelho que ninguém conhece. O fluxo:
+
+1. Junte as duplicatas que o ASM sugerir (o mesmo celular com MAC privado novo).
+2. Clique em **Aprovar todos os atuais…**: isso grava a "foto" da rede como conhecida.
+3. Daí em diante, todo aparelho novo fica **a decidir** (selo laranja na barra lateral).
+   **Autorizar** pede nome e responsável; **Não reconheço** abre um achado alto em Riscos;
+   **Retirar** tira da lista.
+
+Só o administrador da rede aprova. Técnico e leitura só veem.
+
+## 9. Roteador
+
+![Roteador](img/11-roteador.jpg)
+
+Seis caixas com cor de semáforo: **Portas abertas pelo UPnP** (portas que aparelhos abriram
+sozinhos para a internet), **UPnP** ligado ou não, **Gerência remota** vista da internet,
+**DNS** entregue aos aparelhos, **Firmware** e **Painel** de administração. Clique na caixa
+para ver a explicação e o que fazer; **Abrir painel do roteador** leva direto à página de
+configuração dele.
+
+Em **Firmware**, digite a versão que aparece no painel do roteador. **Procurar falhas
+conhecidas** mostra antes o que vai sair (só o modelo, para o NVD) e só consulta depois que
+você confirma. O resultado cruza com o catálogo da CISA de falhas que atacantes já usam.
+
+## 10. Rede de visitantes
+
+![Rede de visitantes](img/12-visitantes.jpg)
+
+Confere se quem está no Wi-Fi de visitantes consegue chegar nos aparelhos da rede principal.
+Precisa de uma 2ª placa no host do agente ligada à rede de visitantes (Wi-Fi USB, cabo ou
+VLAN), listada em `guest_interfaces` na política local. O resultado é **Isolada**, **Vaza N
+aparelhos** ou **Inconclusivo**. Se o cliente não tem rede de visitantes, marque e escreva o
+motivo: fica registrado para o Guia do técnico.
+
+## 11. Guia do técnico
+
+![Guia do técnico](img/13-guia.jpg)
+
+Um roteiro de 6 etapas para fechar um atendimento: **Descobrir, Identificar, Portas,
+Riscos, Claude e Rede OK**. Cada etapa diz o que fazer, tem um botão para a tela certa e
+mostra o que já está ok na rede agora. O **Próximo** só libera quando a etapa está ok, ou se
+você clicar **Pular…** e escrever o motivo.
+
+Ao concluir, o ASM tira uma foto dos 10 critérios e o selo na barra lateral fica verde
+(10 de 10) ou laranja (com pendência). A verificação vale 30 dias. **Exportar relatório…**
+gera uma página A4, em português ou inglês, para imprimir ou salvar em PDF e entregar ao
+cliente.
+
+## 12. Ferramentas
+
+### Comparar com DHCP
+
+![Comparar com DHCP](img/14-comparar-dhcp.jpg)
+
+Confere se a varredura achou todos os aparelhos que o roteador conhece. Copie do painel do
+roteador a lista de aparelhos conectados e cole aqui (ou escolha o arquivo `.txt`). A meta é
+95% ou mais. Os que só o roteador conhece aparecem em "Ausentes e só no roteador".
+
+### Exportar CSV
+
+![Exportar CSV](img/15-exportar-csv.jpg)
+
+Baixa uma planilha com **todos** os aparelhos da rede (ignora a busca e o filtro), para abrir
+no Excel, Numbers ou Google Planilhas.
+
+### Atualizar fabricantes
+
+![Atualizar fabricantes](img/22-fabricantes.jpg)
+
+Atualiza a lista da IEEE que diz quem fabricou cada aparelho pelo MAC. A atualização
+automática a cada 15 dias vem ligada; a janela mostra de onde baixa e quando foi a última.
+
+## 13. Análise com IA (opcional, pago à parte)
+
+Precisa de uma chave da Anthropic, colada em engrenagem > **Ajustes** > **Análise com
+Claude**. Sem a chave, as telas explicam e oferecem abrir os Ajustes.
+
+![Analisar aparelho](img/16-analisar.jpg)
+
+**Analisar aparelho:** selecione um aparelho na lista e clique em *Analisar aparelho*. O ASM
+busca falhas conhecidas (NVD) pelo fabricante e modelo, monta o texto e **mostra para você
+revisar** antes de enviar. IP, MAC e nomes não vão. O custo típico aparece antes.
+
+![Scan ativo](img/17-scan-ativo.jpg)
+
+**Scan ativo (intrusivo):** o Claude escolhe até 15 verificações de uma lista fixa (testar
+porta, ler banner, abrir página sem login) e o agente executa. **Só em aparelhos do cliente
+com autorização dele.** Precisa estar ligado na política local do agente; você pode parar a
+qualquer momento.
+
+**Consumo API:** quanto foi gasto no mês, número de análises e scans, e os últimos usos.
+
+![Consumo API](img/21-consumo.jpg)
+
+## 14. Eventos, ajustes e usuários
+
+![Eventos](img/18-eventos.jpg)
+
+**Sino:** tudo o que aconteceu nas últimas 24 h ou 7 dias (entrou, saiu, voltou, porta
+abriu), com o **?** explicando cada tipo de evento.
+
+![Ajustes](img/19-ajustes.jpg)
+
+**Ajustes > Parâmetros** (só administrador): tempo de inatividade da página e intervalo da
+varredura automática. Valem para todos os usuários e todas as redes.
+
+![Usuários e acesso](img/20-usuarios.jpg)
+
+**Usuários e acesso** (só o dono do servidor): adicionar pessoas, dar a cada uma um papel
+por rede (administrador, técnico ou leitura), redefinir senha e desativar. Veja o que cada
+papel pode fazer no [Guia técnico](tecnico.md#4-usuários-e-senhas).
+
+![Auditoria](img/23-auditoria.jpg)
+
+**Auditoria** (dono e administradores): quem fez o quê, quando e de onde: logins, varreduras,
+aprovações, convites de agente, envios para a Anthropic. Filtre por local, ação, pessoa e
+período; **Exportar CSV** baixa o resultado. Cada administrador vê só os locais que
+administra.
+
+---
+
+## 15. Roteiro de um atendimento típico
+
+1. Escolha o local no seletor de rede e confira que o agente está **online**.
+2. **Varrer agora** e espere a sondagem terminar (log da sessão).
+3. **Comparar com DHCP** com a lista do roteador.
+4. Dê nome e responsável aos aparelhos importantes (duplo clique > Editar informações).
+5. Olhe **Riscos da rede** e **Roteador**; corrija os altos primeiro e clique em
+   *Verificar agora*.
+6. Em **Aparelhos autorizados**, aprove a lista atual.
+7. Siga o **Guia do técnico** até o fim e exporte o relatório A4 para o cliente.
+8. Na próxima visita, abra **Indicadores** para mostrar a evolução.

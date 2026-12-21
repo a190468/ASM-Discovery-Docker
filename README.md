@@ -19,6 +19,7 @@ referência funcional é a v0.8.5.
 | [`proto/`](proto) | Contrato versionado agente ↔ servidor (módulo Go compartilhado + especificação) |
 | [`deploy/agent/policy.yaml`](deploy/agent/policy.yaml) | Política local do agente (allowlist, limites, kill-switch) |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Arquitetura, ADRs e roadmap por marcos |
+| [`docs/guias/`](docs/guias) | Guias de instalação, infraestrutura, operação e uso |
 
 ## Subir em modo standalone
 

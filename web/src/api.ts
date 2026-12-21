@@ -38,6 +38,49 @@ export interface UsersResponse {
   min_password: number;
 }
 
+/** Linha da tela Auditoria (GET /api/audit). */
+export interface AuditEntry {
+  id: number;
+  created_at: string;
+  user_id?: string;
+  username?: string;
+  agent_id?: string;
+  agent_name?: string;
+  network_id?: string;
+  network_name?: string;
+  action: string;
+  target_type?: string;
+  target_id?: string;
+  source_ip?: string;
+  detail?: Record<string, unknown>;
+}
+
+/** Filtros da auditoria; vazios = sem filtro. action com "." no fim filtra pelo grupo. */
+export interface AuditQuery {
+  network?: string;
+  action?: string;
+  user?: string;
+  from?: string;
+  to?: string;
+  before_id?: number;
+}
+
+export interface AuditResponse {
+  entries: AuditEntry[];
+  /** Passe como before_id para a página seguinte (0 = acabou). */
+  next_before_id: number;
+  facets?: { actions: string[]; users: { id: string; username: string }[]; networks: { id: string; name: string }[] };
+}
+
+/** Query string da auditoria, sem os campos vazios. */
+export function auditParams(q: AuditQuery, extra: Record<string, string> = {}): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v !== undefined && v !== '' && v !== 0) p.set(k, String(v));
+  for (const [k, v] of Object.entries(extra)) p.set(k, v);
+  const s = p.toString();
+  return s ? '?' + s : '';
+}
+
 export interface NetworkRole {
   id: string;
   name: string;
@@ -134,6 +177,10 @@ export interface AgentView {
   auto_scan_paused?: boolean;
   /** Local onde o agente foi pareado; diferente do local aberto quando ele enxerga um roteador movido para cá. */
   network_id?: string;
+  /** Versão do agente contra a do servidor: outdated pede atualização; unknown = build de desenvolvimento. */
+  version_status?: 'current' | 'outdated' | 'unknown';
+  /** Versão do servidor, para o aviso de agente desatualizado. */
+  server_version?: string;
 }
 
 /** Local (rede de cliente) em Gerenciar locais e no seletor. */
@@ -168,6 +215,17 @@ export interface SiteRouter {
   /** Fabricante do gateway. */
   vendor?: string;
   created_at: string;
+  /** Por onde os agentes enxergam o roteador (interface e VLAN do host). */
+  scopes?: RouterScope[];
+}
+
+/** Interface de agente que cobre um roteador (AGENT_SCOPES). */
+export interface RouterScope {
+  agent_id: string;
+  hostname?: string;
+  interface: string;
+  vlan_id?: number;
+  last_scan_at?: string;
 }
 
 export interface SiteDetails {
@@ -991,6 +1049,8 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     logout: () => call<void>(fetchFn, 'POST', '/api/auth/logout', {}),
     changePassword: (current: string, next: string) => call<Me>(fetchFn, 'POST', '/api/me/password', { current, new: next }),
     users: () => call<UsersResponse>(fetchFn, 'GET', '/api/users'),
+    audit: (q: AuditQuery, facets = false) =>
+      call<AuditResponse>(fetchFn, 'GET', '/api/audit' + auditParams(q, facets ? { facets: '1' } : {})),
     createUser: (username: string, password: string, roles: Record<string, Role>) =>
       call<UserInfo>(fetchFn, 'POST', '/api/users', { username, password, roles }),
     setUserRoles: (id: string, roles: Record<string, Role>) =>
@@ -1004,7 +1064,9 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     summary: (net: string) => call<Summary>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/summary`),
     sessionLog: (net: string) => call<SessionLog>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/session-log`),
     agents: (net: string) =>
-      call<{ agents: AgentView[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agents`).then((r) => r.agents),
+      call<{ agents: AgentView[]; server_version?: string }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/agents`).then((r) =>
+        r.agents.map((a) => ({ ...a, server_version: r.server_version })),
+      ),
     sites: () => call<{ sites: Site[]; can_create: boolean }>(fetchFn, 'GET', '/api/sites'),
     createSite: (name: string) => call<{ id: string; name: string }>(fetchFn, 'POST', '/api/sites', { name }),
     updateSite: (id: string, d: SiteDetails) => call<{ id: string; name: string }>(fetchFn, 'PUT', `/api/sites/${encodeURIComponent(id)}`, d),

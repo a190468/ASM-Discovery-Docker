@@ -17,6 +17,7 @@ const newR: SiteRouter = {
   devices: 3,
   pending: true,
   created_at: 'y',
+  scopes: [{ agent_id: 'agt_1', hostname: 'raspberry', interface: 'eth0.20', vlan_id: 20 }],
 };
 const dest = { id: 'net_b', name: 'Padaria' } as Site;
 
@@ -45,6 +46,7 @@ describe('NewRouterDialog', () => {
     let done = '';
     view(api, (m) => (done = m));
     expect(screen.getByText(/66:77:88:99:aa:bb \(TP-Link\)/)).toBeTruthy();
+    expect(screen.getByText('Visto por raspberry em eth0.20 (VLAN 20)')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
     await waitFor(() => expect(done).toMatch(/um a mais/));
     expect(calls[0]).toMatchObject({ method: 'POST', url: '/api/sites/net_default/routers/rtr_new/confirm' });

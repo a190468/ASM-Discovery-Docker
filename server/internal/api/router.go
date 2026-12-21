@@ -115,6 +115,8 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("PUT /api/me/prefs", a.sameOrigin(a.authed(a.setPref)))
 	// Usuários e acesso: só o dono do servidor; a troca da própria senha vale para todos.
 	mux.HandleFunc("POST /api/me/password", a.sameOrigin(a.authed(a.changeOwnPassword)))
+	mux.HandleFunc("GET /api/audit", a.authed(a.auditLog))
+	mux.HandleFunc("GET /api/audit.csv", a.authed(a.auditCSV))
 	mux.HandleFunc("GET /api/users", a.authed(a.ownerOnly(a.listUsers)))
 	mux.HandleFunc("POST /api/users", a.sameOrigin(a.authed(a.ownerOnly(a.createUser))))
 	mux.HandleFunc("PUT /api/users/{uid}/roles", a.sameOrigin(a.authed(a.ownerOnly(a.setUserRoles))))

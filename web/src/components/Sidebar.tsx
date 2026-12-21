@@ -21,7 +21,7 @@ import ic_usuarios from '../assets/sidebar/usuarios.png';
 import appIcon from '../assets/sidebar/app.png';
 import sparkle from '../assets/sidebar/sparkle.png';
 
-export type View = 'aparelhos' | 'indicadores' | 'historico' | 'autorizados' | 'riscos' | 'roteador' | 'isolamento' | 'comparar' | 'guia' | 'usuarios';
+export type View = 'aparelhos' | 'indicadores' | 'historico' | 'autorizados' | 'riscos' | 'roteador' | 'isolamento' | 'comparar' | 'guia' | 'usuarios' | 'auditoria';
 
 /** Itens do SidebarView.Layout do v0.8.5. Os demais chegam nos próximos PRs. */
 const layout: string[] = [
@@ -46,8 +46,14 @@ const layout: string[] = [
   'S|CONSUMO|',
   'I|consumo|Consumo API',
 ];
-/** Seção só do dono do servidor (não existia na v0.8.5, que era monousuário). */
-const ownerLayout: string[] = ['S|ADMINISTRAÇÃO|', 'I|usuarios|Usuários e acesso'];
+/**
+ * Seção Administração (não existia na v0.8.5, que era monousuário): Usuários
+ * só para o dono do servidor; Auditoria também para quem administra um local.
+ */
+function adminLayout(isOwner: boolean, canAudit: boolean): string[] {
+  if (!isOwner && !canAudit) return [];
+  return ['S|ADMINISTRAÇÃO|', ...(isOwner ? ['I|usuarios|Usuários e acesso'] : []), 'I|auditoria|Auditoria'];
+}
 const enabled = new Set<string>([
   'aparelhos',
   'indicadores',
@@ -61,6 +67,7 @@ const enabled = new Set<string>([
   'guia',
   'scan',
   'usuarios',
+  'auditoria',
 ]);
 /** Itens que abrem uma janela em vez de trocar a tela. */
 export type SidebarAction = 'exportar' | 'oui' | 'consumo' | 'analisar' | 'probe' | 'scan';
@@ -84,6 +91,7 @@ const icons: Record<string, string> = {
   guia: ic_guia,
   consumo: ic_consumo,
   usuarios: ic_usuarios,
+  auditoria: ic_historico,
 };
 
 interface Props {
@@ -107,6 +115,8 @@ interface Props {
   autoScan?: boolean;
   /** Dono do servidor: mostra a seção Administração (Usuários e acesso). */
   isOwner?: boolean;
+  /** Administrador de algum local (ou dono): mostra Auditoria. */
+  canAudit?: boolean;
 }
 
 /**
@@ -129,6 +139,7 @@ export function Sidebar({
   lastScanAt,
   autoScan = true,
   isOwner = false,
+  canAudit = false,
 }: Props) {
   const { t, lang } = useLang();
   const monitoring = agents.some((a) => a.connected);
@@ -145,7 +156,7 @@ export function Sidebar({
         </div>
       </div>
       <ul className="flex-1 overflow-y-auto pb-3">
-        {(isOwner ? [...layout, ...ownerLayout] : layout).map((entry, i) => {
+        {[...layout, ...adminLayout(isOwner, canAudit || isOwner)].map((entry, i) => {
           const [kind, key, mark] = entry.split('|');
           if (kind === 'S') {
             return (

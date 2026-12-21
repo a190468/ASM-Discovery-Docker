@@ -46,6 +46,10 @@ type LocalPolicy struct {
 	// wlan1, eth0.20). Só elas servem ao teste de isolamento, e ficam fora da
 	// varredura da rede principal. Vazio = sem teste de isolamento.
 	GuestInterfaces []string `yaml:"guest_interfaces"`
+	// Scopes vem de ASM_AGENT_SCOPES (ambiente do agente), não do arquivo:
+	// limita a varredura a estas interfaces e pode trocar a sub-rede padrão de
+	// cada uma. Vazio = todas as interfaces do host.
+	Scopes []Scope `yaml:"-"`
 }
 
 // LoadLocalPolicy lê o arquivo de política. Arquivo ausente = padrões seguros.
@@ -91,7 +95,10 @@ func validIfaceName(s string) bool {
 }
 
 // HostAddrs é o HostAddrs do pacote sem as interfaces de visitantes.
-func (l LocalPolicy) HostAddrs() ([]netip.Prefix, error) { return hostAddrs(l.GuestInterfaces) }
+// Com ASM_AGENT_SCOPES, só as interfaces listadas.
+func (l LocalPolicy) HostAddrs() ([]netip.Prefix, error) {
+	return hostAddrs(l.GuestInterfaces, l.ScopeIfaces())
+}
 
 // ConnectedSubnets é o ConnectedSubnets do pacote sem as interfaces de visitantes.
 func (l LocalPolicy) ConnectedSubnets() ([]netip.Prefix, error) {
@@ -121,6 +128,9 @@ type Effective struct {
 	InternetLookupEnabled bool
 	// GuestInterfaces só vem da política local.
 	GuestInterfaces []string
+	// Overrides: sub-redes de ASM_AGENT_SCOPES ("eth0=10.0.0.0/22") que
+	// substituem a padrão da interface na varredura sem alvos.
+	Overrides []netip.Prefix
 }
 
 // ConnectedSubnets lista as sub-redes das interfaces ativas do host, sem
@@ -140,16 +150,18 @@ func ConnectedSubnets() ([]netip.Prefix, error) {
 // sub-rede (ex.: 192.168.1.10/24), sem loopback, link-local, multicast nem
 // interfaces de container e virtualização local (proto.IsVirtualInterface):
 // as pontes do Docker não são a LAN do cliente.
-func HostAddrs() ([]netip.Prefix, error) { return hostAddrs(nil) }
+func HostAddrs() ([]netip.Prefix, error) { return hostAddrs(nil, nil) }
 
-func hostAddrs(skip []string) ([]netip.Prefix, error) {
+// hostAddrs: skip são interfaces ignoradas; only, se não vazio, são as únicas aceitas.
+func hostAddrs(skip, only []string) ([]netip.Prefix, error) {
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return nil, err
 	}
 	var out []netip.Prefix
 	for _, ifi := range ifs {
-		if ifi.Flags&net.FlagUp == 0 || proto.IsVirtualInterface(ifi.Name) || slices.Contains(skip, ifi.Name) {
+		if ifi.Flags&net.FlagUp == 0 || proto.IsVirtualInterface(ifi.Name) || slices.Contains(skip, ifi.Name) ||
+			(len(only) > 0 && !slices.Contains(only, ifi.Name)) {
 			continue
 		}
 		addrs, err := ifi.Addrs()
@@ -190,10 +202,23 @@ const MaxDefaultBits = 22
 // antes de o servidor conhecer as sub-redes): as sub-redes IPv4 das
 // interfaces do host (cortadas em /24 acima de /22), só as que a política
 // efetiva permite inteiras.
+//
+// As sub-redes de ASM_AGENT_SCOPES (Overrides) entram no lugar da padrão das
+// interfaces que elas cruzam.
 func (e Effective) DefaultTargets(hostAddrs []netip.Prefix) []string {
 	var out []string
 	seen := map[netip.Prefix]bool{}
+	for _, o := range e.Overrides {
+		if seen[o] || e.checkPrefix(o) != nil {
+			continue
+		}
+		seen[o] = true
+		out = append(out, o.String())
+	}
 	for _, a := range hostAddrs {
+		if slices.ContainsFunc(e.Overrides, func(o netip.Prefix) bool { return o.Overlaps(a.Masked()) }) {
+			continue
+		}
 		if !a.Addr().Unmap().Is4() {
 			continue
 		}
@@ -239,6 +264,18 @@ func (l LocalPolicy) Resolve(connected func() ([]netip.Prefix, error)) (Effectiv
 	e.ActiveScanEnabled = l.ActiveScanEnabled
 	e.InternetLookupEnabled = l.InternetLookupEnabled
 	e.GuestInterfaces = slices.Clone(l.GuestInterfaces)
+	for _, sc := range l.Scopes {
+		if slices.Contains(l.GuestInterfaces, sc.Iface) {
+			return e, fmt.Errorf("ASM_AGENT_SCOPES: %s está em guest_interfaces da política local (rede de visitantes não entra na varredura)", sc.Iface)
+		}
+		if !sc.Prefix.IsValid() {
+			continue
+		}
+		if err := e.checkPrefix(sc.Prefix); err != nil {
+			return e, fmt.Errorf("ASM_AGENT_SCOPES %s recusado pela política local: %w", sc, err)
+		}
+		e.Overrides = append(e.Overrides, sc.Prefix)
+	}
 	return e, nil
 }
 

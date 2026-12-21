@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { api as makeApi } from '../api';
 import { LangProvider } from '../i18n/i18n';
-import { AgentsDialog } from './AgentsDialog';
+import { AgentsDialog, AgentUpdateBanner } from './AgentsDialog';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -106,5 +106,33 @@ describe('AgentsDialog', () => {
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
+  });
+});
+
+describe('AgentUpdateBanner', () => {
+  const base = { status: 'online' as const, connected: true, buffered: 0, server_version: 'v0.3.0' };
+  it('só aparece com agente desatualizado e abre a lista para quem gerencia', () => {
+    let opened = false;
+    const { rerender } = render(
+      <LangProvider>
+        <AgentUpdateBanner agents={[{ ...base, id: 'a1', version: 'v0.3.0', version_status: 'current' }]} canManage onOpen={() => (opened = true)} />
+      </LangProvider>,
+    );
+    expect(screen.queryByText('Agente desatualizado')).toBeNull();
+    rerender(
+      <LangProvider>
+        <AgentUpdateBanner
+          agents={[
+            { ...base, id: 'a1', hostname: 'pi-filial', version: 'v0.2.0', version_status: 'outdated' },
+            { ...base, id: 'a2', version: 'dev', version_status: 'unknown' },
+          ]}
+          canManage
+          onOpen={() => (opened = true)}
+        />
+      </LangProvider>,
+    );
+    expect(screen.getByRole('status').textContent).toContain('pi-filial está na versão v0.2.0, o servidor na v0.3.0');
+    fireEvent.click(screen.getByRole('button', { name: 'Ver agentes…' }));
+    expect(opened).toBe(true);
   });
 });

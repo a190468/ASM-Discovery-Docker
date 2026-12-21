@@ -43,6 +43,10 @@ services:
       ASM_SERVER_PIN: ${ASM_SERVER_PIN:?defina ASM_SERVER_PIN no .env.agent (gerado em Agentes deste local)}
       ASM_PAIRING_TOKEN: ${ASM_PAIRING_TOKEN:-}
       ASM_LOG_LEVEL: ${ASM_LOG_LEVEL:-info}
+      # Interfaces (e VLANs 802.1Q do host) que o agente varre, separadas por
+      # vírgula; vazio = todas. "eth0.30=10.0.30.0/23" troca a sub-rede padrão
+      # daquela interface. A política local continua mandando.
+      ASM_AGENT_SCOPES: ${ASM_AGENT_SCOPES:-}
     volumes:
       # Identidade mTLS, chave de comando recebida no pareamento, buffer de
       # resultados sem ACK (o agente segue varrendo sem link) e estado UDP.

@@ -224,17 +224,23 @@ func (e *Engine) ensureRouter(ctx context.Context, tx *sql.Tx, agentID string, s
 	if key == "" {
 		key = "subnet:" + sc.Subnet
 	}
+	var netID string
+	if err := tx.QueryRowContext(ctx, `SELECT network_id FROM agents WHERE id = ?`, agentID).Scan(&netID); err != nil {
+		return "", "", err
+	}
 	var id string
 	var last sql.NullString
-	err := tx.QueryRowContext(ctx, `SELECT id, last_scan_at FROM routers WHERE router_key = ?`, key).Scan(&id, &last)
+	// Só roteador do local do agente, ou movido dele para outro local por um
+	// admin (router_sources), que tem preferência: a chave é informada pelo
+	// agente e pode se repetir entre clientes.
+	err := tx.QueryRowContext(ctx, `SELECT r.id, r.last_scan_at FROM routers r
+		LEFT JOIN router_sources o ON o.router_id = r.id AND o.network_id = ?
+		WHERE r.router_key = ? AND (r.network_id = ? OR o.router_id IS NOT NULL)
+		ORDER BY o.router_id IS NULL, r.last_scan_at DESC, r.id LIMIT 1`, netID, key, netID).Scan(&id, &last)
 	if err == nil {
 		return id, last.String, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return "", "", err
-	}
-	var netID string
-	if err := tx.QueryRowContext(ctx, `SELECT network_id FROM agents WHERE id = ?`, agentID).Scan(&netID); err != nil {
 		return "", "", err
 	}
 	id = proto.NewID("rtr")

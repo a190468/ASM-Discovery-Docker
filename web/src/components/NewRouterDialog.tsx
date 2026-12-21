@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import type { Api, Site, SiteRouter } from '../api';
+import { ApiError, type Api, type Site, type SiteRouter } from '../api';
 import { useLang } from '../i18n/i18n';
 import { btn, btnPrimary, Modal } from './Dialogs';
 
@@ -105,8 +105,12 @@ export function NewRouterDialog({
         await api.moveRouter(networkId, router.id, dest);
         onDone(`${t('Roteador movido para ')}${sites.find((s) => s.id === dest)?.name ?? dest}.`);
       }
-    } catch {
-      setErr(t('Não consegui gravar a resposta. Tente de novo.'));
+    } catch (e) {
+      setErr(
+        e instanceof ApiError && e.code === 'router_exists'
+          ? t('O local de destino já tem um roteador com esta identificação. Para não misturar os aparelhos dos dois, ele não foi movido.')
+          : t('Não consegui gravar a resposta. Tente de novo.'),
+      );
       setBusy(false);
     }
   };

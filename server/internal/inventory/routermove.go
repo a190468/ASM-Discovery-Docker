@@ -16,6 +16,10 @@ import (
 // ErrSameNetwork: o destino é o próprio local do roteador.
 var ErrSameNetwork = errors.New("o roteador já está neste local")
 
+// ErrRouterExists: o destino já tem um roteador com a mesma identificação (MAC
+// do gateway ou sub-rede).
+var ErrRouterExists = errors.New("o local de destino já tem um roteador com esta identificação")
+
 // ConfirmRouter grava "É um roteador novo": o aviso some.
 func (e *Engine) ConfirmRouter(ctx context.Context, networkID, routerID string) error {
 	res, err := e.db.ExecContext(ctx, `UPDATE routers SET confirmed_at = COALESCE(confirmed_at, ?) WHERE id = ? AND network_id = ?`,
@@ -135,6 +139,14 @@ func (e *Engine) ReplaceRouter(ctx context.Context, networkID, newID, oldID stri
 				return err
 			}
 		}
+		// As origens autorizadas do novo passam ao antigo.
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO router_sources (router_id, network_id)
+			SELECT ?, network_id FROM router_sources WHERE router_id = ?`, oldID, newID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM router_sources WHERE router_id = ?`, newID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM routers WHERE id = ?`, newID); err != nil {
 			return err
 		}
@@ -150,8 +162,8 @@ func (e *Engine) ReplaceRouter(ctx context.Context, networkID, newID, oldID stri
 
 // MoveRouter passa o roteador, com aparelhos, histórico, achados e
 // aprovações, para outro local. As varreduras seguintes continuam chegando
-// pelo agente que o enxerga e caem no local novo (o roteador é achado pela
-// chave). Devolve o nome mostrado do roteador.
+// pelos agentes da origem e caem no local novo (router_sources). ErrRouterExists
+// se o destino já tem um roteador com a mesma chave. Devolve o nome mostrado do roteador.
 func (e *Engine) MoveRouter(ctx context.Context, fromNet, routerID, toNet string) (string, error) {
 	if fromNet == toNet {
 		return "", ErrSameNetwork
@@ -176,6 +188,24 @@ func (e *Engine) MoveRouter(ctx context.Context, fromNet, routerID, toNet string
 			return ErrNotFound
 		}
 		if err != nil {
+			return err
+		}
+		var same int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM routers WHERE network_id = ?
+			AND router_key = (SELECT router_key FROM routers WHERE id = ?)`, toNet, routerID).Scan(&same); err != nil {
+			return err
+		}
+		if same > 0 {
+			return ErrRouterExists
+		}
+		// Os locais cujos agentes enxergam o roteador continuam podendo
+		// alimentá-lo no destino (ensureRouter).
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO router_sources (router_id, network_id)
+			SELECT s.router_id, a.network_id FROM agent_scopes s JOIN agents a ON a.id = s.agent_id WHERE s.router_id = ?`,
+			routerID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM router_sources WHERE router_id = ? AND network_id = ?`, routerID, toNet); err != nil {
 			return err
 		}
 		// network_events é só de acréscimo: os eventos antigos ficam na origem.

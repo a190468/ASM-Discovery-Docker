@@ -24,7 +24,7 @@ const site = (id: string, name: string, extra: Partial<Site> = {}): Site => ({
   ...extra,
 });
 
-function setup(opts: { canCreate?: boolean; role?: Site['role']; lastSite?: boolean } = {}) {
+function setup(opts: { canCreate?: boolean; role?: Site['role']; lastSite?: boolean; routerExists?: boolean } = {}) {
   const calls: { method: string; url: string; body: string }[] = [];
   let sites = [
     site('net_default', 'Casa', { role: opts.role ?? 'admin' }),
@@ -41,6 +41,7 @@ function setup(opts: { canCreate?: boolean; role?: Site['role']; lastSite?: bool
     }
     if (url.endsWith('/routers'))
       return json({ routers: [{ id: 'rtr_1', subnet: '192.168.0.0/24', gateway_mac: 'aa:bb:cc:00:11:22', devices: 12 }] });
+    if (url.endsWith('/move') && opts.routerExists) return json({ error: 'router_exists' }, 409);
     if (url.endsWith('/move')) return json({ id: 'rtr_1', network_id: JSON.parse(body).network_id });
     if (url.endsWith('/archived')) {
       if (opts.lastSite) return json({ error: 'last_site' }, 409);
@@ -122,5 +123,13 @@ describe('SitesDialog', () => {
       body: JSON.stringify({ network_id: 'net_b' }),
     });
     expect(changed).toBeGreaterThan(0);
+  });
+
+  it('explica por que não move para um local com roteador igual', async () => {
+    const { api } = setup({ routerExists: true });
+    view(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Mover…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mover' }));
+    expect(await screen.findByText(/já tem um roteador com esta identificação/)).toBeTruthy();
   });
 });

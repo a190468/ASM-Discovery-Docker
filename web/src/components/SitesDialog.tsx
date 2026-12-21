@@ -189,8 +189,12 @@ export function SitesDialog({
       setInfo(`${t('Roteador movido para ')}${sites?.find((x) => x.id === moving.dest)?.name ?? moving.dest}.`);
       setRouters(await api.siteRouters(site.id));
       onChanged();
-    } catch {
-      setErr(t('Não consegui mover o roteador.'));
+    } catch (e) {
+      setErr(
+        e instanceof ApiError && e.code === 'router_exists'
+          ? t('O local de destino já tem um roteador com esta identificação. Para não misturar os aparelhos dos dois, ele não foi movido.')
+          : t('Não consegui mover o roteador.'),
+      );
     } finally {
       setBusy(false);
     }

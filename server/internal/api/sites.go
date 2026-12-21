@@ -330,6 +330,9 @@ func (a *app) moveRouter(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, inventory.ErrSameNetwork):
 		writeError(w, http.StatusConflict, "same_network")
 		return
+	case errors.Is(err, inventory.ErrRouterExists):
+		writeError(w, http.StatusConflict, "router_exists")
+		return
 	case errors.Is(err, inventory.ErrRouterNotFound), errors.Is(err, inventory.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found")
 		return

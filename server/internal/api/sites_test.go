@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
@@ -188,5 +189,14 @@ func TestSitesRouterMove(t *testing.T) {
 	var n int
 	if err := env.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'router.moved'`).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("auditoria router.moved = %d (%v), quer 2 (origem e destino)", n, err)
+	}
+	// Destino com um roteador de mesma identificação: recusa com código próprio.
+	if _, err := env.db.ExecContext(ctx, `INSERT INTO routers (id, network_id, router_key, created_at)
+		SELECT 'rtr_igual', 'net_default', router_key, created_at FROM routers WHERE id = ?`, rid); err != nil {
+		t.Fatal(err)
+	}
+	rec := env.do(http.MethodPost, "/api/sites/"+dest+"/routers/"+rid+"/move", `{"network_id":"net_default"}`, withCookie(c))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "router_exists") {
+		t.Fatalf("destino com a mesma identificação: %d %s", rec.Code, rec.Body)
 	}
 }

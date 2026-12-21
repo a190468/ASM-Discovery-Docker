@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -221,5 +222,129 @@ func TestAgentScopesVLAN(t *testing.T) {
 	}
 	if pending != 1 {
 		t.Fatalf("roteador que aparece depois deveria gerar o aviso: %d pendentes", pending)
+	}
+}
+
+// scanAs ingere uma rodada do agente agent em 192.168.1.0/24, atrás de gw.
+func (te *tenv) scanAs(agent, gw string, devs ...proto.ScanDevice) {
+	te.t.Helper()
+	te.now = te.now.Add(10 * time.Minute)
+	sr := proto.ScanResult{ScanID: "scn", StartedAt: te.now.UnixMilli(), FinishedAt: te.now.UnixMilli(),
+		CIDRs: []string{"192.168.1.0/24"},
+		Scopes: []proto.ScanScope{{Interface: "eth0", Subnet: "192.168.1.0/24", AgentIP: "192.168.1.2",
+			GatewayIP: "192.168.1.1", GatewayMAC: gw, Swept: true, Devices: devs}}}
+	raw, err := json.Marshal(sr)
+	if err != nil {
+		te.t.Fatal(err)
+	}
+	if _, err := te.e.Ingest(ctx, agent, &proto.Result{ResultID: proto.NewID("res"), Kind: proto.KindScan,
+		ObservedAt: te.now.UnixMilli(), Data: raw}); err != nil {
+		te.t.Fatal(err)
+	}
+}
+
+// twoSites cria dois locais com um agente em cada (agt_a e agt_b).
+func (te *tenv) twoSites() (a, b string) {
+	te.t.Helper()
+	for _, s := range []struct {
+		agent string
+		net   *string
+	}{{"agt_a", &a}, {"agt_b", &b}} {
+		id, err := te.e.CreateSite(ctx, "Local de "+s.agent)
+		if err != nil {
+			te.t.Fatal(err)
+		}
+		*s.net = id
+		if err := te.e.AgentEnrolledIn(ctx, s.agent, id, "h", "v", ""); err != nil {
+			te.t.Fatal(err)
+		}
+	}
+	return a, b
+}
+
+// Dois clientes com a mesma identificação de roteador (sub-rede igual sem MAC,
+// MAC virtual de VRRP ou MAC informado por um agente comprometido) nunca se
+// misturam: cada agente só escreve no próprio local.
+func TestSameRouterKeyInTwoSitesStaysSeparate(t *testing.T) {
+	for name, gw := range map[string]string{"sem MAC": "", "MAC repetido": "00:00:5e:00:01:01"} {
+		t.Run(name, func(t *testing.T) {
+			te := newTest(t)
+			a, b := te.twoSites()
+			te.scanAs("agt_a", gw, dev("192.168.1.10", "aa:00:00:00:00:01"))
+			for range 3 {
+				te.scanAs("agt_b", gw, dev("192.168.1.50", "bb:00:00:00:00:01"))
+			}
+			ra, rb := te.routers(a), te.routers(b)
+			if len(ra) != 1 || len(rb) != 1 || ra[0].ID == rb[0].ID || ra[0].Devices != 1 || rb[0].Devices != 1 {
+				t.Fatalf("roteadores: A=%+v B=%+v, quer um em cada local com 1 aparelho", ra, rb)
+			}
+			if st, _ := te.state(te.activeDevices(ra[0].ID)["aa:00:00:00:00:01"]); st == "absent" {
+				t.Fatal("rodada de B marcou aparelho de A como ausente")
+			}
+			for net, agent := range map[string]string{a: "agt_a", b: "agt_b"} {
+				list, err := te.e.ServingAgents(ctx, net)
+				if err != nil || len(list) != 1 || list[0].ID != agent {
+					t.Fatalf("agentes que atendem %s = %+v (%v), quer só %s", net, list, err, agent)
+				}
+			}
+			targets, err := te.e.ProbeTargets(ctx, "agt_a", time.Hour)
+			if err != nil || !slices.Equal(targets, []string{"192.168.1.10"}) {
+				t.Fatalf("alvos do agente A = %v (%v)", targets, err)
+			}
+		})
+	}
+}
+
+// Depois de "Mover para outra rede", qualquer agente do local de origem segue
+// alimentando o roteador, também um pareado de novo ou um segundo agente.
+func TestMovedRouterFollowsSiteAgents(t *testing.T) {
+	te := newTest(t)
+	a, b := te.twoSites()
+	te.scanAs("agt_a", gwMAC, dev("192.168.1.10", "aa:00:00:00:00:01"))
+	if _, err := te.e.MoveRouter(ctx, a, te.routers(a)[0].ID, b); err != nil {
+		t.Fatal(err)
+	}
+	if err := te.e.AgentEnrolledIn(ctx, "agt_a2", a, "h", "v", ""); err != nil {
+		t.Fatal(err)
+	}
+	te.scanAs("agt_a2", gwMAC, dev("192.168.1.10", "aa:00:00:00:00:01"), dev("192.168.1.11", "aa:00:00:00:00:02"))
+	te.scanAs("agt_b", gwMAC, dev("192.168.1.10", "aa:00:00:00:00:01"), dev("192.168.1.11", "aa:00:00:00:00:02"))
+	if ra, rb := te.routers(a), te.routers(b); len(ra) != 0 || len(rb) != 1 || rb[0].Devices != 2 {
+		t.Fatalf("A=%+v B=%+v, quer tudo no destino", ra, rb)
+	}
+}
+
+// Mover para um local que já tem roteador com a mesma identificação é
+// recusado, sem mudar nada: juntar os dois misturaria clientes.
+func TestMoveRouterToSiteWithSameKey(t *testing.T) {
+	te := newTest(t)
+	a, b := te.twoSites()
+	te.scanAs("agt_a", "", dev("192.168.1.10", "aa:00:00:00:00:01"))
+	te.scanAs("agt_b", "", dev("192.168.1.50", "bb:00:00:00:00:01"))
+	if _, err := te.e.MoveRouter(ctx, a, te.routers(a)[0].ID, b); !errors.Is(err, ErrRouterExists) {
+		t.Fatalf("mover: %v, quer ErrRouterExists", err)
+	}
+	if len(te.routers(a)) != 1 || len(te.routers(b)) != 1 {
+		t.Fatal("a recusa mudou os roteadores")
+	}
+}
+
+// "Substituiu outro" num roteador que foi movido mantém a origem autorizada.
+func TestReplaceMovedRouterKeepsSource(t *testing.T) {
+	te := newTest(t)
+	a, b := te.twoSites()
+	te.scanAs("agt_b", gwMAC, dev("192.168.1.50", "bb:00:00:00:00:01"))
+	old := te.routers(b)[0].ID
+	te.scanAs("agt_a", newGwMAC, dev("192.168.1.10", "aa:00:00:00:00:01"))
+	moved := te.routers(a)[0].ID
+	if _, err := te.e.MoveRouter(ctx, a, moved, b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := te.e.ReplaceRouter(ctx, b, moved, old); err != nil {
+		t.Fatal(err)
+	}
+	te.scanAs("agt_a", newGwMAC, dev("192.168.1.10", "aa:00:00:00:00:01"))
+	if ra, rb := te.routers(a), te.routers(b); len(ra) != 0 || len(rb) != 1 || rb[0].ID != old {
+		t.Fatalf("A=%+v B=%+v", ra, rb)
 	}
 }

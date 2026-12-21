@@ -843,6 +843,8 @@ export const extra: Record<string, string> = {
   'Mover': 'Move',
   'Mover…': 'Move…',
   'Não consegui gravar a resposta. Tente de novo.': 'I could not save the answer. Try again.',
+  'O local de destino já tem um roteador com esta identificação. Para não misturar os aparelhos dos dois, ele não foi movido.':
+    'The destination site already has a router with this identification. To keep the devices of the two apart, it was not moved.',
   'Não consegui mover o roteador.': 'I could not move the router.',
   'O admin do local diz se é um roteador a mais ou se entrou no lugar de outro.': 'The site\'s admin says whether it is an extra router or whether it replaced another one.',
   'O agente encontrou um roteador que este local ainda não conhecia. Ele já aparece na lista. Diga o que ele é, para o histórico dos aparelhos não ficar dividido em dois.': 'The agent found a router this site did not know yet. It already shows in the list. Say what it is, so the device history is not split in two.',

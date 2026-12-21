@@ -21,11 +21,11 @@ const newR: SiteRouter = {
 };
 const dest = { id: 'net_b', name: 'Padaria' } as Site;
 
-function setup(fail = false) {
+function setup(fail: false | 'internal' | 'router_exists' = false) {
   const calls: { method: string; url: string; body: string }[] = [];
   const fn = async (url: string, init?: RequestInit) => {
     calls.push({ method: init?.method ?? 'GET', url, body: String(init?.body ?? '') });
-    if (fail) return json({ error: 'internal' }, 500);
+    if (fail) return json({ error: fail }, fail === 'internal' ? 500 : 409);
     if (url.endsWith('/replace')) return json({ id: 'rtr_old', merged: 2, moved: 1 });
     return json({ id: 'rtr_new' });
   };
@@ -77,10 +77,18 @@ describe('NewRouterDialog', () => {
   });
 
   it('erro mantém o diálogo aberto com aviso', async () => {
-    const { api } = setup(true);
+    const { api } = setup('internal');
     view(api, () => undefined);
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
     expect(await screen.findByText(/Não consegui gravar/)).toBeTruthy();
+  });
+
+  it('é de outro local que já tem um roteador igual: explica', async () => {
+    const { api } = setup('router_exists');
+    view(api, () => undefined);
+    fireEvent.click(screen.getByLabelText(/outro local/));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByText(/já tem um roteador com esta identificação/)).toBeTruthy();
   });
 });
 

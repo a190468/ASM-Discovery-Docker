@@ -341,6 +341,9 @@ func (c *cardCand) has(mac, ip string) bool {
 type overlap struct {
 	router, owner, other, ip string
 	count                    int
+	// passing: visto poucas vezes e já não acontece mais (conflito de IP na troca
+	// do DHCP). Não serve de indício de repetidor.
+	passing bool
 }
 
 // cardSuggestions sugere juntar registros que parecem placas da mesma máquina.
@@ -374,8 +377,12 @@ func (e *Engine) cardSuggestions(ctx context.Context, networkID string, rejects 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	rows, err = e.db.QueryContext(ctx, `SELECT o.router_id, o.owner_mac, o.other_mac, o.owner_ip, o.seen_count FROM mac_overlaps o
-		JOIN routers r ON r.id = o.router_id WHERE r.network_id = ? ORDER BY o.router_id, o.owner_mac, o.other_mac`, networkID)
+	rows, err = e.db.QueryContext(ctx, `SELECT o.router_id, o.owner_mac, o.other_mac, o.owner_ip, o.seen_count,
+		o.seen_count < ? AND (SELECT COUNT(*) FROM scans s WHERE s.router_id = o.router_id AND s.swept = 1 AND s.applied = 1
+			AND s.observed_at > o.last_seen_at) >= ?
+		FROM mac_overlaps o
+		JOIN routers r ON r.id = o.router_id WHERE r.network_id = ? ORDER BY o.router_id, o.owner_mac, o.other_mac`,
+		overlapMinScans, overlapMinScans, networkID)
 	if err != nil {
 		return nil, err
 	}
@@ -384,9 +391,12 @@ func (e *Engine) cardSuggestions(ctx context.Context, networkID string, rejects 
 	peers := map[string]map[string]bool{}
 	for rows.Next() {
 		var o overlap
-		if err := rows.Scan(&o.router, &o.owner, &o.other, &o.ip, &o.count); err != nil {
+		if err := rows.Scan(&o.router, &o.owner, &o.other, &o.ip, &o.count, &o.passing); err != nil {
 			_ = rows.Close()
 			return nil, err
+		}
+		if o.passing {
+			continue
 		}
 		list = append(list, o)
 		dir[o.router+"|"+o.owner+"|"+o.other] = o

@@ -110,7 +110,7 @@ export function FontDialog({
         data-testid="font-preview"
         style={{ fontFamily: chosen.family, fontSize: `${Math.round(13 * fontZoom(f, s) * 10) / 10}px` }}
       >
-        iPhone de André · 192.168.68.110 · 8c:c8:4b:c9:f0:f8
+        iPhone da Ana · 192.168.0.25 · 02:1c:8b:4e:f0:6a
         <span className="block text-[#6E6E73]">0O 1lI · 10 aparelhos online</span>
       </div>
       <div className="mt-5 flex justify-end gap-2">

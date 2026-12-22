@@ -706,6 +706,7 @@ export const extra: Record<string, string> = {
   " adicionado. Passe o nome e a senha inicial para a pessoa; ela troca a senha no primeiro acesso.": " added. Give the person the username and the initial password; they change the password at first sign-in.",
   "Já existe um usuário com esse nome.": "A user with this name already exists.",
   "Use de 3 a 64 letras sem acento, números, ponto, hífen, @ ou _ (sem espaços).": "Use 3 to 64 plain letters, digits, dot, hyphen, @ or _ (no spaces).",
+  "A senha é longa demais.": "The password is too long.",
   "A senha precisa ter pelo menos ": "The password must have at least ",
   "Escolha o papel em pelo menos uma rede.": "Choose the role on at least one network.",
   "O dono do servidor só muda pela linha de comando.": "The server owner can only be changed from the command line.",

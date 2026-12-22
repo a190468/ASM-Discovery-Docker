@@ -45,7 +45,9 @@ export function ChangePassword({ api, me, onDone, onLogout }: { api: Api; me: Me
             ? t('A senha nova precisa ser diferente da atual.')
             : code === 'weak_password'
               ? `${t('A senha precisa ter pelo menos ')}${MIN}${t(' caracteres.')}`
-              : t('Não consegui falar com o servidor.'),
+              : code === 'long_password'
+                ? t('A senha é longa demais.')
+                : t('Não consegui falar com o servidor.'),
       );
     } finally {
       setBusy(false);

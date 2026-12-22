@@ -155,6 +155,8 @@ func (a *app) userError(w http.ResponseWriter, what string, err error) bool {
 		writeError(w, http.StatusBadRequest, "bad_username")
 	case errors.Is(err, authz.ErrWeakPassword):
 		writeError(w, http.StatusBadRequest, "weak_password")
+	case errors.Is(err, authz.ErrLongPassword):
+		writeError(w, http.StatusBadRequest, "long_password")
 	case errors.Is(err, authz.ErrSamePassword):
 		writeError(w, http.StatusBadRequest, "same_password")
 	case errors.Is(err, authz.ErrWrongPassword):

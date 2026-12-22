@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/a190468/asm-discovery-docker/server/internal/authz"
@@ -19,11 +20,12 @@ func TestUsersOwnerFlow(t *testing.T) {
 	created := decode[authz.UserInfo](t, rec)
 
 	for body, code := range map[string]string{
-		`{"username":"marcos","password":"senha-inicial-1","roles":{"net_default":"viewer"}}`: "user_exists",
-		`{"username":"ana","password":"curta","roles":{"net_default":"viewer"}}`:              "weak_password",
-		`{"username":"ana","password":"senha-boa-123","roles":{}}`:                            "no_roles",
-		`{"username":"ana","password":"senha-boa-123","roles":{"net_x":"viewer"}}`:            "bad_roles",
-		`{"username":"a b","password":"senha-boa-123","roles":{"net_default":"viewer"}}`:      "bad_username",
+		`{"username":"marcos","password":"senha-inicial-1","roles":{"net_default":"viewer"}}`:                "user_exists",
+		`{"username":"ana","password":"curta","roles":{"net_default":"viewer"}}`:                             "weak_password",
+		`{"username":"ana","password":"senha-boa-123","roles":{}}`:                                           "no_roles",
+		`{"username":"ana","password":"senha-boa-123","roles":{"net_x":"viewer"}}`:                           "bad_roles",
+		`{"username":"a b","password":"senha-boa-123","roles":{"net_default":"viewer"}}`:                     "bad_username",
+		`{"username":"ana","password":"` + strings.Repeat("a", 2000) + `","roles":{"net_default":"viewer"}}`: "long_password",
 	} {
 		rec := env.do(http.MethodPost, "/api/users", body, withCookie(owner))
 		if got := decode[map[string]string](t, rec)["error"]; got != code {
@@ -92,9 +94,10 @@ func TestChangeOwnPasswordErrors(t *testing.T) {
 	env := newAPI(t, true)
 	c := env.login("admin", adminPass)
 	for body, code := range map[string]string{
-		`{"current":"errada","new":"senha-nova-123"}`:               "wrong_password",
-		`{"current":"` + adminPass + `","new":"curta"}`:             "weak_password",
-		`{"current":"` + adminPass + `","new":"` + adminPass + `"}`: "same_password",
+		`{"current":"errada","new":"senha-nova-123"}`:                               "wrong_password",
+		`{"current":"` + adminPass + `","new":"curta"}`:                             "weak_password",
+		`{"current":"` + adminPass + `","new":"` + adminPass + `"}`:                 "same_password",
+		`{"current":"` + adminPass + `","new":"` + strings.Repeat("a", 2000) + `"}`: "long_password",
 	} {
 		if got := decode[map[string]string](t, env.do(http.MethodPost, "/api/me/password", body, withCookie(c)))["error"]; got != code {
 			t.Errorf("%s: %s, quero %s", body, got, code)

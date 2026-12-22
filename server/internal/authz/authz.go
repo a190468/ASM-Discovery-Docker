@@ -112,6 +112,7 @@ var (
 	ErrInvalidCredentials = errors.New("usuário ou senha incorretos")
 	ErrUserExists         = errors.New("usuário já existe")
 	ErrNoSession          = errors.New("sessão ausente ou expirada")
+	ErrLongPassword       = errors.New("senha longa demais")
 	ErrWeakPassword       = fmt.Errorf("a senha precisa ter pelo menos %d caracteres", MinPasswordLen)
 	ErrBadUsername        = errors.New("nome de usuário inválido (use 3 a 64 letras, números, ponto, hífen, @ ou _)")
 )
@@ -242,7 +243,7 @@ func ValidatePassword(p string) error {
 		return ErrWeakPassword
 	}
 	if len(p) > maxPasswordBytes {
-		return errors.New("senha longa demais")
+		return ErrLongPassword
 	}
 	return nil
 }

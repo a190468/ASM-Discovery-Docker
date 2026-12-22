@@ -203,6 +203,7 @@ func (a *app) guideReport(w http.ResponseWriter, r *http.Request) {
 	// iframe da pré-visualização é do mesmo servidor.
 	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
 	h.Set("X-Frame-Options", "SAMEORIGIN")
+	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("Cache-Control", "no-store")
 	if r.URL.Query().Get("download") == "1" {

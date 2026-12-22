@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ApiError, type Api, type Approvals, type Device, type DeviceApproval, type MergeSuggestion, type MergeWhy } from '../api';
+import { useFocusTrap } from '../focusTrap';
 import { useLang } from '../i18n/i18n';
 import { displayName } from '../model';
 
@@ -405,6 +406,7 @@ function ApprovalDialog({
   onSubmit: (f: Fields) => Promise<string | null>;
 }) {
   const { t, lang } = useLang();
+  const box = useFocusTrap<HTMLFormElement>();
   const init: Fields =
     dialog.kind === 'authorize' ? { a: dialog.device.name, b: dialog.device.owner, c: '' } : { a: '', b: '', c: '' };
   const [f, setF] = useState<Fields>(init);
@@ -482,7 +484,7 @@ function ApprovalDialog({
 
   return (
     <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/30 p-4">
-      <form role="dialog" aria-modal="true" aria-label={title} onSubmit={(e) => void submit(e)} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
+      <form ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onSubmit={(e) => void submit(e)} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl outline-none">
         <h3 className="text-[14px] font-semibold text-[#1D1D1F]">{title}</h3>
         <p className="mt-2 text-[12.5px] text-[#3A3A3C]">{text}</p>
         {labels && (

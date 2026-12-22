@@ -224,6 +224,8 @@ function useUserError() {
         return t('Use de 3 a 64 letras sem acento, números, ponto, hífen, @ ou _ (sem espaços).');
       case 'weak_password':
         return `${t('A senha precisa ter pelo menos ')}${minPassword}${t(' caracteres.')}`;
+      case 'long_password':
+        return t('A senha é longa demais.');
       case 'no_roles':
         return t('Escolha o papel em pelo menos uma rede.');
       case 'owner_protected':

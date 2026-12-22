@@ -88,6 +88,9 @@ func TestAuditView(t *testing.T) {
 		strings.Contains(body, "auth.login") {
 		t.Fatalf("CSV: %d %q", rec.Code, body)
 	}
+	if h := rec.Header(); h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Cache-Control") != "no-store" {
+		t.Fatalf("cabeçalhos do CSV: %v", h)
+	}
 	if !strings.Contains(body, ";'=Loja;") {
 		t.Fatalf("nome com fórmula deveria sair com apóstrofo: %q", body)
 	}

@@ -85,7 +85,7 @@ func TestGuideAPI(t *testing.T) {
 		}
 	}
 	if strings.Contains(strings.ToLower(body), "<script") || !strings.Contains(rep.Header().Get("Content-Security-Policy"), "default-src 'none'") ||
-		rep.Header().Get("X-Frame-Options") != "SAMEORIGIN" || rep.Header().Get("Content-Disposition") != "" {
+		rep.Header().Get("X-Content-Type-Options") != "nosniff" || rep.Header().Get("X-Frame-Options") != "SAMEORIGIN" || rep.Header().Get("Content-Disposition") != "" {
 		t.Fatalf("cabeçalhos do relatório: %v", rep.Header())
 	}
 	en := env.do(http.MethodGet, "/api/networks/net_default/guide/runs/"+strconv.FormatInt(got.Run.ID, 10)+"/report?lang=en&download=1", "", withCookie(c))

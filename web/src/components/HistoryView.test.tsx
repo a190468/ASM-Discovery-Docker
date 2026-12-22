@@ -57,6 +57,19 @@ describe('HistoryView: ficha e edição do aparelho', () => {
     expect(screen.queryByRole('button', { name: 'Editar informações' })).toBeNull();
   });
 
+  it('explica quando outro aparelho tem o mesmo MAC', async () => {
+    const fetchFn = vi.fn(async () => json({ lines: [] }));
+    const vm = { ...phone, id: 'd2', name: 'asm-discovery', ip: '192.168.68.190', same_mac: ['d1'] };
+    render(
+      <LangProvider>
+        <HistoryView api={makeApi(fetchFn)} devices={[{ ...phone, same_mac: ['d2'] }, vm]} deviceId="d1" onDevice={() => {}} refreshKey={0} />
+      </LangProvider>,
+    );
+    const box = await screen.findByTestId('same-mac');
+    expect(box.textContent).toContain('Mesmo MAC que: asm-discovery (192.168.68.190)');
+    expect(box.textContent).toContain('O que fazer: ');
+  });
+
   it('edita e manda só o que o usuário digitou; vazio volta ao detectado', async () => {
     const { calls, onEdited } = setup(true);
     fireEvent.click(await screen.findByRole('button', { name: 'Editar informações' }));

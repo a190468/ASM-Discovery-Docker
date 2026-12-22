@@ -98,6 +98,12 @@ func (s SystemNet) DefaultRoutes() ([]Route, error) {
 
 func htons(v uint16) uint16 { return v<<8 | v>>8 }
 
+// arpKey identifica uma resposta ARP: quem respondeu e por qual IP.
+type arpKey struct {
+	ip  netip.Addr
+	mac string
+}
+
 func (SystemNet) ARPSweep(ctx context.Context, ifc Iface, targets []netip.Addr, interval, wait time.Duration) ([]ARPEntry, error) {
 	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, int(htons(unix.ETH_P_ARP)))
 	if err != nil {
@@ -149,7 +155,7 @@ func (SystemNet) ARPSweep(ctx context.Context, ifc Iface, targets []netip.Addr, 
 
 	var (
 		out      []ARPEntry
-		seen     = map[netip.Addr]bool{}
+		seen     = map[arpKey]bool{}
 		deadline time.Time
 		sendErr  error
 		buf      = make([]byte, 128)
@@ -179,8 +185,9 @@ func (SystemNet) ARPSweep(ctx context.Context, ifc Iface, targets []netip.Addr, 
 		if err != nil || p.SenderIP == ifc.Addr || isZero(p.SenderMAC) || !p.SenderIP.IsValid() || p.SenderIP.IsUnspecified() {
 			continue
 		}
-		if !seen[p.SenderIP] {
-			seen[p.SenderIP] = true
+		// Um IP pode ser respondido por mais de uma placa: guarda cada par.
+		if k := (arpKey{p.SenderIP, p.SenderMAC.String()}); !seen[k] {
+			seen[k] = true
 			out = append(out, ARPEntry{IP: p.SenderIP, MAC: p.SenderMAC, Device: ifc.Name})
 		}
 	}

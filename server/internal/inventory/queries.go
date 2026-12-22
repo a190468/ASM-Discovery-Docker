@@ -104,6 +104,9 @@ type Device struct {
 	// Services: serviços mDNS anunciados. Vão para o Exportar CSV.
 	Sources  []string `json:"sources"`
 	Services []string `json:"services"`
+	// SameMAC: ids dos outros aparelhos presentes com o mesmo MAC (computador e
+	// suas máquinas virtuais, por exemplo).
+	SameMAC []string `json:"same_mac,omitempty"`
 }
 
 // Devices lista os aparelhos (não mesclados) da rede, com as portas abertas.
@@ -174,8 +177,30 @@ func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error
 	if err := prow.Err(); err != nil {
 		return nil, err
 	}
+	markSameMAC(out)
 	sortDevices(out)
 	return out, nil
+}
+
+func markSameMAC(ds []Device) {
+	ids := map[string][]string{}
+	key := func(d *Device) string { return d.RouterID + "|" + d.MAC }
+	present := func(d *Device) bool { return d.MAC != "" && d.State != StateAbsent }
+	for i := range ds {
+		if present(&ds[i]) {
+			ids[key(&ds[i])] = append(ids[key(&ds[i])], ds[i].ID)
+		}
+	}
+	for i := range ds {
+		if !present(&ds[i]) {
+			continue
+		}
+		for _, id := range ids[key(&ds[i])] {
+			if id != ds[i].ID {
+				ds[i].SameMAC = append(ds[i].SameMAC, id)
+			}
+		}
+	}
 }
 
 // sortDevices segue o RefreshList do original: online e novos primeiro, depois

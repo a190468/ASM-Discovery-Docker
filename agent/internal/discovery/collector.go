@@ -9,6 +9,7 @@
 package discovery
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/binary"
@@ -158,6 +159,7 @@ func (c *Collector) Scan(ctx context.Context, scanID string, cidrs []string) (*p
 type devAcc struct {
 	ip      netip.Addr
 	mac     net.HardwareAddr
+	alts    []net.HardwareAddr // outras placas que responderam pelo mesmo IP
 	sources []string
 	mdns    *proto.MDNSInfo
 	ssdp    *proto.SSDPInfo
@@ -170,6 +172,16 @@ type devAcc struct {
 func (d *devAcc) addSource(s string) {
 	if !slices.Contains(d.sources, s) {
 		d.sources = append(d.sources, s)
+	}
+}
+
+// maxAltMACs limita as placas extras guardadas por IP.
+const maxAltMACs = 4
+
+func (d *devAcc) addAlt(mac net.HardwareAddr) {
+	same := func(m net.HardwareAddr) bool { return bytes.Equal(m, mac) }
+	if !same(d.mac) && !slices.ContainsFunc(d.alts, same) && len(d.alts) < maxAltMACs {
+		d.alts = append(d.alts, mac)
 	}
 }
 
@@ -212,8 +224,12 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 				continue
 			}
 			d := get(e.IP)
-			if d.mac == nil {
+			switch swept := slices.Contains(d.sources, proto.SourceARPSweep); {
+			case d.mac == nil, source == proto.SourceARPSweep && !swept:
+				// A resposta de agora vale mais que a tabela do kernel.
 				d.mac = e.MAC
+			case source == proto.SourceARPSweep:
+				d.addAlt(e.MAC)
 			}
 			d.addSource(source)
 		}
@@ -445,6 +461,9 @@ func (c *Collector) scanScope(ctx context.Context, ifc Iface, targets []netip.Pr
 		sd := proto.ScanDevice{IP: d.ip.String(), MAC: FormatMAC(d.mac), Sources: d.sources,
 			MDNS: d.mdns, SSDP: d.ssdp, NetBIOS: d.netbios, WSD: d.wsd,
 			IsGateway: scope.GatewayIP == d.ip.String()}
+		for _, m := range d.alts {
+			sd.AltMACs = append(sd.AltMACs, FormatMAC(m))
+		}
 		if d.rttOK {
 			sd.RTTMs = rttMs(d.rtt)
 		}

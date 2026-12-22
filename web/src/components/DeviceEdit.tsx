@@ -46,7 +46,7 @@ function Field({ label, value, help, muted }: { label: string; value: string; he
 }
 
 /** Ficha do aparelho no topo do histórico (opção A escolhida pelo André). */
-export function DeviceSummary({ d, canEdit, onEdit }: { d: Device; canEdit: boolean; onEdit: () => void }) {
+export function DeviceSummary({ d, devices = [], canEdit, onEdit }: { d: Device; devices?: Device[]; canEdit: boolean; onEdit: () => void }) {
   const { t, lang } = useLang();
   const fmt = new Intl.DateTimeFormat(lang === 'pt' ? 'pt-BR' : 'en', { dateStyle: 'short', timeStyle: 'short' });
   const when = (s: string) => (s ? fmt.format(new Date(s)) : '—');
@@ -62,6 +62,7 @@ export function DeviceSummary({ d, canEdit, onEdit }: { d: Device; canEdit: bool
       ? t('sem nome: clique em Editar para dar um nome e reconhecer o aparelho depois')
       : t('nome encontrado pela varredura');
   const ports = d.ports.filter((p) => !p.miss1);
+  const siblings = devices.filter((o) => d.same_mac?.includes(o.id));
   const lastSeen = isOnline(d) && d.rtt_ms != null ? `${t('agora')} · ${t('resposta')} ${rttLabel(d.rtt_ms)}` : when(d.last_seen_at);
   return (
     <div className="mt-4 rounded-xl border border-[#ECECF0] p-4" data-testid="device-summary">
@@ -109,6 +110,21 @@ export function DeviceSummary({ d, canEdit, onEdit }: { d: Device; canEdit: bool
         />
         <Field label={t('Compra')} value={d.purchase ? d.purchase.replace(/^(\d{4})-(\d{2})$/, '$2/$1') : none} muted={!d.purchase} help={t('Mês e ano da compra. Aparelhos antigos costumam parar de receber atualizações de segurança.')} />
       </div>
+      {siblings.length > 0 && (
+        <div className="mt-4 rounded-lg bg-[#F2F6FF] px-3 py-2.5 text-[12.5px] text-[#3A3A3C]" data-testid="same-mac">
+          <p>
+            <b>{t('Mesmo MAC que: ')}</b>
+            {siblings.map((o) => `${displayName(o, lang).text} (${o.ip || '—'})`).join(', ')}
+          </p>
+          <p className="mt-1">
+            {t('O endereço MAC identifica a placa de rede. Quando vários IPs têm o mesmo MAC, quase sempre é um computador com máquinas virtuais, ou uma máquina com mais de um endereço. O app mostra cada IP separado para nenhum ficar sem checagem.')}
+          </p>
+          <p className="mt-1">
+            <b>{t('O que fazer: ')}</b>
+            {t('confirme com o cliente o que é cada um e dê um nome em Editar informações. Se ninguém reconhecer um deles, trate como aparelho desconhecido.')}
+          </p>
+        </div>
+      )}
       {d.notes && (
         <div className="mt-3 whitespace-pre-wrap border-t border-[#F0F0F3] pt-2 text-[12px] text-[#6E6E73]">
           <span className="font-medium">{t('Notas')}:</span> {d.notes}

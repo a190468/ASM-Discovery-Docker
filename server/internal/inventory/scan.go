@@ -63,6 +63,7 @@ type round struct {
 	newCount, rttCount int
 	rttSum             float64
 	log                ScanLog
+	macs               *macPlan
 }
 
 // ScanLog são os fatos de uma rodada para o log da sessão (scans.log_json),
@@ -133,8 +134,11 @@ func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID st
 			r.log.countSources(&sc.Devices[j])
 		}
 		if !late {
-			for j := range sc.Devices {
-				if err := e.upsertDevice(ctx, tx, r, &sc.Devices[j]); err != nil {
+			if r.macs, err = e.planMACs(ctx, tx, routerID, sc); err != nil {
+				return err
+			}
+			for j := range r.macs.devices {
+				if err := e.upsertDevice(ctx, tx, r, &r.macs.devices[j]); err != nil {
 					return err
 				}
 			}
@@ -275,12 +279,13 @@ func (e *Engine) ensureRouter(ctx context.Context, tx *sql.Tx, agentID string, s
 	return id, "", err
 }
 
-// findDevice segue o FindAsset do original. reason é o link_reason do MAC
+// findDevice segue o FindAsset do original, menos quando o MAC tem vários IPs ou
+// vários registros: aí vale o que planMACs decidiu. reason é o link_reason do MAC
 // quando ele é associado a um aparelho que ainda não o tinha.
 func (e *Engine) findDevice(ctx context.Context, tx *sql.Tx, r *round, d *proto.ScanDevice, s signals) (*deviceRow, string, error) {
 	pick := func(list []*deviceRow) *deviceRow {
 		for _, c := range list {
-			if !r.seen[c.id] {
+			if !r.seen[c.id] && !r.macs.reserved[c.id] {
 				return c
 			}
 		}
@@ -289,7 +294,7 @@ func (e *Engine) findDevice(ctx context.Context, tx *sql.Tx, r *round, d *proto.
 	unique := func(list []*deviceRow) *deviceRow {
 		var free []*deviceRow
 		for _, c := range list {
-			if !r.seen[c.id] {
+			if !r.seen[c.id] && !r.macs.reserved[c.id] {
 				free = append(free, c)
 			}
 		}
@@ -306,12 +311,16 @@ func (e *Engine) findDevice(ctx context.Context, tx *sql.Tx, r *round, d *proto.
 		}
 		return pick(list), "", nil
 	}
+	planned, shared := r.macs.assign[d.IP]
+	if planned != nil {
+		return planned, "", nil
+	}
 	list, err := queryDevices(ctx, tx, `d.router_id = ? AND d.id IN (SELECT device_id FROM device_macs WHERE mac = ?) ORDER BY d.last_seen_at DESC`,
 		r.routerID, d.MAC)
 	if err != nil {
 		return nil, "", err
 	}
-	if len(list) > 0 {
+	if len(list) > 0 && !shared {
 		return list[0], "", nil
 	}
 	// Órfão sem MAC no mesmo IP, candidato único que não apareceu nesta rodada.
@@ -322,7 +331,7 @@ func (e *Engine) findDevice(ctx context.Context, tx *sql.Tx, r *round, d *proto.
 	if c := unique(list); c != nil {
 		return c, "orphan_ip", nil
 	}
-	if !d.PrivateMAC {
+	if !d.PrivateMAC || shared {
 		return nil, "", nil
 	}
 	// MAC privado: mesmo nome mDNS, depois mesmo hostname, entre aparelhos com
@@ -366,7 +375,7 @@ func (e *Engine) upsertDevice(ctx context.Context, tx *sql.Tx, r *round, d *prot
 	if err != nil {
 		return err
 	}
-	s := merge(old, raw)
+	s := merge(r.macs.cleanForeign(d.IP, old), raw)
 	if old != nil {
 		if s.macPorts, err = hasMacPorts(ctx, tx, old.id); err != nil {
 			return err

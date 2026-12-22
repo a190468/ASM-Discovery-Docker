@@ -91,3 +91,20 @@ func TestOtherLines(t *testing.T) {
 		{At: at(1), Kind: "changed", Field: "type", Old: "", New: "Impressora"},
 	}), "Apareceu na rede pela primeira vez", "Tipo detectado mudou: (vazio) → Impressora", "MAC mudou: aa → bb")
 }
+
+// Trocas de IP na mesma varredura são vários IPs respondendo com o mesmo MAC
+// (gravadas por versões antigas), não um IP que alterna.
+func TestIPChangesInSameScanAreNotAlternating(t *testing.T) {
+	var evs []Event
+	for m := 0; m < 30; m += 10 {
+		evs = append(evs,
+			Event{At: at(m), Kind: "changed", Field: "ip", Old: "10.0.0.9", New: "10.0.0.5"},
+			Event{At: at(m), Kind: "changed", Field: "ip", Old: "10.0.0.5", New: "10.0.0.9"})
+	}
+	eq(t, Build(evs))
+	// Sobra só a mudança líquida da varredura.
+	eq(t, Build([]Event{
+		{At: at(0), Kind: "changed", Field: "ip", Old: "10.0.0.5", New: "10.0.0.6"},
+		{At: at(0), Kind: "changed", Field: "ip", Old: "10.0.0.6", New: "10.0.0.7"},
+	}), "IP mudou: 10.0.0.5 → 10.0.0.7")
+}

@@ -181,7 +181,10 @@ você confirma. O resultado cruza com o catálogo da CISA de falhas que atacante
 Confere se quem está no Wi-Fi de visitantes consegue chegar nos aparelhos da rede principal.
 Precisa de uma 2ª placa no host do agente ligada à rede de visitantes (Wi-Fi USB, cabo ou
 VLAN), listada em `guest_interfaces` na política local. O resultado é **Isolada**, **Vaza N
-aparelhos** ou **Inconclusivo**. Se o cliente não tem rede de visitantes, marque e escreva o
+aparelhos** ou **Inconclusivo**. Se o roteador usa a mesma faixa de IP para visitantes (o
+Deco faz isso), digite o nome do Wi-Fi de visitantes: o teste só libera se for o mesmo em que a
+placa está. O passo a passo para ligar uma placa Wi-Fi está no
+[Guia técnico](tecnico.md#ligar-uma-placa-wi-fi-na-rede-de-visitantes). Se o cliente não tem rede de visitantes, marque e escreva o
 motivo: fica registrado para o Guia do técnico.
 
 ## 11. Guia do técnico

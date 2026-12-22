@@ -32,8 +32,8 @@ export const GUEST_HELP: GuestHelp[] = [
     key: 'connect',
     title: { pt: 'Interface de visitantes', en: 'Guest interface' },
     text: {
-      pt: 'Verde: está em outra rede, pode testar. Laranja: falta configurar, está sem IP, ou a rede de visitantes usa a mesma faixa de IP da principal (dá para testar, mas o ideal é faixa própria). Vermelho: a interface está na própria rede principal; conecte ela no Wi-Fi de visitantes.',
-      en: 'Green: it is on another network, you can test. Orange: not set up yet, no IP, or the guest network uses the same IP range as the main one (you can test, but its own range is better). Red: the interface is on the main network itself; connect it to the guest Wi-Fi.',
+      pt: 'Verde: está em outra rede, pode testar. Laranja: falta configurar, está sem IP, ou a rede de visitantes usa a mesma faixa de IP da principal (dá para testar, mas o ideal é faixa própria). Se o roteador também for o mesmo, como no Deco, digite o nome do Wi-Fi de visitantes no passo 1 para liberar o teste. Vermelho: a placa está em outro Wi-Fi; conecte ela no de visitantes.',
+      en: 'Green: it is on another network, you can test. Orange: not set up yet, no IP, or the guest network uses the same IP range as the main one (you can test, but its own range is better). If the router is also the same, as on Deco, type the guest Wi-Fi name in step 1 to unlock the test. Red: the card is on another Wi-Fi; connect it to the guest one.',
     },
   },
   {

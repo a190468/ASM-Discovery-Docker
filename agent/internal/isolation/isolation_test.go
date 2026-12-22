@@ -27,7 +27,18 @@ type fakeNet struct {
 	frames  []Frame
 	answers func(f Frame) [][]byte
 	arp     map[netip.Addr]net.HardwareAddr
+	// extra: outro MAC que também responde pelo IP.
+	extra map[netip.Addr]net.HardwareAddr
+	// main: interfaces da rede principal; wired: quem responde por elas.
+	main  []discovery.Iface
+	wired map[netip.Addr]net.HardwareAddr
+	// lossy: quantas passadas de ARP se perdem antes da primeira resposta.
+	lossy map[netip.Addr]int
 }
+
+func (f *fakeNet) Interfaces() ([]discovery.Iface, error) { return f.main, nil }
+
+func (f *fakeNet) SSID(discovery.Iface) string { return "Casa_Visitas" }
 
 func (f *fakeNet) Interface(name string) (discovery.Iface, error) {
 	if err, ok := f.ifaces[name]; ok {
@@ -45,9 +56,22 @@ func (f *fakeNet) DefaultRoutes() ([]discovery.Route, error) {
 	return []discovery.Route{{Device: "eth0", Gateway: netip.MustParseAddr("192.168.1.1")}, {Device: "wlan1", Gateway: guestGW, Metric: 600}}, nil
 }
 
-func (f *fakeNet) ARPSweep(_ context.Context, _ discovery.Iface, targets []netip.Addr, _, _ time.Duration) ([]discovery.ARPEntry, error) {
+func (f *fakeNet) ARPSweep(_ context.Context, ifc discovery.Iface, targets []netip.Addr, _, _ time.Duration) ([]discovery.ARPEntry, error) {
 	var out []discovery.ARPEntry
 	for _, t := range targets {
+		if f.lossy[t] > 0 {
+			f.lossy[t]--
+			continue
+		}
+		if ifc.Name == "eth0" {
+			if m, ok := f.wired[t]; ok {
+				out = append(out, discovery.ARPEntry{IP: t, MAC: m})
+			}
+			continue
+		}
+		if m, ok := f.extra[t]; ok {
+			out = append(out, discovery.ARPEntry{IP: t, MAC: m})
+		}
 		if t == guestGW {
 			out = append(out, discovery.ARPEntry{IP: t, MAC: guestGWMAC})
 		} else if m, ok := f.arp[t]; ok {
@@ -139,8 +163,63 @@ func TestRunSameSubnetUsesARP(t *testing.T) {
 	if res.Targets[0].SeenMAC != other.String() || !res.Targets[0].Ping {
 		t.Fatalf("mesma faixa: %+v", res.Targets[0])
 	}
-	if len(fn.frames) != 1 || !slices.Equal(fn.frames[0].DstMAC, other) {
-		t.Fatalf("sem ARP não manda nada para .11: %+v", fn.frames)
+	// .10 vai direto; .11 não respondeu ao ARP e vai pelo roteador (eco e porta 80).
+	if len(fn.frames) != 3 || !slices.Equal(fn.frames[0].DstMAC, other) || !slices.Equal(fn.frames[1].DstMAC, guestGWMAC) ||
+		!slices.Equal(fn.frames[2].DstMAC, guestGWMAC) {
+		t.Fatalf("próximo salto: %+v", fn.frames)
+	}
+	if res.Targets[0].ViaGateway || !res.Targets[1].ViaGateway || res.Targets[1].SeenMAC != "" {
+		t.Fatalf("caminho: %+v", res.Targets)
+	}
+}
+
+func sameRange(ips ...string) Request {
+	r := Request{Interfaces: []string{"wlan1"}, Test: proto.IsolationTest{TestID: "iso"}}
+	for _, ip := range ips {
+		r.Test.Targets = append(r.Test.Targets, proto.IsolationTarget{IP: ip})
+	}
+	return r
+}
+
+// Wi-Fi perde broadcast: uma passada só de ARP daria "não alcança" falso.
+func TestRunRepeatsARP(t *testing.T) {
+	ip, mac := netip.MustParseAddr("192.168.20.10"), net.HardwareAddr{2, 0, 0, 0, 0, 0x10}
+	fn := &fakeNet{ifaces: map[string]error{"wlan1": nil}, arp: map[netip.Addr]net.HardwareAddr{ip: mac}, lossy: map[netip.Addr]int{ip: 1, guestGW: 1}}
+	res := (&Tester{Net: fn}).Run(t.Context(), sameRange("192.168.20.10"))
+	if res.Targets[0].SeenMAC != mac.String() || res.GuestGatewayMAC != guestGWMAC.String() {
+		t.Fatalf("resposta na 2ª passada perdida: %+v", res)
+	}
+}
+
+func TestRunKeepsEveryMAC(t *testing.T) {
+	ip := netip.MustParseAddr("192.168.20.10")
+	a, b := net.HardwareAddr{2, 0, 0, 0, 0, 0xa}, net.HardwareAddr{2, 0, 0, 0, 0, 0xb}
+	fn := &fakeNet{ifaces: map[string]error{"wlan1": nil}, arp: map[netip.Addr]net.HardwareAddr{ip: a}, extra: map[netip.Addr]net.HardwareAddr{ip: b}}
+	res := (&Tester{Net: fn}).Run(t.Context(), sameRange("192.168.20.10"))
+	if got := res.Targets[0].SeenMACs; !slices.Equal(got, []string{b.String(), a.String()}) {
+		t.Fatalf("MACs: %v", got)
+	}
+}
+
+// Quem está no ar é conferido na hora, pela interface da rede principal.
+func TestRunChecksOnlineByMainInterface(t *testing.T) {
+	on, off := netip.MustParseAddr("192.168.1.10"), netip.MustParseAddr("192.168.1.11")
+	fn := &fakeNet{ifaces: map[string]error{"wlan1": nil}, wired: map[netip.Addr]net.HardwareAddr{on: {2, 0, 0, 0, 0, 0x10}},
+		main: []discovery.Iface{{Name: "eth0", Addr: netip.MustParseAddr("192.168.1.2"), Prefix: netip.MustParsePrefix("192.168.1.0/24")},
+			// A própria interface de visitantes não serve de controle.
+			{Name: "wlan1", Addr: guestIfc.Addr, Prefix: netip.MustParsePrefix("10.9.0.0/24")}}}
+	res := (&Tester{Net: fn}).Run(t.Context(), sameRange(on.String(), off.String(), "10.9.0.5"))
+	if o := res.Targets[0].Online; o == nil || !*o {
+		t.Fatalf("no ar: %v", o)
+	}
+	if o := res.Targets[1].Online; o == nil || *o {
+		t.Fatalf("fora do ar: %v", o)
+	}
+	if res.Targets[2].Online != nil {
+		t.Fatal("sem interface principal na faixa, não há como verificar")
+	}
+	if res.SSID != "Casa_Visitas" {
+		t.Fatalf("SSID: %q", res.SSID)
 	}
 }
 

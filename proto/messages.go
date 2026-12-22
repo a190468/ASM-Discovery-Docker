@@ -713,6 +713,9 @@ type IsolationResult struct {
 	GuestSubnet     string `json:"guest_subnet,omitempty"`
 	GuestGatewayIP  string `json:"guest_gateway_ip,omitempty"`
 	GuestGatewayMAC string `json:"guest_gateway_mac,omitempty"`
+	// SSID é o nome do Wi-Fi em que a interface está (vazio em cabo, VLAN ou se
+	// o agente não conseguiu ler).
+	SSID string `json:"ssid,omitempty"`
 
 	Targets []IsolationTargetResult `json:"targets,omitempty"`
 }
@@ -725,6 +728,15 @@ type IsolationTargetResult struct {
 	Ping    bool   `json:"ping"`
 	Open    []int  `json:"open,omitempty"`
 	SeenMAC string `json:"seen_mac,omitempty"`
+	// SeenMACs traz todos os MACs quando mais de um respondeu pelo IP.
+	SeenMACs []string `json:"seen_macs,omitempty"`
+	// ViaGateway: na mesma sub-rede, ninguém respondeu ao ARP e a tentativa foi
+	// pelo roteador da interface de visitantes.
+	ViaGateway bool `json:"via_gateway,omitempty"`
+	// Online: se o alvo respondeu ao ARP pela interface da rede principal, na
+	// hora do teste. nil = não verificado (agente antigo ou alvo fora das
+	// sub-redes do host).
+	Online *bool `json:"online,omitempty"`
 	// Skipped: portas fora de allowed_ports, não testadas.
 	Skipped []int `json:"skipped,omitempty"`
 }

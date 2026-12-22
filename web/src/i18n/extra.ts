@@ -274,12 +274,8 @@ export const extra: Record<string, string> = {
     ' days with a snapshot',
   ' está ligada, mas sem IP':
     ' is up, but has no IP',
-  ' não deu para alcançar a rede principal. Aparelho fora do ar no último scan não entra na conta.':
-    ' could not reach the main network. Devices offline in the last scan are not counted.',
   ' tem IP, mas o roteador de visitantes não respondeu':
     ' has an IP, but the guest router did not answer',
-  '. Mesma faixa e mesmo roteador da principal: conecte esta interface no Wi-Fi de visitantes.':
-    '. Same range and same router as the main network: connect this interface to the guest Wi-Fi.',
   '1. Redes':
     '1. Networks',
   '2. Interface de visitantes do agente':
@@ -288,8 +284,6 @@ export const extra: Record<string, string> = {
     '3. LAST TEST',
   'A interface ':
     'Interface ',
-  'A interface de visitantes está na rede principal':
-    'The guest interface is on the main network',
   'Ainda não verificado. Clique em Verificar interface.':
     'Not checked yet. Click Check interface.',
   'Ajuda: como funciona o teste da rede de visitantes':
@@ -983,5 +977,24 @@ export const extra: Record<string, string> = {
   'o servidor na': 'the server on',
   'Pode faltar recurso novo ou correção. Atualize o agente no computador onde ele roda.': 'It may be missing new features or fixes. Update the agent on the computer where it runs.',
   'Ver agentes…': 'View agents…',
+  // Teste de visitantes com a mesma faixa da rede principal.
+  'Digite no passo 1 o nome da rede de visitantes, como aparece no menu Wi-Fi.':
+    'In step 1, type the guest network name as it appears in the Wi-Fi menu.',
+  'A placa não está no Wi-Fi de visitantes':
+    'The card is not on the guest Wi-Fi',
+  'Conecte a placa no Wi-Fi que você digitou no passo 1, ou corrija o nome, e verifique de novo.':
+    'Connect the card to the Wi-Fi you typed in step 1, or correct the name, and check again.',
+  'Mesma faixa e mesmo roteador da rede principal':
+    'Same range and same router as the main network',
+  'Alguns roteadores (como o Deco) usam a mesma faixa para visitantes. Para testar, digite no passo 1 o nome do Wi-Fi de visitantes: ele precisa ser igual ao da placa.':
+    'Some routers (such as Deco) use the same range for guests. To test, type the guest Wi-Fi name in step 1: it must match the one the card is on.',
+  'Não consegui ler em qual Wi-Fi a placa está. Confira no computador do agente que ela está no Wi-Fi de visitantes e digite o nome dele no passo 1. Se ela estiver na rede principal, o teste acusa um vazamento que não existe.':
+    'I could not read which Wi-Fi the card is on. On the agent computer, check that it is on the guest Wi-Fi and type its name in step 1. If it is on the main network, the test reports a leak that does not exist.',
+  'Isolada aqui quer dizer: nenhum aparelho respondeu ao ARP, ao ping nem nas portas conhecidas. Não testa anúncios mDNS/SSDP. Vale 30 dias no Guia do técnico.':
+    'Isolated here means: no device answered ARP, ping or the known ports. It does not test mDNS/SSDP announcements. Valid for 30 days in the Technician guide.',
+  ' não deu para alcançar a rede principal. Aparelho fora do ar na hora do teste não entra na conta.':
+    ' the main network could not be reached. Devices that were off during the test are not counted.',
+  'De dentro da rede de visitantes, o app conseguiu alcançar aparelhos da rede principal (resposta a ARP ou ping, ou porta aberta).':
+    'From inside the guest network, the app was able to reach devices on the main network (ARP or ping reply, or open port).',
   'Apagou registros com mais de 2 anos': 'Deleted records older than 2 years',
 };

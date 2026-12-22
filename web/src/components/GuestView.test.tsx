@@ -98,14 +98,42 @@ describe('GuestView', () => {
     expect(screen.getByTestId('guest-help')).toBeInTheDocument();
   });
 
-  it('interface na rede principal bloqueia o teste e explica o que fazer', async () => {
-    setup({
-      targets: 3,
-      running: false,
-      detect: { at, agent_id: 'agt_1', interface: 'wlan1', guest_ip: '192.168.0.77', guest_subnet: '192.168.0.0/24', state: 'main' },
-    });
-    expect(await screen.findByText('A interface de visitantes está na rede principal')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Testar' })).toBeDisabled();
+  const deco = (ssid?: string): Isolation => ({
+    targets: 3,
+    running: false,
+    detect: { at, agent_id: 'agt_1', interface: 'wlo1', guest_ip: '192.168.68.129', guest_subnet: '192.168.68.0/24', ssid, state: 'main' },
+  });
+  const typeName = async (name: string) => fireEvent.change(await screen.findByRole('textbox'), { target: { value: name } });
+
+  it('mesma faixa e mesmo roteador: mostra o Wi-Fi da placa e só libera o teste com o nome certo', async () => {
+    const { calls } = setup(deco('napster_Guest'));
+    expect(await screen.findByText('Mesma faixa e mesmo roteador da rede principal')).toBeInTheDocument();
+    expect(screen.getByTestId('guest-state')).toHaveTextContent('napster_Guest');
+    expect(screen.getByRole('button', { name: 'Testar mesmo assim' })).toBeDisabled();
+    await typeName('NAPSTER_guest ');
+    fireEvent.click(screen.getByRole('button', { name: 'Testar mesmo assim' }));
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith('/isolation/test'))).toBe(true));
+  });
+
+  it('placa em outro Wi-Fi: avisa e não deixa testar', async () => {
+    setup(deco('napster'));
+    await typeName('napster_Guest');
+    expect(screen.getByText('A placa não está no Wi-Fi de visitantes')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Testar mesmo assim' })).toBeDisabled();
+  });
+
+  it('sem conseguir ler o Wi-Fi, vale o nome digitado, com aviso', async () => {
+    setup(deco());
+    await typeName('napster_Guest');
+    expect(screen.getByTestId('guest-state')).toHaveTextContent('Não consegui ler em qual Wi-Fi');
+    expect(screen.getByRole('button', { name: 'Testar mesmo assim' })).toBeEnabled();
+  });
+
+  it('a matriz mostra quem só respondeu ao ARP', async () => {
+    const rows = [{ ip: '192.168.0.60', ping: false, arp: true, verdict: 'yes' as const }];
+    setup({ ...leaking, last: { ...leaking.last!, rows, same_subnet: true } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Ver detalhes' }));
+    expect(screen.getByTestId('guest-matrix')).toHaveTextContent('ARP ✕');
   });
 
   it('sem interface configurada e sem permissão não mostra o botão de testar', async () => {

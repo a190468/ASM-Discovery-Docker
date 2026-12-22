@@ -126,8 +126,8 @@ export function fileSafe(s: string): string {
     s
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
-      .replace(/[^A-Za-z0-9._-]+/g, '-')
-      .replace(/^-+|-+$/g, '')
+      .replace(/[^A-Za-z0-9._]+/g, '-')
+      .replace(/^-|-$/g, '')
       .slice(0, 60) || 'rede'
   );
 }

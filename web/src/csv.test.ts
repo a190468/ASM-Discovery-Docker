@@ -127,5 +127,12 @@ describe('csv', () => {
   it('nome de arquivo sem acento nem espaço', () => {
     expect(fileSafe('Casa do João / 2º andar')).toBe('Casa-do-Joao-2-andar');
     expect(fileSafe('///')).toBe('rede');
+    expect(fileSafe('Matriz - Curitiba')).toBe('Matriz-Curitiba');
+    expect(fileSafe('--rede_1.casa--')).toBe('rede_1.casa');
+  });
+  it('nome muito longo com hífens não trava', () => {
+    const start = performance.now();
+    expect(fileSafe('a' + '-'.repeat(100_000) + 'b')).toBe('a-b');
+    expect(performance.now() - start).toBeLessThan(500);
   });
 });

@@ -120,7 +120,7 @@ Os agentes reconectam sozinhos, porque a CA e a chave são as mesmas.
   administrador vê só os locais que administra). Filtre por local, ação, pessoa e período e
   use **Exportar CSV** para guardar ou mandar a alguém. Os registros ficam 2 anos.
 - **Tempo de sessão:** engrenagem > **Ajustes** > **Parâmetros** > *Tempo de inatividade da
-  página* (padrão 30 min). Vale para todos.
+  página* (padrão 30 min). Vale para todos; só o dono do servidor muda.
 
 ---
 
@@ -170,7 +170,7 @@ Os agentes reconectam sozinhos, porque a CA e a chave são as mesmas.
   comando de atualização. Atualize como na seção 2.
 - **Várias VLANs:** veja [Instalação §4.5](instalacao.md#45-várias-vlans-com-um-agente-só).
 - **Intervalo da varredura:** engrenagem > **Ajustes** > **Parâmetros** (padrão 10 min, de
-  5 min a 24 h). Vai na hora para os agentes conectados.
+  5 min a 24 h; só o dono do servidor muda). Vai na hora para os agentes conectados.
 
 ---
 

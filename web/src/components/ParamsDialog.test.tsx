@@ -66,7 +66,7 @@ describe('ParamsDialog', () => {
     expect(changed).toHaveBeenCalledWith(expect.objectContaining({ idle_minutes: 15, scan_interval_minutes: 60 }));
   });
 
-  it('quem não é admin só vê', async () => {
+  it('quem não é o dono só vê', async () => {
     const { api } = fetcher({ ...base, can_manage: false });
     render(
       <LangProvider initial="pt">
@@ -75,7 +75,7 @@ describe('ParamsDialog', () => {
     );
     expect(await screen.findByLabelText('Tempo de inatividade da página')).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
-    expect(screen.getByText('Só um administrador muda estes parâmetros.')).toBeInTheDocument();
+    expect(screen.getByText('Só o dono do servidor muda estes parâmetros, porque valem para todas as redes.')).toBeInTheDocument();
   });
 });
 

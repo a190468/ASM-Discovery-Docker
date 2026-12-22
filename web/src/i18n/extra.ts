@@ -431,7 +431,7 @@ export const extra: Record<string, string> = {
   'blocos pequenos (9 dígitos)': 'small blocks (9 digits)',
   'cópia conferida do projeto': 'project\'s checked copy',
   'Só se a IEEE recusar: a cópia já conferida que o projeto atualiza toda semana:': 'Only if the IEEE refuses: the already checked copy the project updates every week:',
-  'Só um administrador pode atualizar a lista, porque ela vale para todas as redes.': 'Only an administrator can update the list, because it applies to all networks.',
+  'Só o dono do servidor pode atualizar a lista, porque ela vale para todas as redes.': 'Only the server owner can update the list, because it applies to all networks.',
   'Baixando e conferindo a lista… pode levar até 1 minuto.': 'Downloading and checking the list… it may take up to 1 minute.',
   'Lendo e conferindo o arquivo…': 'Reading and checking the file…',
   'Pronto. Lista nova com ': 'Done. New list with ',
@@ -757,7 +757,8 @@ export const extra: Record<string, string> = {
   "I|usuarios|Usuários e acesso": "I|usuarios|Users and access",
   "Usuários e acesso": "Users and access",
   // Parâmetros: tempo de inatividade e intervalo da varredura.
-  'Só um administrador muda estes parâmetros.': 'Only an administrator can change these parameters.',
+  'Só o dono do servidor muda estes parâmetros, porque valem para todas as redes.':
+    'Only the server owner can change these parameters, because they apply to all networks.',
   'Ajustes: parâmetros e análise com Claude': 'Settings: parameters and Claude analysis',
   'Ajustes': 'Settings',
   'Parâmetros': 'Parameters',

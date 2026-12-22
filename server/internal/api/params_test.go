@@ -40,7 +40,7 @@ func TestParams(t *testing.T) {
 		}
 	}
 
-	// Admin que não é dono também muda; técnico só lê.
+	// Só o dono muda: vale para todos os locais. Admin de local e técnico só leem.
 	for _, u := range []string{"adm2", "tec"} {
 		if _, err := env.auth.CreateAdmin(ctx, u, "senha-do-usuario-1"); err != nil {
 			t.Fatal(err)
@@ -53,22 +53,22 @@ func TestParams(t *testing.T) {
 		t.Fatal(err)
 	}
 	adm := env.login("adm2", "senha-do-usuario-1")
-	if ag := decode[map[string]any](t, env.do(http.MethodGet, "/api/params", "", withCookie(adm))); ag["can_manage"] != true {
+	if ag := decode[map[string]any](t, env.do(http.MethodGet, "/api/params", "", withCookie(adm))); ag["can_manage"] != false {
 		t.Fatalf("admin: %+v", ag)
 	}
-	if rec := env.do(http.MethodPut, "/api/params", `{"idle_minutes":20,"scan_interval_minutes":15}`, withCookie(adm)); rec.Code != http.StatusOK {
-		t.Fatalf("admin não gravou: %d %s", rec.Code, rec.Body.String())
+	if rec := env.do(http.MethodPut, "/api/params", `{"idle_minutes":20,"scan_interval_minutes":15}`, withCookie(adm)); rec.Code != http.StatusForbidden {
+		t.Fatalf("admin de local gravou: %d", rec.Code)
 	}
 	tec := env.login("tec", "senha-do-usuario-1")
 	tg := decode[map[string]any](t, env.do(http.MethodGet, "/api/params", "", withCookie(tec)))
-	if tg["idle_minutes"] != 20.0 || tg["can_manage"] != false {
+	if tg["idle_minutes"] != 15.0 || tg["can_manage"] != false {
 		t.Fatalf("técnico: %+v", tg)
 	}
 	if rec := env.do(http.MethodPut, "/api/params", `{"idle_minutes":25,"scan_interval_minutes":10}`, withCookie(tec)); rec.Code != http.StatusForbidden {
 		t.Fatalf("técnico gravou: %d", rec.Code)
 	}
 	var n int
-	if err := env.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'params.update'`).Scan(&n); err != nil || n != 2 {
+	if err := env.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'params.update'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("auditoria: %d %v", n, err)
 	}
 	if rec := env.do(http.MethodGet, "/api/params", ""); rec.Code != http.StatusUnauthorized {

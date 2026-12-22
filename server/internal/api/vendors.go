@@ -16,20 +16,6 @@ import (
 // o JSON escapa aspas e quebras de linha).
 const maxVendorImport = 40 << 20
 
-// canUpdateVendors: a base é do servidor inteiro (todas as redes), então só o
-// dono do servidor ou quem é administrador de alguma rede pode trocá-la.
-func canUpdateVendors(p *authz.Principal) bool {
-	if p.IsOwner {
-		return true
-	}
-	for _, r := range p.Roles {
-		if r == authz.RoleAdmin {
-			return true
-		}
-	}
-	return false
-}
-
 // GET /api/vendors: a base em uso, os endereços de onde ela é baixada e se o
 // usuário pode atualizar.
 func (a *app) vendorsInfo(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +26,7 @@ func (a *app) vendorsInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"info":         a.o.Vendors.Info(),
 		"sources":      a.o.Vendors.Sources(),
-		"can_update":   canUpdateVendors(principalFrom(r.Context())),
+		"can_update":   principalFrom(r.Context()).IsOwner,
 		"min_prefixes": vendors.MinPrefixes,
 		"auto":         a.o.Vendors.Auto(),
 		"auto_days":    int(vendors.AutoEvery.Hours() / 24),
@@ -69,13 +55,15 @@ func (a *app) vendorsAuto(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
+// vendorsGuard: a base vale para todos os locais, então só o dono do servidor a
+// troca.
 func (a *app) vendorsGuard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if a.o.Vendors == nil {
 			writeError(w, http.StatusServiceUnavailable, "vendors_unavailable")
 			return
 		}
-		if !canUpdateVendors(principalFrom(r.Context())) {
+		if !principalFrom(r.Context()).IsOwner {
 			writeError(w, http.StatusForbidden, "forbidden")
 			return
 		}
@@ -84,7 +72,7 @@ func (a *app) vendorsGuard(next http.HandlerFunc) http.HandlerFunc {
 }
 
 // POST /api/vendors/download: baixa a base (IEEE; se falhar, a do projeto),
-// troca e recalcula o fabricante dos aparelhos. Só com o clique de um admin.
+// troca e recalcula o fabricante dos aparelhos. Só com o clique do dono.
 func (a *app) vendorsDownload(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)

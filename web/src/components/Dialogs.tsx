@@ -14,7 +14,9 @@ export function Modal({ label, onClose, children, width = 440 }: { label: string
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
   return (
+    // O fundo é só um atalho do mouse; pelo teclado, Esc fecha.
     <div
+      role="presentation"
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/25"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >

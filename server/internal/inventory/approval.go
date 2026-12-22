@@ -23,7 +23,8 @@ import (
 //   - Depois de cada varredura, aparelho presente sem situação na lista vira
 //     pending, ganha um evento no histórico e um achado médio.
 //   - "Não reconheço" abre um achado alto; autorizar ou retirar resolve.
-//   - Mesclar só junta registros que nunca estiveram online ao mesmo tempo; o
+//   - Mesclar só junta registros que nunca estiveram online ao mesmo tempo ou
+//     placas da mesma máquina (cards.go); o
 //     registro antigo fica com nome, responsável, aprovação e histórico.
 
 // Situações em device_approvals.status.
@@ -57,7 +58,8 @@ const ApprovalAbsentAfter = 7 * 24 * time.Hour
 var ErrConflict = errors.New("operação não se aplica")
 
 // notAgent exclui o aparelho que é o próprio agente (no original, "Este Mac").
-const notAgent = `NOT EXISTS (SELECT 1 FROM agent_scopes s WHERE s.router_id = d.router_id AND s.agent_ip = d.current_ip)`
+const notAgent = `NOT EXISTS (SELECT 1 FROM agent_scopes s WHERE s.router_id = d.router_id AND (s.agent_ip = d.current_ip
+	OR s.agent_ip IN (SELECT c.ip FROM device_cards c WHERE c.device_id = d.id)))`
 
 // Baseline é a aprovação da lista com o cliente.
 type Baseline struct {
@@ -544,7 +546,11 @@ func (e *Engine) MergeSuggestions(ctx context.Context, networkID string) ([]Merg
 		return nil, err
 	}
 
-	out := []MergeSuggestion{}
+	// Placas da mesma máquina primeiro: é o sinal mais forte.
+	out, err := e.cardSuggestions(ctx, networkID, rejects)
+	if err != nil {
+		return nil, err
+	}
 	for _, b := range cands {
 		if !b.private {
 			continue
@@ -634,7 +640,7 @@ type MergeInput struct {
 	ActorUserID string
 }
 
-var mergeWhyKeys = []string{"mdns", "hostname", "name", "vendor", "model", "type", "ports", "ip"}
+var mergeWhyKeys = []string{"mdns", "hostname", "name", "vendor", "model", "type", "ports", "ip", WhyCards}
 
 // MergeDevices junta from em to (MergeAssets do original). to fica com nome,
 // responsável, aprovação e histórico, e passa a ter o IP, o MAC, as portas e a
@@ -663,6 +669,13 @@ func (e *Engine) MergeDevices(ctx context.Context, networkID string, in MergeInp
 				return err
 			}
 		}
+		same, err := overlapping(ctx, tx, in.From, in.To)
+		if err != nil {
+			return err
+		}
+		if !same {
+			why = slices.DeleteFunc(why, func(w string) bool { return w == WhyCards })
+		}
 		return mergeDevicesTx(ctx, tx, in.From, in.To, why, now)
 	})
 }
@@ -670,6 +683,29 @@ func (e *Engine) MergeDevices(ctx context.Context, networkID string, in MergeInp
 // mergeDevicesTx junta from em to dentro de tx (corpo de MergeDevices, também
 // usado por RouterReplace). Não confere a rede: quem chama já conferiu.
 func mergeDevicesTx(ctx context.Context, tx *sql.Tx, from, to string, why []string, now string) error {
+	fromMain, err := loadMain(ctx, tx, from)
+	if err != nil {
+		return err
+	}
+	toMain, err := loadMain(ctx, tx, to)
+	if err != nil {
+		return err
+	}
+	// Placas da mesma máquina: as portas de uma não fecham as da outra.
+	sameHost := slices.Contains(why, WhyCards)
+	if !sameHost {
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM device_cards WHERE device_id IN (?, ?)`, from, to).Scan(&n); err != nil {
+			return err
+		}
+		sameHost = n > 0
+	}
+	if sameHost {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM port_states WHERE device_id = ? AND state NOT IN ('open','miss1')
+			AND (proto || '/' || port) IN (SELECT proto || '/' || port FROM port_states WHERE device_id = ?)`, from, to); err != nil {
+			return err
+		}
+	}
 	// Dados do usuário: os do antigo mandam; o que faltar vem do novo.
 	if _, err := tx.ExecContext(ctx, `UPDATE devices SET
 		custom_name = COALESCE(NULLIF(custom_name,''), (SELECT custom_name FROM devices WHERE id = ?)),
@@ -730,6 +766,15 @@ func mergeDevicesTx(ctx context.Context, tx *sql.Tx, from, to string, why []stri
 		to, from, RuleNotApproved); err != nil {
 		return err
 	}
+	// O que sobrou no novo é repetido: aberto em um, fica aberto uma vez só.
+	if _, err := tx.ExecContext(ctx, `UPDATE findings SET status = 'open', resolved_at = NULL WHERE device_id = ? AND status = 'resolved'
+		AND EXISTS (SELECT 1 FROM findings f WHERE f.device_id = ? AND f.status = 'open' AND f.network_id = findings.network_id
+			AND f.rule_key = findings.rule_key AND f.target = findings.target)`, to, from); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM findings WHERE device_id = ? AND rule_key <> ?`, from, RuleNotApproved); err != nil {
+		return err
+	}
 	// Aprovação: a do antigo vale; se ele não tinha, herda a do novo.
 	if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO device_approvals (device_id, network_id, status, decided_at, decided_by, note, flagged_at, actor_user_id)
 		SELECT ?, network_id, status, decided_at, decided_by, note, flagged_at, actor_user_id FROM device_approvals WHERE device_id = ?`, to, from); err != nil {
@@ -740,6 +785,11 @@ func mergeDevicesTx(ctx context.Context, tx *sql.Tx, from, to string, why []stri
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE devices SET merged_into = ? WHERE id = ?`, to, from); err != nil {
 		return err
+	}
+	if sameHost {
+		if err := joinCards(ctx, tx, from, to, fromMain, toMain); err != nil {
+			return err
+		}
 	}
 	// Quem já tinha sido juntado no novo passa a apontar para o antigo.
 	if _, err := tx.ExecContext(ctx, `UPDATE devices SET merged_into = ? WHERE merged_into = ?`, to, from); err != nil {

@@ -91,6 +91,7 @@ export function deviceRows(devices: Device[], dhcp: DHCPCompare | null, lang: La
     if (d.model) details.push(t('modelo: ') + d.model);
     if (d.hostname) details.push('host: ' + d.hostname);
     if (d.netbios) details.push('netbios: ' + d.netbios);
+    if (d.cards?.length) details.push(t('outras placas de rede: ') + d.cards.map((c) => `${c.ip} (${c.mac})`).join(', '));
     const status = dhcpBy.get(d.id);
     rows.push([
       t(stateText[d.state] ?? d.state),

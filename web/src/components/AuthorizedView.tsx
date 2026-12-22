@@ -19,7 +19,11 @@ const whyText: Record<MergeWhy, string> = {
   type: 'tipo',
   ports: 'portas',
   ip: 'IP',
+  cards: 'as duas placas de rede respondem uma pelo endereço da outra',
 };
+
+/** Sugestão de juntar placas da mesma máquina (cabo e Wi-Fi), e não MAC privado. */
+const isCards = (m: MergeSuggestion) => m.why.includes('cards');
 
 const confText: Record<MergeSuggestion['confidence'], string> = { high: 'alta', medium: 'média', low: 'baixa' };
 
@@ -91,7 +95,9 @@ export function AuthorizedView({ api, networkId, networkName, devices, canApprov
   const unrecognized = rowsWith((_, a) => a.status === 'unrecognized');
   const gone = rowsWith((d, a) => a.status === 'authorized' && d.state === 'absent' && Date.parse(d.last_seen_at) < weekAgo);
   const authorized = rowsWith((_, a) => a.status === 'authorized');
-  const merges = data.merges.filter((m) => byId.has(m.old_id) && byId.has(m.new_id));
+  const allMerges = data.merges.filter((m) => byId.has(m.old_id) && byId.has(m.new_id));
+  const merges = allMerges.filter((m) => !isCards(m));
+  const cardMerges = allMerges.filter(isCards);
   const activeCount = devices.filter((d) => !d.is_agent).length;
   const { authorized: nOk, pending: nPend, unrecognized: nUnrec, absent: nGone } = data.counts;
 
@@ -228,6 +234,43 @@ export function AuthorizedView({ api, networkId, networkName, devices, canApprov
         ),
       )}
       {section(
+        t('PARECE A MESMA MÁQUINA (DUAS PLACAS DE REDE)'),
+        cardMerges.map((m) => {
+          const o = byId.get(m.old_id)!;
+          const n = byId.get(m.new_id)!;
+          return (
+            <li key={m.old_id + m.new_id} className="border-t border-[#ECECF0] px-4 py-3 first:border-t-0" data-testid="card-merge">
+              <div className="flex items-center gap-3">
+                <MergeBox title={displayName(o, lang).text} line1={o.ip} line2={o.mac} />
+                <span className="text-[14px] text-[#6E6E73]">⇄</span>
+                <MergeBox title={displayName(n, lang).text} line1={n.ip} line2={n.mac} />
+              </div>
+              <p className="mt-2 text-[12px] text-[#3A3A3C]">
+                {t('Na varredura, as duas placas responderam pelo mesmo endereço IP. Isso costuma ser um computador ligado por cabo e Wi-Fi ao mesmo tempo. Também pode ser um repetidor de Wi-Fi com outro aparelho atrás dele.')}
+              </p>
+              <p className="mt-1 text-[12px] text-[#3A3A3C]">
+                <b>{t('O que fazer: ')}</b>
+                {t('confira na máquina se ela tem esses dois IPs (ip a no Linux, ipconfig no Windows). Se tiver, junte. Se não, marque como diferentes.')}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <span className="flex-1 text-[11.5px] text-[#6E6E73]">
+                  {t('Confiança ')}
+                  {t(confText[m.confidence])}
+                </span>
+                {canApprove && (
+                  <>
+                    <Pill primary onClick={() => setDialog({ kind: 'merge', merge: m })}>
+                      {t('Juntar')}
+                    </Pill>
+                    <Pill onClick={() => void act(() => api.rejectMerge(networkId, m.old_id, m.new_id))}>{t('São diferentes')}</Pill>
+                  </>
+                )}
+              </div>
+            </li>
+          );
+        }),
+      )}
+      {section(
         t('POSSÍVEL MESMO APARELHO (MAC PRIVADO)'),
         merges.map((m) => {
           const o = byId.get(m.old_id)!;
@@ -302,7 +345,7 @@ export function AuthorizedView({ api, networkId, networkName, devices, canApprov
 
       <p className="text-[11.5px] text-[#86868B]">
         {t(
-          'Aparelho novo avisa no sino e entra em Riscos da rede como "aparelho fora da lista aprovada" (médio). Mesclar só junta registros que nunca estiveram online ao mesmo tempo.',
+          'Aparelho novo avisa no sino e entra em Riscos da rede como "aparelho fora da lista aprovada" (médio). Só dá para juntar registros que nunca estiveram online ao mesmo tempo, ou placas da mesma máquina.',
         )}
       </p>
 
@@ -450,6 +493,14 @@ function ApprovalDialog({
       const m = dialog.merge;
       title = `${t('Juntar "')}${name(m.new_id)}${t('" com "')}${name(m.old_id)}"?`;
       const n = device(m.new_id);
+      if (isCards(m)) {
+        const o = device(m.old_id);
+        text =
+          `${t('Os dois viram um aparelho só, com os IPs ')}${o?.ip ?? ''}${t(' e ')}${n?.ip ?? ''}. ` +
+          `${t('Ficam o nome, o responsável e a aprovação de ')}${name(m.old_id)}${t('. As portas e os riscos dos dois são somados, e o histórico dos dois aparece junto. Não dá para separar depois.')}`;
+        ok = t('Juntar');
+        break;
+      }
       text =
         `${t('Bate: ')}${m.why.map((w) => t(whyText[w])).join(', ')}` +
         `${t('. O registro antigo fica com nome, responsável, aprovação e histórico, e passa a ter o IP e o MAC atuais (')}` +

@@ -347,8 +347,9 @@ func (e *Engine) RouterInfos(ctx context.Context, networkID string) ([]RouterInf
 
 // namesByIP: nome de exibição dos aparelhos do roteador, por IP atual.
 func (e *Engine) namesByIP(ctx context.Context, routerID string) (map[string]string, error) {
-	rows, err := e.db.QueryContext(ctx, `SELECT COALESCE(current_ip,''), COALESCE(NULLIF(custom_name,''), NULLIF(detected_name,''),
-		NULLIF(detected_hostname,''), NULLIF(detected_netbios,''), '') FROM devices WHERE router_id = ? AND merged_into IS NULL`, routerID)
+	rows, err := e.db.QueryContext(ctx, `SELECT a.ip, COALESCE(NULLIF(d.custom_name,''), NULLIF(d.detected_name,''),
+		NULLIF(d.detected_hostname,''), NULLIF(d.detected_netbios,''), '') FROM devices d JOIN `+deviceAddrs+` a ON a.device_id = d.id
+		WHERE d.router_id = ? AND d.merged_into IS NULL ORDER BY a.main`, routerID)
 	if err != nil {
 		return nil, err
 	}

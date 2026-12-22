@@ -52,17 +52,17 @@ var (
 // aparelhos que ele cobre: só os presentes, com IP privado IPv4, fora o
 // próprio agente. O gateway sempre recebe upnp_igd.
 func (e *Engine) RiskTasks(ctx context.Context, agentID string) (tasks []proto.RiskTask, devices int, err error) {
-	rows, err := e.db.QueryContext(ctx, `SELECT d.id, COALESCE(d.current_ip,''), d.is_gateway, COALESCE(p.proto,''), COALESCE(p.port,0)
-		FROM devices d LEFT JOIN port_states p ON p.device_id = d.id AND p.state IN ('open','miss1')
+	rows, err := e.db.QueryContext(ctx, `SELECT d.id, a.ip, d.is_gateway, COALESCE(p.proto,''), COALESCE(p.port,0)
+		FROM devices d JOIN `+deviceAddrs+` a ON a.device_id = d.id LEFT JOIN port_states p ON p.device_id = d.id AND p.state IN ('open','miss1')
 		WHERE d.merged_into IS NULL AND d.presence_state <> 'absent'
 		AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?) AND `+notAgent+`
-		ORDER BY d.current_ip, p.proto, p.port`, agentID)
+		ORDER BY a.ip, d.id, p.proto, p.port`, agentID)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer func() { _ = rows.Close() }()
 	type dev struct {
-		ip      string
+		id, ip  string
 		gateway bool
 		tcp     []int
 		udp     []int
@@ -76,15 +76,15 @@ func (e *Engine) RiskTasks(ctx context.Context, agentID string) (tasks []proto.R
 		if err := rows.Scan(&id, &ip, &gw, &pr, &port); err != nil {
 			return nil, 0, err
 		}
-		d := devs[id]
+		d := devs[id+"|"+ip]
 		if d == nil {
 			a, err := netip.ParseAddr(ip)
 			if err != nil || !a.Is4() || !a.IsPrivate() {
 				continue
 			}
-			d = &dev{ip: ip, gateway: gw}
-			devs[id] = d
-			order = append(order, id)
+			d = &dev{id: id, ip: ip, gateway: gw}
+			devs[id+"|"+ip] = d
+			order = append(order, id+"|"+ip)
 		}
 		switch pr {
 		case "tcp":
@@ -96,8 +96,9 @@ func (e *Engine) RiskTasks(ctx context.Context, agentID string) (tasks []proto.R
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
 	}
-	for _, id := range order {
-		d := devs[id]
+	withTask := map[string]bool{}
+	for _, k := range order {
+		d := devs[k]
 		before := len(tasks)
 		add := func(check string, port int) {
 			tasks = append(tasks, proto.RiskTask{IP: d.ip, Check: check, Port: port})
@@ -127,10 +128,10 @@ func (e *Engine) RiskTasks(ctx context.Context, agentID string) (tasks []proto.R
 			add(proto.RiskCheckUPnPIGD, 1900)
 		}
 		if len(tasks) > before {
-			devices++
+			withTask[d.id] = true
 		}
 	}
-	return tasks, devices, nil
+	return tasks, len(withTask), nil
 }
 
 // found é um achado desta rodada.
@@ -306,8 +307,9 @@ func (e *Engine) applyRisk(ctx context.Context, tx *sql.Tx, agentID string, obse
 	}
 	// IP → aparelho, nos roteadores que o agente cobre.
 	byIP := map[string]string{}
-	rows, err := tx.QueryContext(ctx, `SELECT id, current_ip FROM devices WHERE merged_into IS NULL AND current_ip IS NOT NULL
-		AND router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?) ORDER BY last_seen_at`, agentID)
+	rows, err := tx.QueryContext(ctx, `SELECT d.id, a.ip FROM devices d JOIN `+deviceAddrs+` a ON a.device_id = d.id
+		WHERE d.merged_into IS NULL AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)
+		ORDER BY a.main, d.last_seen_at`, agentID)
 	if err != nil {
 		return err
 	}

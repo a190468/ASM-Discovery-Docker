@@ -66,6 +66,13 @@ O selo **MESMO MAC** indica que outro aparelho responde com o mesmo endereço MA
 um computador com máquinas virtuais. Cada IP aparece em uma linha, com as próprias portas e
 riscos. Abra o histórico para ver com quem ele divide o MAC e dê um nome a cada um.
 
+Um **+1** ao lado do IP indica um aparelho com mais de uma placa de rede (cabo e Wi-Fi, por
+exemplo). Passe o mouse para ver os outros IPs. As portas e os riscos são a soma de todas as placas.
+
+Quando dois registros parecem ser a mesma máquina, o app sugere juntar em **Aparelhos
+autorizados**, na seção *Parece a mesma máquina (duas placas de rede)*. Confira os IPs na própria
+máquina antes de aceitar: depois de juntar, não dá para separar.
+
 ## 3. Locais (redes)
 
 ![Menu do seletor de rede](img/03-seletor-de-rede.jpg)

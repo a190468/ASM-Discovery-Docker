@@ -4,6 +4,30 @@
  */
 export const extra: Record<string, string> = {
   'MESMO MAC': 'SAME MAC',
+  'Este aparelho tem mais de uma placa de rede. Outros IPs: ': 'This device has more than one network card. Other IPs: ',
+  'Aparelho novo avisa no sino e entra em Riscos da rede como "aparelho fora da lista aprovada" (médio). Só dá para juntar registros que nunca estiveram online ao mesmo tempo, ou placas da mesma máquina.':
+    'A new device rings the bell and goes into Network risks as "device not on the approved list" (medium). Only records that were never online at the same time, or cards of the same machine, can be merged.',
+  'Outras placas de rede: ': 'Other network cards: ',
+  'outras placas de rede: ': 'other network cards: ',
+  ', sem resposta agora': ', not answering now',
+  'É uma máquina só, ligada à rede por mais de um caminho, como cabo e Wi-Fi. As portas e os riscos de todas as placas aparecem somados aqui.':
+    'It is a single machine connected to the network in more than one way, such as cable and Wi-Fi. Ports and risks of all its cards are shown together here.',
+  'se a máquina não precisa das duas ligações, deixe só o cabo e desligue o Wi-Fi dela. É um caminho a menos para proteger.':
+    'if the machine does not need both connections, keep the cable and turn off its Wi-Fi. That is one less path to protect.',
+  'PARECE A MESMA MÁQUINA (DUAS PLACAS DE REDE)': 'LOOKS LIKE THE SAME MACHINE (TWO NETWORK CARDS)',
+  'as duas placas de rede respondem uma pelo endereço da outra': 'both network cards answer for each other\'s address',
+  'Na varredura, as duas placas responderam pelo mesmo endereço IP. Isso costuma ser um computador ligado por cabo e Wi-Fi ao mesmo tempo. Também pode ser um repetidor de Wi-Fi com outro aparelho atrás dele.':
+    'During the scan, both cards answered for the same IP address. This is usually a computer connected by cable and Wi-Fi at the same time. It can also be a Wi-Fi repeater with another device behind it.',
+  'confira na máquina se ela tem esses dois IPs (ip a no Linux, ipconfig no Windows). Se tiver, junte. Se não, marque como diferentes.':
+    'check on the machine whether it has both IPs (ip a on Linux, ipconfig on Windows). If it does, merge them. If not, mark them as different.',
+  'Confiança ': 'Confidence ',
+  Juntar: 'Merge',
+  'Os dois viram um aparelho só, com os IPs ': 'Both become a single device, with IPs ',
+  ' e ': ' and ',
+  'Ficam o nome, o responsável e a aprovação de ': 'It keeps the name, owner and approval of ',
+  '. As portas e os riscos dos dois são somados, e o histórico dos dois aparece junto. Não dá para separar depois.':
+    '. Ports and risks of both are added up, and both histories are shown together. They cannot be separated later.',
+  'Registros juntados (mesma máquina, mais de uma placa de rede)': 'Records merged (same machine, more than one network card)',
   'Outro aparelho responde com o mesmo endereço MAC. Abra o histórico para ver qual e o que fazer.':
     'Another device answers with the same MAC address. Open the history to see which one and what to do.',
   'Mesmo MAC que: ': 'Same MAC as: ',

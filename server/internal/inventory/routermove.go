@@ -310,5 +310,23 @@ func pairByMAC(ctx context.Context, tx *sql.Tx, oldID, newID string) (pairs []de
 			}
 		}
 	}
+	// Aparelho com várias placas: cada placa virou um registro no roteador novo.
+	// Todas voltam para ele, menos quando o MAC também é de uma máquina virtual.
+	cards, err := cardsWhere(ctx, tx, `d.router_id = ?`, oldID)
+	if err != nil {
+		return nil, 0, err
+	}
+	perMAC := map[string]int{}
+	for _, n := range news {
+		perMAC[n.mac]++
+	}
+	for _, n := range news {
+		for _, o := range olds {
+			if !used[n.id] && len(cards[o.id]) > 0 && common[devicePair{n.id, o.id}] && perMAC[n.mac] == 1 && perNew[n.id] == 1 {
+				used[n.id] = true
+				pairs = append(pairs, devicePair{n.id, o.id})
+			}
+		}
+	}
 	return pairs, len(news) - len(pairs), nil
 }

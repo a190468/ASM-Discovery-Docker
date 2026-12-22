@@ -118,7 +118,9 @@ func Build(events []Event) []Line {
 			lines = append(lines, Line{At: e.At, Kind: e.Kind, Text: text})
 		case e.Kind == "merged" && e.Field == "merged_from":
 			text := "Registros juntados"
-			if why := mergeWhyText(e.Ref); why != "" {
+			if slices.Contains(strings.Split(e.Ref, ","), "cards") {
+				text += " (mesma máquina, mais de uma placa de rede)"
+			} else if why := mergeWhyText(e.Ref); why != "" {
 				text += " (MAC privado: " + why + ")"
 			}
 			lines = append(lines, Line{At: e.At, Kind: e.Kind, Text: text})

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/a190468/asm-discovery-docker/proto"
@@ -33,6 +32,12 @@ type macPlan struct {
 	foreign map[string]map[string]bool
 	// reserved: registros já escolhidos, que não servem de candidato a outro.
 	reserved map[string]bool
+	// cards: outras placas de aparelhos já presentes na rodada (cards.go).
+	cards []cardSeen
+	// seen e answers: os IPs da rodada com o MAC escolhido e todos os que
+	// responderam por eles.
+	seen    []proto.ScanDevice
+	answers map[string][]string
 }
 
 // planMACs decide, antes de gravar a rodada, a qual registro pertence cada IP
@@ -46,9 +51,16 @@ func (e *Engine) planMACs(ctx context.Context, tx *sql.Tx, routerID string, sc *
 	for i := range devs {
 		devs[i].MAC = strings.ToLower(devs[i].MAC)
 	}
-	e.chooseMACs(devs, all)
+	cards, err := cardsWhere(ctx, tx, `d.router_id = ?`, routerID)
+	if err != nil {
+		return nil, err
+	}
+	addrs := cardAddrs(all, cards)
+	p := &macPlan{assign: map[string]*deviceRow{}, foreign: map[string]map[string]bool{}, reserved: map[string]bool{}, answers: answers(devs)}
+	e.chooseMACs(devs, all, addrs)
+	bound := e.bindCards(devs, all, addrs)
+	p.seen = slices.Clone(devs)
 
-	p := &macPlan{assign: map[string]*deviceRow{}, foreign: map[string]map[string]bool{}, reserved: map[string]bool{}}
 	byMAC := map[string][]*proto.ScanDevice{}
 	for i := range devs {
 		if m := devs[i].MAC; m != "" {
@@ -71,14 +83,25 @@ func (e *Engine) planMACs(ctx context.Context, tx *sql.Tx, routerID string, sc *
 				drop[d.IP] = true
 			}
 		}
-		if len(kept) > 1 || len(records) > 1 {
-			p.match(kept, records)
+		// Os endereços dos aparelhos com várias placas já têm dono.
+		var free []*proto.ScanDevice
+		for _, d := range kept {
+			if bound[d.IP] == nil {
+				free = append(free, d)
+			}
+		}
+		others := slices.DeleteFunc(slices.Clone(records), func(r *deviceRow) bool { return len(cards[r.id]) > 0 })
+		if len(free) > 0 && (len(kept) > 1 || len(records) > 1 || len(others) < len(records)) {
+			p.match(free, others)
 		}
 	}
 	for i := range devs {
 		if !drop[devs[i].IP] {
 			p.devices = append(p.devices, devs[i])
 		}
+	}
+	if err := e.foldCards(ctx, tx, p, bound, cards); err != nil {
+		return nil, err
 	}
 	return p, nil
 }
@@ -111,11 +134,16 @@ func recordsOfMAC(ctx context.Context, tx *sql.Tx, all []*deviceRow, routerID, m
 // chooseMACs resolve os IPs respondidos por mais de uma placa. Um Linux com cabo
 // e Wi-Fi na mesma rede responde pelos dois IPs com as duas placas: cada IP fica
 // com uma placa diferente, de preferência a que já era dele.
-func (e *Engine) chooseMACs(devs []proto.ScanDevice, all []*deviceRow) {
+func (e *Engine) chooseMACs(devs []proto.ScanDevice, all []*deviceRow, addrs []addr) {
 	online := map[string]string{} // IP → MAC do registro presente
 	for _, r := range all {
 		if r.ip != "" && r.mac != "" && r.state != StateAbsent && online[r.ip] == "" {
 			online[r.ip] = r.mac
+		}
+	}
+	for _, a := range addrs {
+		if a.owner.state != StateAbsent && online[a.ip] == "" {
+			online[a.ip] = a.mac
 		}
 	}
 	claimed := map[string]bool{}
@@ -192,8 +220,7 @@ func (e *Engine) setMAC(d *proto.ScanDevice, mac string) {
 		return
 	}
 	d.MAC, d.Vendor = mac, ""
-	b, _ := strconv.ParseUint(mac[:min(2, len(mac))], 16, 8)
-	d.PrivateMAC = b&2 != 0
+	d.PrivateMAC = isPrivateMAC(mac)
 	if e.vendors != nil && !d.PrivateMAC {
 		d.Vendor = e.vendors.Lookup(mac)
 	}

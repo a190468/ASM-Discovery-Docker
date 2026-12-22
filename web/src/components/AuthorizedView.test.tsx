@@ -100,6 +100,27 @@ describe('AuthorizedView', () => {
     await vi.waitFor(() => expect(bodyOf(fetchFn, '/api/networks/net_default/merge-rejects')).toEqual({ a: 'antigo', b: 'novo' }));
   });
 
+  it('explica a sugestão de duas placas da mesma máquina e junta', async () => {
+    const saved = approvals.merges;
+    approvals.merges = [{ old_id: 'tv', new_id: 'intruso', score: 5, why: ['cards'], confidence: 'high' }];
+    try {
+      const { fetchFn } = setup();
+      const card = await screen.findByTestId('card-merge');
+      expect(card).toHaveTextContent('192.168.0.20');
+      expect(card).toHaveTextContent('192.168.0.66');
+      expect(card).toHaveTextContent('O que fazer: confira na máquina');
+      expect(screen.queryByTestId('merge')).not.toBeInTheDocument();
+      fireEvent.click(within(card).getByRole('button', { name: 'Juntar' }));
+      const dlg = screen.getByRole('dialog');
+      expect(dlg).toHaveTextContent('com os IPs 192.168.0.20 e 192.168.0.66');
+      expect(dlg).toHaveTextContent('Não dá para separar depois');
+      fireEvent.click(within(dlg).getByRole('button', { name: 'Juntar' }));
+      await vi.waitFor(() => expect(bodyOf(fetchFn, '/api/networks/net_default/merges')).toEqual({ from: 'intruso', to: 'tv', why: ['cards'] }));
+    } finally {
+      approvals.merges = saved;
+    }
+  });
+
   it('sem o papel de admin, só mostra a lista', async () => {
     setup(false);
     await screen.findByText('Aparelhos autorizados');

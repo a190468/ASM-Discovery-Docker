@@ -116,6 +116,7 @@ function Row({
 }) {
   const { t, lang } = useLang();
   const name = displayName(d, lang);
+  const extraIPs = (d.cards ?? []).filter((c) => c.present && c.ip !== d.ip).map((c) => c.ip);
   const offline = isOffline(d);
   const unknown = d.state === 'unknown';
   const dim = offline || unknown;
@@ -185,7 +186,15 @@ function Row({
         {offline && <Badge tone="grey">{t('AUSENTE')}</Badge>}
         {unknown && <Badge tone="grey">{t('DESCONHECIDO')}</Badge>}
       </span>
-      <span className={`truncate font-mono text-[11.5px] ${selected ? '' : 'text-[#1D1D1F]'}`}>{d.ip || '—'}</span>
+      <span className={`truncate font-mono text-[11.5px] ${selected ? '' : 'text-[#1D1D1F]'}`}>
+        {d.ip || '—'}
+        {!!extraIPs.length && (
+          <span className="cursor-help font-semibold" title={t('Este aparelho tem mais de uma placa de rede. Outros IPs: ') + extraIPs.join(', ')}>
+            {' '}
+            +{extraIPs.length}
+          </span>
+        )}
+      </span>
       <span className={`truncate text-[12px] ${muted}`}>{vendorText(d, lang)}</span>
       <span className={`truncate text-[12px] ${muted}`}>{d.room || '—'}</span>
       <span className="flex min-w-0 flex-wrap gap-1" data-testid="port-chips">

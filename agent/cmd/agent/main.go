@@ -183,10 +183,16 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	// contam como atividade do agente.
 	tracker := &scheduler.Tracker{Exec: runner}
 
-	tlsCfg, err := transport.TLSConfig(cfg.ServerCAFile, cfg.ServerPin, &id.Cert)
+	tlsCfg, err := transport.TLSConfig(cfg.ServerCAFile, cfg.ServerPin, nil)
 	if err != nil {
 		return err
 	}
+	// O certificado vem do Keeper a cada conexão: o renovado entra em uso na
+	// próxima, sem reiniciar o agente nem derrubar a sessão aberta.
+	keeper := identity.NewKeeper(id, identity.KeeperOptions{
+		Dir: filepath.Join(cfg.DataDir, "identity"), URL: cfg.RenewURL(), TLS: tlsCfg, Logger: logger})
+	tlsCfg.GetClientCertificate = keeper.ClientCertificate
+	go keeper.Run(ctx)
 	client := transport.New(transport.Options{
 		URL:          cfg.ServerURL.String(),
 		TLS:          tlsCfg,
@@ -472,9 +478,6 @@ func ensureIdentity(ctx context.Context, cfg config.Config, logger *slog.Logger)
 	id, err := identity.Load(dir)
 	if err == nil {
 		logger.Info("identidade carregada", "agent_id", id.AgentID, "cert_not_after", id.NotAfter)
-		if time.Until(id.NotAfter) < 30*24*time.Hour {
-			logger.Warn("certificado do agente vence em menos de 30 dias; renovação automática ainda não implementada")
-		}
 		return id, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {

@@ -70,6 +70,12 @@ func (s *fakeSink) AgentRevoked(_ context.Context, id string) (bool, error) {
 	return s.revoked[id], nil
 }
 
+func (s *fakeSink) revoke(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.revoked = map[string]bool{id: true}
+}
+
 func (s *fakeSink) AgentConnected(_ context.Context, id, _ string, _ int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

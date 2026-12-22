@@ -88,10 +88,15 @@ func FromEnv(getenv func(string) string) (Config, error) {
 }
 
 // EnrollURL é a URL HTTPS de pareamento, no mesmo host:porta do WebSocket.
-func (c Config) EnrollURL() string {
+func (c Config) EnrollURL() string { return c.httpsURL(proto.EnrollPath) }
+
+// RenewURL é a URL HTTPS de renovação do certificado do agente.
+func (c Config) RenewURL() string { return c.httpsURL(proto.RenewPath) }
+
+func (c Config) httpsURL(path string) string {
 	u := *c.ServerURL
 	u.Scheme = "https"
-	u.Path = proto.EnrollPath
+	u.Path = path
 	u.RawQuery = ""
 	return u.String()
 }

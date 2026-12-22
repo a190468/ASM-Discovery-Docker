@@ -36,6 +36,9 @@ func TestFromEnvDefaults(t *testing.T) {
 	if got := c.EnrollURL(); got != "https://127.0.0.1:8443/v1/enroll" {
 		t.Errorf("EnrollURL = %q", got)
 	}
+	if got := c.RenewURL(); got != "https://127.0.0.1:8443/v1/renew" {
+		t.Errorf("RenewURL = %q", got)
+	}
 }
 
 func TestServerURL(t *testing.T) {

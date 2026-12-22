@@ -137,7 +137,14 @@ func (ca *CA) SignAgentCSR(csrPEM []byte, agentID string, now time.Time) ([]byte
 	if err := csr.CheckSignature(); err != nil {
 		return nil, fmt.Errorf("assinatura do CSR inválida: %w", err)
 	}
-	switch k := csr.PublicKey.(type) {
+	return ca.SignAgentKey(csr.PublicKey, agentID, now)
+}
+
+// SignAgentKey emite o certificado de cliente do agente para uma chave pública
+// cuja posse já foi provada: pela assinatura do CSR no pareamento ou pelo mTLS
+// na renovação.
+func (ca *CA) SignAgentKey(pub crypto.PublicKey, agentID string, now time.Time) ([]byte, error) {
+	switch k := pub.(type) {
 	case *ecdsa.PublicKey:
 		if k.Curve != elliptic.P256() && k.Curve != elliptic.P384() {
 			return nil, errors.New("curva ECDSA não suportada (use P-256 ou P-384)")
@@ -154,7 +161,7 @@ func (ca *CA) SignAgentCSR(csrPEM []byte, agentID string, now time.Time) ([]byte
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.Cert, csr.PublicKey, ca.key)
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, ca.Cert, pub, ca.key)
 	if err != nil {
 		return nil, err
 	}

@@ -45,6 +45,12 @@ sequenceDiagram
   pareamento. O `agent_id` vem do CN do certificado, nunca de um campo da mensagem.
 - **Token de pareamento:** uso único, guardado só como hash. Token recusado não é tentado
   de novo: o operador precisa gerar outro.
+- **Renovação do certificado:** `POST /v1/renew`, sem corpo, no mesmo listener. O
+  certificado de cliente ainda válido diz quem é o agente e prova a posse da chave. A
+  resposta é `{agent_id, cert_pem}`: mesmo `agent_id`, mesma chave, mais 365 dias. O agente
+  pede no último terço da validade (cerca de 4 meses antes) e tenta de novo a cada hora se
+  falhar. Sem certificado: 401; agente removido: 403; vencido: o TLS recusa, e só um novo
+  pareamento resolve. Servidor antigo responde 404, e o agente segue com o atual.
 - **Reconexão:** backoff exponencial de 1 s a 60 s com jitter de ±20%. A sessão cai se o
   servidor não responder ao ping do WebSocket; o servidor derruba o agente após 90 s sem
   mensagens.

@@ -156,7 +156,13 @@ func (e *EnrollError) Error() string {
 
 func writeAtomic(path string, data []byte, mode os.FileMode) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, mode); err != nil {
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode) //nolint:gosec // dentro do DataDir
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	// Sync antes do rename: queda de energia não pode deixar a identidade vazia.
+	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)

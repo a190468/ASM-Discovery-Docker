@@ -121,6 +121,35 @@ func TestOneWayOverlapNeedsRepetition(t *testing.T) {
 	}
 }
 
+// Um conflito de IP passageiro (outro aparelho recebeu o IP que a máquina acabou
+// de largar) não impede a sugestão para sempre. Dados do siem-t5 em 2026-12-22:
+// o cabo responde pelos dois IPs dele, o Wi-Fi só pelo próprio.
+func TestOldConflictDoesNotBlockSuggestion(t *testing.T) {
+	const other = "f8:fc:e1:2d:0b:d1"
+	te := newTest(t)
+	te.scan(dev(ethIP, ethMAC), flux(wlanIP, other, ethMAC))
+	round := func() { te.scan(dev(ethIP, ethMAC), flux("192.168.0.126", ethMAC, wlanMAC), dev(wlanIP, other)) }
+	round()
+	round()
+	if ms := te.merges(); len(ms) != 0 {
+		t.Fatalf("cedo demais: %+v", ms)
+	}
+	round()
+	if ms := te.merges(); len(ms) != 1 {
+		t.Fatalf("sugestões: %+v", ms)
+	}
+	// Quem respondeu pelo outro várias vezes continua contando como repetidor.
+	for range overlapMinScans {
+		te.scan(dev(ethIP, ethMAC), flux(wlanIP, other, ethMAC))
+	}
+	for range 4 {
+		round()
+	}
+	if ms := te.merges(); len(ms) != 0 {
+		t.Fatalf("repetidor sugerido: %+v", ms)
+	}
+}
+
 // Conflito de IP, gateway e MACs iguais não são sinal de máquina única.
 func TestNoCardSuggestion(t *testing.T) {
 	te := newTest(t)

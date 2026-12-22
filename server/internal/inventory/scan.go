@@ -367,7 +367,15 @@ func (e *Engine) upsertDevice(ctx context.Context, tx *sql.Tx, r *round, d *prot
 		return err
 	}
 	s := merge(old, raw)
+	if old != nil {
+		if s.macPorts, err = hasMacPorts(ctx, tx, old.id); err != nil {
+			return err
+		}
+	}
 	cls := s.classify()
+	if old != nil {
+		cls.Type = classify.Stable(old.typ, cls.Type)
+	}
 	name := s.name()
 	r.log.countSignals(name, s.vendor, d.PrivateMAC, cls.Type)
 	sources := strings.Join(d.Sources, " ")
@@ -442,6 +450,15 @@ func (e *Engine) upsertDevice(ctx context.Context, tx *sql.Tx, r *round, d *prot
 		reason = "first_seen"
 	}
 	return e.linkMAC(ctx, tx, old.id, d, reason, r.observed)
+}
+
+// hasMacPorts diz se a última sondagem achou 5000, 7000 e 137/udp abertas
+// (classify.Input.MacPorts).
+func hasMacPorts(ctx context.Context, tx *sql.Tx, deviceID string) (bool, error) {
+	var n int
+	err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM port_states WHERE device_id = ? AND state IN ('open','miss1')
+		AND ((proto = 'tcp' AND port IN (5000, 7000)) OR (proto = 'udp' AND port = 137))`, deviceID).Scan(&n)
+	return n == 3, err
 }
 
 func (e *Engine) linkMAC(ctx context.Context, tx *sql.Tx, deviceID string, d *proto.ScanDevice, reason, observed string) error {

@@ -22,6 +22,7 @@ type signals struct {
 	isSelf    bool
 	isGateway bool
 	private   bool
+	macPorts  bool // portas que só um Mac abre juntas (hasMacPorts)
 }
 
 // shortService: "_googlecast._tcp" ou "_googlecast._tcp.local" → "googlecast".
@@ -68,7 +69,7 @@ func signalsFrom(d *proto.ScanDevice) signals {
 			s.services = addUnique(s.services, shortService(svc))
 		}
 		s.hostname = m.Hostname
-		for _, k := range []string{"md", "model", "ty", "usb_MDL"} {
+		for _, k := range []string{"md", "model", "ty", "usb_mdl"} {
 			if v := strings.TrimSpace(m.TXT[k]); v != "" {
 				s.model = v
 				break
@@ -97,6 +98,11 @@ func signalsFrom(d *proto.ScanDevice) signals {
 		}
 		s.ssdpName = u.FriendlyName
 		s.ssdpMaker = u.Manufacturer
+	}
+	// Modelo Apple do RAOP ("am") e do companion-link ("rpmd"). Só na falta dos
+	// outros: TVs com AirPlay também mandam "am", com um modelo menos claro.
+	if m := d.MDNS; m != nil && s.model == "" {
+		s.model = firstNonEmpty(strings.TrimSpace(m.TXT["am"]), strings.TrimSpace(m.TXT["rpmd"]))
 	}
 	if d.NetBIOS != nil {
 		s.netbios = d.NetBIOS.Name
@@ -153,6 +159,6 @@ func (s signals) classify() classify.Result {
 	return classify.Classify(classify.Input{
 		IsSelf: s.isSelf, IsGateway: s.isGateway, Services: s.services, Model: s.model,
 		NetBIOS: s.netbios, Hostname: s.hostname, Friendly: s.friendly, SSDPName: s.ssdpName,
-		Vendor: s.vendor, SSDPMaker: s.ssdpMaker, PrivateMAC: s.private,
+		Vendor: s.vendor, SSDPMaker: s.ssdpMaker, PrivateMAC: s.private, MacPorts: s.macPorts,
 	})
 }

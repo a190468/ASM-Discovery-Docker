@@ -133,6 +133,8 @@ export interface Device {
   /** Fontes da última rodada (arp, mdns, ssdp…) e serviços mDNS: vão para o CSV. */
   sources?: string[];
   services?: string[];
+  /** Outros aparelhos presentes com o mesmo MAC (computador e suas máquinas virtuais). */
+  same_mac?: string[];
 }
 
 /** Campos da janela Editar: "" volta ao que a varredura detectou. */

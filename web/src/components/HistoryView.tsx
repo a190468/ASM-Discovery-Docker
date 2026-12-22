@@ -115,7 +115,7 @@ export function HistoryView({
           ))}
         </select>
       </div>
-      {device && <DeviceSummary d={device} canEdit={canEdit} onEdit={() => setEditing(true)} />}
+      {device && <DeviceSummary d={device} devices={devices} canEdit={canEdit} onEdit={() => setEditing(true)} />}
       {device && onAnalyze && (
         <div className="mt-3 flex items-center gap-3 rounded-lg border border-[#E5E5EA] bg-white px-3 py-2">
           <div className="min-w-0 flex-1 text-[12.5px] text-[#3A3A3C]">

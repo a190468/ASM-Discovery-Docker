@@ -411,3 +411,33 @@ func TestCollectorAlvoInvalido(t *testing.T) {
 		}
 	}
 }
+
+// Um IP respondido por duas placas (Linux com cabo e Wi-Fi na mesma rede): o
+// segundo MAC vai em AltMACs. A resposta da rodada vale mais que a tabela ARP
+// do kernel, que pode estar velha.
+func TestScanReportsAlternateMACs(t *testing.T) {
+	f := newFakeNet(t)
+	eth := net.HardwareAddr{0xe8, 0xff, 0x1e, 0xdd, 0x7d, 0xa1}
+	wlan := net.HardwareAddr{0x70, 0x68, 0x71, 0x5e, 0xfb, 0xf4}
+	gw := net.HardwareAddr{0x00, 0x11, 0x22, 0x33, 0x44, 0x99}
+	f.arpPkts = []ARPEntry{
+		{IP: ip("192.168.1.107"), MAC: eth, Device: "eth0"},
+		{IP: ip("192.168.1.107"), MAC: wlan, Device: "eth0"},
+		{IP: ip("192.168.1.107"), MAC: eth, Device: "eth0"},
+		{IP: ip("192.168.1.1"), MAC: gw, Device: "eth0"},
+	}
+	res, err := newTestCollector(t, f).Scan(context.Background(), "s", []string{"192.168.1.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]proto.ScanDevice{}
+	for _, d := range res.Scopes[0].Devices {
+		got[d.IP] = d
+	}
+	if d := got["192.168.1.107"]; d.MAC != FormatMAC(eth) || !slices.Equal(d.AltMACs, []string{FormatMAC(wlan)}) {
+		t.Errorf("107: %s %v", d.MAC, d.AltMACs)
+	}
+	if d := got["192.168.1.1"]; d.MAC != FormatMAC(gw) || len(d.AltMACs) != 0 {
+		t.Errorf("tabela ARP velha venceu a resposta: %s %v", d.MAC, d.AltMACs)
+	}
+}

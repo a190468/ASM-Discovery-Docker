@@ -62,6 +62,10 @@ conectada, Não identificados e, recolhido, Ausentes e só no roteador). Em cada
 
 Clique numa linha para selecionar; **duplo clique** abre o histórico do aparelho.
 
+O selo **MESMO MAC** indica que outro aparelho responde com o mesmo endereço MAC. Quase sempre é
+um computador com máquinas virtuais. Cada IP aparece em uma linha, com as próprias portas e
+riscos. Abra o histórico para ver com quem ele divide o MAC e dê um nome a cada um.
+
 ## 3. Locais (redes)
 
 ![Menu do seletor de rede](img/03-seletor-de-rede.jpg)

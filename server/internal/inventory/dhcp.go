@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -177,7 +178,7 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 		return nil, err
 	}
 	// MACs já vistos de cada aparelho (inclusive os dos registros juntados).
-	macOf := map[string]int{}
+	macOf := map[string][]int{}
 	rows, err := e.db.QueryContext(ctx, `SELECT m.mac, COALESCE(d.merged_into, d.id) FROM device_macs m
 		JOIN devices d ON d.id = m.device_id JOIN routers r ON r.id = d.router_id WHERE r.network_id = ?`, networkID)
 	if err != nil {
@@ -194,7 +195,7 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 			return nil, err
 		}
 		if i, ok := idx[id]; ok {
-			macOf[normMAC(mac)] = i
+			macOf[normMAC(mac)] = append(macOf[normMAC(mac)], i)
 		}
 	}
 	if err := rows.Close(); err != nil {
@@ -207,7 +208,9 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 	ipOf := map[string]int{}
 	for i, d := range devs {
 		if d.MAC != "" {
-			macOf[normMAC(d.MAC)] = i
+			if m := normMAC(d.MAC); !slices.Contains(macOf[m], i) {
+				macOf[m] = append(macOf[m], i)
+			}
 		}
 		if d.IP == "" {
 			continue
@@ -224,7 +227,12 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 		var i int
 		var found bool
 		if en.MAC != "" {
-			i, found = macOf[en.MAC]
+			i, found = pickByMAC(devs, macOf[en.MAC], en.IP, online)
+			// Máquina virtual em bridge no Wi-Fi: o roteador conhece o MAC dela,
+			// mas a rede só mostra o do computador. Vale o IP, só nesse caso.
+			if j, ok := ipOf[en.IP]; !found && ok && len(devs[j].SameMAC) > 0 {
+				i, found = j, true
+			}
 		} else {
 			c.NoMAC++
 			i, found = ipOf[en.IP]
@@ -266,6 +274,24 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 		return nil, err
 	}
 	return c, nil
+}
+
+// pickByMAC escolhe entre os aparelhos que têm o MAC: o do IP da lista, senão um
+// que está online, senão o primeiro.
+func pickByMAC(devs []Device, cands []int, ip string, online func(Device) bool) (int, bool) {
+	if len(cands) == 0 {
+		return 0, false
+	}
+	best := cands[0]
+	for _, i := range cands {
+		if ip != "" && devs[i].IP == ip {
+			return i, true
+		}
+		if online(devs[i]) && !online(devs[best]) {
+			best = i
+		}
+	}
+	return best, true
 }
 
 // dhcpCoverage devolve a porcentagem arredondada e se bate a meta de 95%

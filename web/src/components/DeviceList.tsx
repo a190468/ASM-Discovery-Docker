@@ -176,6 +176,11 @@ function Row({
           {name.text}
         </span>
         {d.is_gateway && <Badge tone="blue">GATEWAY</Badge>}
+        {!!d.same_mac?.length && (
+          <span className="flex cursor-help" title={t('Outro aparelho responde com o mesmo endereço MAC. Abra o histórico para ver qual e o que fazer.')}>
+            <Badge tone="grey">{t('MESMO MAC')}</Badge>
+          </span>
+        )}
         {d.is_agent && <Badge tone="grey">{t('AGENTE')}</Badge>}
         {offline && <Badge tone="grey">{t('AUSENTE')}</Badge>}
         {unknown && <Badge tone="grey">{t('DESCONHECIDO')}</Badge>}

@@ -311,6 +311,9 @@ const (
 type ScanDevice struct {
 	IP  string `json:"ip"`
 	MAC string `json:"mac,omitempty"` // minúsculo, "aa:bb:cc:dd:ee:ff"; vazio se só visto por IP
+	// AltMACs: outras placas que também responderam por este IP na rodada (Linux
+	// com cabo e Wi-Fi na mesma rede). Opcional e aditivo no v1.
+	AltMACs []string `json:"alt_macs,omitempty"`
 	// Vendor vem da base OUI. Vazio para MAC aleatório ou prefixo desconhecido.
 	Vendor string `json:"vendor,omitempty"`
 	// PrivateMAC: bit LAA ligado (MAC local/aleatório, comum em celulares).

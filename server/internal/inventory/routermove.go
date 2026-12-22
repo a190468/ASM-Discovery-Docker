@@ -76,33 +76,11 @@ func (e *Engine) ReplaceRouter(ctx context.Context, networkID, newID, oldID stri
 		out.NewKey = newKey
 
 		// Pares (aparelho do novo → aparelho do antigo com um MAC em comum).
-		rows, err := tx.QueryContext(ctx, `SELECT n.id, (SELECT o.id FROM devices o JOIN device_macs om ON om.device_id = o.id
-				WHERE o.router_id = ? AND o.merged_into IS NULL
-				  AND om.mac IN (SELECT mac FROM device_macs WHERE device_id = n.id)
-				ORDER BY o.last_seen_at DESC LIMIT 1)
-			FROM devices n WHERE n.router_id = ? AND n.merged_into IS NULL ORDER BY n.first_seen_at, n.id`, oldID, newID)
+		pairs, moved, err := pairByMAC(ctx, tx, oldID, newID)
 		if err != nil {
 			return err
 		}
-		type pair struct{ from, to string }
-		var pairs []pair
-		for rows.Next() {
-			var from string
-			var to sql.NullString
-			if err := rows.Scan(&from, &to); err != nil {
-				_ = rows.Close()
-				return err
-			}
-			if to.Valid {
-				pairs = append(pairs, pair{from, to.String})
-			} else {
-				out.Moved++
-			}
-		}
-		_ = rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
+		out.Moved += moved
 		for _, p := range pairs {
 			if err := mergeDevicesTx(ctx, tx, p.from, p.to, nil, now); err != nil {
 				return fmt.Errorf("juntar aparelho %s em %s: %w", p.from, p.to, err)
@@ -278,4 +256,59 @@ func (e *Engine) AgentNetworks(ctx context.Context, agentID string) ([]string, e
 		out = append(out, n)
 	}
 	return out, rows.Err()
+}
+
+type devicePair struct{ from, to string }
+
+// pairByMAC liga cada aparelho do roteador novo ao do antigo com um MAC em
+// comum. Quando o MAC é de vários aparelhos (computador e máquinas virtuais), só
+// liga quem tem o mesmo nome ou o mesmo IP; os demais passam sem juntar. moved
+// são os que não têm par.
+func pairByMAC(ctx context.Context, tx *sql.Tx, oldID, newID string) (pairs []devicePair, moved int, err error) {
+	news, err := queryDevices(ctx, tx, `d.router_id = ? ORDER BY d.first_seen_at, d.id`, newID)
+	if err != nil {
+		return nil, 0, err
+	}
+	olds, err := queryDevices(ctx, tx, `d.router_id = ? ORDER BY d.last_seen_at DESC, d.id`, oldID)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT nm.device_id, om.device_id FROM device_macs nm
+		JOIN devices n ON n.id = nm.device_id AND n.router_id = ? AND n.merged_into IS NULL
+		JOIN device_macs om ON om.mac = nm.mac
+		JOIN devices o ON o.id = om.device_id AND o.router_id = ? AND o.merged_into IS NULL`, newID, oldID)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+	common := map[devicePair]bool{}
+	perNew, perOld := map[string]int{}, map[string]int{}
+	for rows.Next() {
+		var p devicePair
+		if err := rows.Scan(&p.from, &p.to); err != nil {
+			return nil, 0, err
+		}
+		common[p] = true
+		perNew[p.from]++
+		perOld[p.to]++
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	used := map[string]bool{}
+	for _, same := range []func(n, o *deviceRow) bool{
+		func(n, o *deviceRow) bool { return perNew[n.id] == 1 && perOld[o.id] == 1 },
+		func(n, o *deviceRow) bool { return normName(n.name) != "" && normName(n.name) == normName(o.name) },
+		func(n, o *deviceRow) bool { return n.ip != "" && n.ip == o.ip },
+	} {
+		for _, n := range news {
+			for _, o := range olds {
+				if !used[n.id] && !used[o.id] && common[devicePair{n.id, o.id}] && same(n, o) {
+					used[n.id], used[o.id] = true, true
+					pairs = append(pairs, devicePair{n.id, o.id})
+				}
+			}
+		}
+	}
+	return pairs, len(news) - len(pairs), nil
 }

@@ -3,6 +3,14 @@
  * períodos do histórico). Chave = texto em PT-BR, como no dicionário do original.
  */
 export const extra: Record<string, string> = {
+  'MESMO MAC': 'SAME MAC',
+  'Outro aparelho responde com o mesmo endereço MAC. Abra o histórico para ver qual e o que fazer.':
+    'Another device answers with the same MAC address. Open the history to see which one and what to do.',
+  'Mesmo MAC que: ': 'Same MAC as: ',
+  'O endereço MAC identifica a placa de rede. Quando vários IPs têm o mesmo MAC, quase sempre é um computador com máquinas virtuais, ou uma máquina com mais de um endereço. O app mostra cada IP separado para nenhum ficar sem checagem.':
+    'The MAC address identifies the network card. When several IPs share a MAC, it is almost always a computer with virtual machines, or one machine with more than one address. The app shows each IP separately so that none goes unchecked.',
+  'confirme com o cliente o que é cada um e dê um nome em Editar informações. Se ninguém reconhecer um deles, trate como aparelho desconhecido.':
+    'confirm with the customer what each one is and name it in Edit information. If nobody recognizes one of them, treat it as an unknown device.',
   Entrar: 'Sign in',
   'Entrando…': 'Signing in…',
   Usuário: 'Username',

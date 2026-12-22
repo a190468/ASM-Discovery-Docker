@@ -3,7 +3,7 @@
 //
 // Flapping não é gravado: o histórico guarda todos os eventos, e o vaivém é
 // agrupado aqui, na exibição, dentro do período pedido (24 h ou 7 dias):
-//   - IP alternando: ≥ 2 trocas e nº de trocas ≥ nº de IPs distintos;
+//   - IP alternando: ≥ 2 trocas entre varreduras e nº de trocas ≥ nº de IPs distintos;
 //   - porta abrindo e fechando: porta com "abriu" e "fechou" no período; linha
 //     amarela quando N = max(abriu+fechou) ≥ 3;
 //   - presença: ≥ 4 eventos "saiu"/"voltou" no período.
@@ -128,14 +128,28 @@ func Build(events []Event) []Line {
 	return lines
 }
 
-func ipLines(evs []Event) []Line {
-	var changes []Event
-	distinct := []string{}
+// ipChanges junta as trocas de uma mesma varredura (mesmo horário) na mudança
+// líquida dela. Várias trocas na mesma varredura são vários IPs respondendo com o
+// mesmo MAC, que versões antigas gravavam como se um IP alternasse.
+func ipChanges(evs []Event) []Event {
+	var out []Event
 	for _, e := range evs {
 		if e.Kind != "changed" || e.Field != "ip" {
 			continue
 		}
-		changes = append(changes, e)
+		if n := len(out); n > 0 && out[n-1].At.Equal(e.At) {
+			out[n-1].New = e.New
+			continue
+		}
+		out = append(out, e)
+	}
+	return slices.DeleteFunc(out, func(e Event) bool { return e.Old == e.New })
+}
+
+func ipLines(evs []Event) []Line {
+	changes := ipChanges(evs)
+	distinct := []string{}
+	for _, e := range changes {
 		for _, ip := range []string{e.Old, e.New} {
 			if ip != "" && !slices.Contains(distinct, ip) {
 				distinct = append(distinct, ip)

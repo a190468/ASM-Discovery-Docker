@@ -35,3 +35,50 @@ func TestTieGoesToFirstScored(t *testing.T) {
 		t.Fatalf("empate: %q", r.Type)
 	}
 }
+
+// O tipo genérico da Apple cede para o tipo que o modelo prova, mesmo quando os
+// serviços Apple somam mais pontos (companion-link + rdlink + fabricante = 9).
+func TestAppleModelBeatsGenericApple(t *testing.T) {
+	for model, want := range map[string]string{"Mac16,10": TypeMac, "iPhone14,2": "Celular", "iPad13,18": "Tablet", "": TypeApple} {
+		r := Classify(Input{Services: []string{"companion-link", "rdlink"}, Vendor: "Apple, Inc.", Model: model})
+		if r.Type != want {
+			t.Errorf("modelo %q: %q, esperava %q", model, r.Type, want)
+		}
+	}
+}
+
+// Portas do receptor AirPlay com NetBIOS: só um Mac responde às três.
+func TestMacPortsRefineGenericTypes(t *testing.T) {
+	cases := []struct {
+		name string
+		in   Input
+		want string
+	}{
+		{"Apple genérico", Input{Vendor: "Apple, Inc.", MacPorts: true}, TypeMac},
+		{"MAC privado", Input{PrivateMAC: true, MacPorts: true}, TypeMac},
+		{"tipo específico não muda", Input{Hostname: "iPad-da-Ana.local", PrivateMAC: true, MacPorts: true}, "Tablet"},
+		{"sem as portas", Input{PrivateMAC: true}, TypePrivate},
+	}
+	for _, c := range cases {
+		if r := Classify(c.in); r.Type != c.want {
+			t.Errorf("%s: %q, esperava %q", c.name, r.Type, c.want)
+		}
+	}
+}
+
+func TestStableKeepsEquivalentOrMoreSpecificType(t *testing.T) {
+	cases := []struct{ old, new, want string }{
+		{TypeComputer, TypeNAS, TypeComputer},
+		{TypeNAS, TypeComputer, TypeNAS},
+		{TypeMac, TypeApple, TypeMac},
+		{TypeMac, TypePrivate, TypeMac},
+		{TypeApple, TypeMac, TypeMac},
+		{TypeComputer, "Impressora", "Impressora"},
+		{"", TypeNAS, TypeNAS},
+	}
+	for _, c := range cases {
+		if got := Stable(c.old, c.new); got != c.want {
+			t.Errorf("Stable(%q, %q) = %q, esperava %q", c.old, c.new, got, c.want)
+		}
+	}
+}

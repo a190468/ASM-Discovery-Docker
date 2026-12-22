@@ -18,6 +18,10 @@ const (
 	TypeRouter  = "Roteador"
 	TypeNAS     = "Computador ou NAS"
 	TypePrivate = "Celular ou computador (MAC privado)"
+	// Tipos das tabelas de regras usados no refino e na estabilidade.
+	TypeComputer = "Computador"
+	TypeMac      = "Computador (Mac)"
+	TypeApple    = "Apple (iPhone, iPad ou Mac)"
 	// TypeAgentHost é o host do próprio agente ("Este Mac" no original, que rodava
 	// no Mac do técnico).
 	TypeAgentHost = "Host do agente"
@@ -42,6 +46,9 @@ type Input struct {
 	Vendor     string // OUI (ou "<manufacturer> (UPnP)")
 	SSDPMaker  string // manufacturer do XML UPnP
 	PrivateMAC bool
+	// MacPorts: 5000 e 7000 (receptor AirPlay) e 137/udp (NetBIOS) abertas.
+	// iPhone, iPad e Apple TV não respondem NetBIOS; um Mac responde às três.
+	MacPorts bool
 }
 
 // Result é o tipo vencedor, a confiança (total de pontos do vencedor, sem
@@ -111,5 +118,39 @@ func Classify(in Input) Result {
 	if best == "" {
 		return Result{Type: TypeUnknown, Evidence: "nenhuma evidência"}
 	}
-	return Result{Type: best, Confidence: bestScore, Evidence: strings.Join(s.evidence[best], "; ")}
+	res := Result{Type: best, Confidence: bestScore, Evidence: strings.Join(s.evidence[best], "; ")}
+	return refine(res, in)
+}
+
+// refine troca um tipo genérico ("Apple (iPhone, iPad ou Mac)" ou o de MAC
+// privado) pelo específico quando há prova: o modelo ou as portas de um Mac.
+// Decisão nova: na v0.8.5 os serviços Apple somavam mais que o modelo, e o Mac
+// ficava em "Celulares e tablets" (ARCHITECTURE.md §3.1).
+func refine(r Result, in Input) Result {
+	if r.Type != TypeApple && r.Type != TypePrivate {
+		return r
+	}
+	model := strings.ToLower(in.Model)
+	for _, m := range modelRules {
+		if (m.typ == TypeMac || m.typ == "Celular" || m.typ == "Tablet") && strings.Contains(model, m.match) {
+			return Result{Type: m.typ, Confidence: m.weight, Evidence: "modelo " + m.match}
+		}
+	}
+	if in.MacPorts {
+		return Result{Type: TypeMac, Confidence: r.Confidence, Evidence: r.Evidence + "; portas 5000, 7000 e 137/udp"}
+	}
+	return r
+}
+
+// Stable evita que o tipo oscile entre varreduras por causa de um sinal que nem
+// sempre chega. Entre "Computador" e "Computador ou NAS", que para o técnico são
+// a mesma coisa, vale o que já estava; um Mac não volta a tipo genérico.
+func Stable(old, detected string) string {
+	switch {
+	case old == TypeComputer && detected == TypeNAS,
+		old == TypeNAS && detected == TypeComputer,
+		old == TypeMac && (detected == TypeApple || detected == TypePrivate):
+		return old
+	}
+	return detected
 }

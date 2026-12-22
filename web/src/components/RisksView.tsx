@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, type Api, type RiskFinding, type Risks, type Severity } from '../api';
+import { useFocusTrap } from '../focusTrap';
 import { useLang } from '../i18n/i18n';
 import { confidenceLabel, maskIP, riskText, severityColor, severityLabel, severityOrder, severityWord, sourceLabel } from '../risks';
 import { Counter, Pill } from './AuthorizedView';
@@ -206,41 +207,45 @@ export function RisksView({ api, networkId, canCheck, canConsent, refreshKey, ch
       </p>
 
       {asking && (
-        <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/30 p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('Consultar a exposição da sua casa na internet?')}
-            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl"
-          >
-            <h3 className="text-[14px] font-semibold text-[#1D1D1F]">{t('Consultar a exposição da sua casa na internet?')}</h3>
-            <p className="mt-2 text-[12.5px] text-[#3A3A3C]">
-              {t(
-                'Para isso o agente descobre o IP público da conexão (api.ipify.org) e o servidor envia só esse IP para o Shodan InternetDB, um serviço gratuito que mostra as portas que o Shodan viu abertas nele. Nenhum outro dado sai da rede. Dá para mudar depois na caixa "Consultar a exposição na internet", no pé desta tela.',
-              )}
-            </p>
-            <div className="mt-4 flex justify-end gap-2">
-              <Pill
-                onClick={() => {
-                  setAsking(false);
-                  void consent(false).then(() => run());
-                }}
-              >
-                {t('Agora não')}
-              </Pill>
-              <Pill
-                primary
-                onClick={() => {
-                  setAsking(false);
-                  void consent(true).then(() => run());
-                }}
-              >
-                {t('Consultar')}
-              </Pill>
-            </div>
-          </div>
-        </div>
+        <ConsentDialog
+          onAnswer={(ok) => {
+            setAsking(false);
+            void consent(ok).then(() => run());
+          }}
+        />
       )}
+    </div>
+  );
+}
+
+function ConsentDialog({ onAnswer }: { onAnswer: (ok: boolean) => void }) {
+  const { t } = useLang();
+  const box = useFocusTrap<HTMLDivElement>();
+  return (
+    <div className="fixed inset-0 z-20 flex items-center justify-center bg-black/30 p-4">
+      <div
+        ref={box}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('Consultar a exposição da sua casa na internet?')}
+        className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl outline-none"
+      >
+        <h3 className="text-[14px] font-semibold text-[#1D1D1F]">{t('Consultar a exposição da sua casa na internet?')}</h3>
+        <p className="mt-2 text-[12.5px] text-[#3A3A3C]">
+          {t(
+            'Para isso o agente descobre o IP público da conexão (api.ipify.org) e o servidor envia só esse IP para o Shodan InternetDB, um serviço gratuito que mostra as portas que o Shodan viu abertas nele. Nenhum outro dado sai da rede. Dá para mudar depois na caixa "Consultar a exposição na internet", no pé desta tela.',
+          )}
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <Pill onClick={() => onAnswer(false)}>
+            {t('Agora não')}
+          </Pill>
+          <Pill primary onClick={() => onAnswer(true)}>
+            {t('Consultar')}
+          </Pill>
+        </div>
+      </div>
     </div>
   );
 }

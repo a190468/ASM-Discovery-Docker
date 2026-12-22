@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ApiError, type Api, type ServerParams } from '../api';
 import icAjustes from '../assets/topbar/ajustes.png';
+import { useFocusTrap } from '../focusTrap';
 import { useLang } from '../i18n/i18n';
 import { btn, btnPrimary, Modal } from './Dialogs';
 
@@ -241,9 +242,10 @@ export function ParamsDialog({
 /** Aviso de um minuto antes de encerrar a sessão por inatividade. */
 export function IdleWarning({ seconds, onStay }: { seconds: number; onStay: () => void }) {
   const { t } = useLang();
+  const box = useFocusTrap<HTMLDivElement>();
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25">
-      <div role="alertdialog" aria-modal="true" aria-label={t('Você ainda está aí?')} className="w-[400px] max-w-[calc(100vw-32px)] rounded-2xl bg-[#F5F5F7] p-6 shadow-2xl">
+      <div ref={box} tabIndex={-1} role="alertdialog" aria-modal="true" aria-label={t('Você ainda está aí?')} className="w-[400px] max-w-[calc(100vw-32px)] rounded-2xl bg-[#F5F5F7] p-6 shadow-2xl outline-none">
         <h2 className="text-[15px] font-bold text-[#1D1D1F]">{t('Você ainda está aí?')}</h2>
         <p className="mt-2 text-[13px] leading-[19px] text-[#424245]" data-testid="idle-warning">
           {t('Por segurança, o ASM vai sair sozinho em ')}

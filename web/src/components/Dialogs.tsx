@@ -4,10 +4,12 @@ import appIcon from '../assets/sidebar/app.png';
 import icBug from '../assets/topbar/bug.png';
 import icFonte from '../assets/topbar/fonte.png';
 import { FONT_OPTIONS, fontOption, fontZoom, SIZE_OPTIONS, sizeOption } from '../fonts';
+import { useFocusTrap } from '../focusTrap';
 import { useLang } from '../i18n/i18n';
 
-/** Fundo escurecido e cartão centralizado; Esc ou clique fora fecham. */
+/** Fundo escurecido e cartão centralizado; Esc ou clique fora fecham, e o Tab não sai da janela. */
 export function Modal({ label, onClose, children, width = 440 }: { label: string; onClose: () => void; children: ReactNode; width?: number }) {
+  const box = useFocusTrap<HTMLDivElement>();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -21,11 +23,13 @@ export function Modal({ label, onClose, children, width = 440 }: { label: string
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
+        ref={box}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={label}
         style={{ width }}
-        className="max-h-[calc(100vh-32px)] max-w-[calc(100vw-32px)] overflow-y-auto rounded-2xl bg-[#F5F5F7] p-6 shadow-2xl"
+        className="max-h-[calc(100vh-32px)] max-w-[calc(100vw-32px)] overflow-y-auto rounded-2xl bg-[#F5F5F7] p-6 shadow-2xl outline-none"
       >
         {children}
       </div>

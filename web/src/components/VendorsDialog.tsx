@@ -40,7 +40,7 @@ const whatText: Record<VendorSource['what'], string> = {
 
 /**
  * Atualizar fabricantes (LoadOUIManual da v0.8.5). O original só abria um
- * arquivo; aqui o servidor baixa, mas só depois que um administrador lê de
+ * arquivo; aqui o servidor baixa, mas só depois que o dono do servidor lê de
  * onde e clica "Baixar agora" (pedido do André). Importar arquivo continua
  * para redes sem internet.
  */
@@ -253,7 +253,7 @@ export function VendorsDialog({ api, onClose, onUpdated }: { api: Api; onClose: 
 
       {data && !can && (
         <p className="mt-3 rounded-lg bg-[#EEF0F4] px-3 py-2 text-[12.5px] text-[#424245]">
-          {t('Só um administrador pode atualizar a lista, porque ela vale para todas as redes.')}
+          {t('Só o dono do servidor pode atualizar a lista, porque ela vale para todas as redes.')}
         </p>
       )}
       {busy === 'download' && (

@@ -210,6 +210,7 @@ no Excel, Numbers ou Google Planilhas.
 
 Atualiza a lista da IEEE que diz quem fabricou cada aparelho pelo MAC. A atualização
 automática a cada 15 dias vem ligada; a janela mostra de onde baixa e quando foi a última.
+Só o dono do servidor atualiza, porque a lista vale para todas as redes.
 
 ## 13. Análise com IA (opcional, pago à parte)
 
@@ -242,7 +243,7 @@ abriu), com o **?** explicando cada tipo de evento.
 
 ![Ajustes](img/19-ajustes.jpg)
 
-**Ajustes > Parâmetros** (só administrador): tempo de inatividade da página e intervalo da
+**Ajustes > Parâmetros** (só o dono do servidor muda): tempo de inatividade da página e intervalo da
 varredura automática. Valem para todos os usuários e todas as redes.
 
 ![Usuários e acesso](img/20-usuarios.jpg)

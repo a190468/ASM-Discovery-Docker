@@ -69,7 +69,23 @@ func TestVendorsAPI(t *testing.T) {
 		t.Fatalf("de outro site: %d", rec.Code)
 	}
 
-	// Técnico (sem papel de admin em nenhuma rede) vê, mas não atualiza.
+	// Só o dono atualiza: a base vale para todos os locais. O admin de um local vê.
+	if _, err := env.auth.CreateAdmin(ctx, "adm2", "senha-do-usuario-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.db.ExecContext(ctx, `UPDATE users SET is_owner = 0 WHERE username = 'adm2'`); err != nil {
+		t.Fatal(err)
+	}
+	adm := env.login("adm2", "senha-do-usuario-1")
+	if v := decode[map[string]any](t, env.do(http.MethodGet, "/api/vendors", "", withCookie(adm))); v["can_update"] != false {
+		t.Fatalf("admin de local: can_update = %v", v["can_update"])
+	}
+	for path, method := range map[string]string{"/api/vendors/auto": http.MethodPut, "/api/vendors/download": http.MethodPost, "/api/vendors/import": http.MethodPost} {
+		if rec := env.do(method, path, `{}`, withCookie(adm)); rec.Code != http.StatusForbidden {
+			t.Fatalf("admin de local em %s: %d", path, rec.Code)
+		}
+	}
+	// Técnico também só vê.
 	if _, err := env.auth.CreateAdmin(ctx, "tec", "senha-do-tecnico-1"); err != nil {
 		t.Fatal(err)
 	}

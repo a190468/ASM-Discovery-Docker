@@ -135,6 +135,16 @@ export interface Device {
   services?: string[];
   /** Outros aparelhos presentes com o mesmo MAC (computador e suas máquinas virtuais). */
   same_mac?: string[];
+  /** As outras placas de rede do aparelho (cabo e Wi-Fi, por exemplo). */
+  cards?: Card[];
+}
+
+export interface Card {
+  ip: string;
+  mac: string;
+  private_mac: boolean;
+  /** Respondeu nas últimas varreduras. */
+  present: boolean;
 }
 
 /** Campos da janela Editar: "" volta ao que a varredura detectou. */
@@ -409,7 +419,7 @@ export interface DeviceApproval {
   flagged_at?: string;
 }
 
-export type MergeWhy = 'mdns' | 'hostname' | 'name' | 'vendor' | 'model' | 'type' | 'ports' | 'ip';
+export type MergeWhy = 'mdns' | 'hostname' | 'name' | 'vendor' | 'model' | 'type' | 'ports' | 'ip' | 'cards';
 
 export interface MergeSuggestion {
   old_id: string;

@@ -76,8 +76,8 @@ func (e *Engine) applyProbe(ctx context.Context, tx *sql.Tx, agentID, resultID s
 	}
 
 	var online int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM devices WHERE merged_into IS NULL AND presence_state IN ('new','online')
-		AND router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)`, agentID).Scan(&online); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM devices d JOIN `+deviceAddrs+` a ON a.device_id = d.id
+		WHERE d.merged_into IS NULL AND d.presence_state IN ('new','online') AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)`, agentID).Scan(&online); err != nil {
 		return err
 	}
 	plog := ProbeLog{Kind: "new", Mode: cmp.Or(pr.Mode, proto.ProbeModeQuick), Checked: len(pr.Targets)}
@@ -88,6 +88,9 @@ func (e *Engine) applyProbe(ctx context.Context, tx *sql.Tx, agentID, resultID s
 		plog.DurationMS = pr.FinishedAt - pr.StartedAt
 	}
 	responsive, totalOpen, silent := 0, 0, 0
+	// Um aparelho com várias placas tem vários alvos: as portas são somadas.
+	hosts := map[string]*probedHost{}
+	var order []string
 	for i := range pr.Targets {
 		t := &pr.Targets[i]
 		// Aparelho que não respondeu a nada: nada muda (paridade v0.8.5).
@@ -109,20 +112,47 @@ func (e *Engine) applyProbe(ctx context.Context, tx *sql.Tx, agentID, resultID s
 			e.log.Warn("PROBE_RESULT para IP sem aparelho no inventário; ignorado", "ip", t.IP, "result_id", resultID)
 			continue
 		}
+		h := hosts[dev]
+		if h == nil {
+			h = &probedHost{}
+			hosts[dev] = h
+			order = append(order, dev)
+		}
+		h.add(t)
+	}
+	for _, dev := range order {
+		h := hosts[dev]
 		pc := &portCtx{tx: tx, deviceID: dev, created: created, observed: observed, ref: "probe:" + resultID,
 			newTCP: newTCP, newUDP: newUDP}
-		if err := pc.applyTCP(ctx, pr.TCPPorts, t.TCPOpen); err != nil {
+		missing, err := h.missing(ctx, tx, dev)
+		if err != nil {
 			return err
 		}
-		if err := pc.applyUDP(ctx, pr.UDPPorts, t.UDP); err != nil {
+		tcp, udp := pr.TCPPorts, pr.UDPPorts
+		if missing {
+			// Faltou a resposta de uma placa: dá para dizer o que abriu, não o que fechou.
+			tcp = slices.DeleteFunc(slices.Clone(tcp), func(p int) bool { return !slices.Contains(h.tcp, p) })
+			udp = slices.DeleteFunc(slices.Clone(udp), func(p int) bool {
+				return !slices.ContainsFunc(h.udp, func(u proto.ProbeUDP) bool { return u.Port == p && u.State == proto.UDPOpen })
+			})
+		}
+		if err := pc.applyTCP(ctx, tcp, h.tcp); err != nil {
+			return err
+		}
+		if err := pc.applyUDP(ctx, udp, h.udp); err != nil {
 			return err
 		}
 		silent += pc.silent
 		plog.Opened += pc.openEvents
 		plog.Closed += pc.closeEvents
-		if _, err := tx.ExecContext(ctx, `UPDATE devices SET ports_checked_at = ?, ports_checked_ip = ? WHERE id = ?`,
-			observed, t.IP, dev); err != nil {
-			return err
+		for _, ip := range h.ips {
+			if _, err := tx.ExecContext(ctx, `UPDATE devices SET ports_checked_at = ?,
+				ports_checked_ip = CASE WHEN current_ip = ? THEN ? ELSE ports_checked_ip END WHERE id = ?`, observed, ip, ip, dev); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE device_cards SET ports_checked_ip = ip WHERE device_id = ? AND ip = ?`, dev, ip); err != nil {
+				return err
+			}
 		}
 	}
 	if err := saveTested(ctx, tx, settingTestedTCP, pr.TCPPorts); err != nil {
@@ -182,12 +212,47 @@ func refreshLastScanSummary(ctx context.Context, tx *sql.Tx, agentID string) err
 	return nil
 }
 
+// probedHost soma as respostas das placas de um aparelho.
+type probedHost struct {
+	ips []string
+	tcp []int
+	udp []proto.ProbeUDP
+}
+
+func (h *probedHost) add(t *proto.ProbeTarget) {
+	h.ips = append(h.ips, t.IP)
+	for _, p := range t.TCPOpen {
+		if !slices.Contains(h.tcp, p) {
+			h.tcp = append(h.tcp, p)
+		}
+	}
+	for _, u := range t.UDP {
+		i := slices.IndexFunc(h.udp, func(x proto.ProbeUDP) bool { return x.Port == u.Port })
+		switch {
+		case i < 0:
+			h.udp = append(h.udp, u)
+		case u.State == proto.UDPOpen && (h.udp[i].State != proto.UDPOpen || u.Misses < h.udp[i].Misses):
+			h.udp[i] = u
+		}
+	}
+}
+
+// missing diz se alguma placa presente do aparelho não respondeu à sondagem.
+func (h *probedHost) missing(ctx context.Context, tx *sql.Tx, dev string) (bool, error) {
+	var cards int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(DISTINCT a.ip) FROM `+deviceAddrs+` a WHERE a.device_id = ?`, dev).Scan(&cards); err != nil {
+		return false, err
+	}
+	return cards > len(h.ips), nil
+}
+
 // deviceByIP acha o aparelho com o IP nos roteadores cobertos pelo agente.
 func (e *Engine) deviceByIP(ctx context.Context, tx *sql.Tx, agentID, ip string) (string, error) {
 	var id string
-	err := tx.QueryRowContext(ctx, `SELECT id FROM devices WHERE current_ip = ? AND merged_into IS NULL
-		AND router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)
-		ORDER BY last_seen_at DESC LIMIT 1`, ip, agentID).Scan(&id)
+	err := tx.QueryRowContext(ctx, `SELECT d.id FROM devices d JOIN `+deviceAddrs+` a ON a.device_id = d.id
+		WHERE a.ip = ? AND d.merged_into IS NULL
+		AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)
+		ORDER BY a.main DESC, d.last_seen_at DESC LIMIT 1`, ip, agentID).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

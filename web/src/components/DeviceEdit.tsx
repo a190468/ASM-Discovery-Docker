@@ -110,6 +110,21 @@ export function DeviceSummary({ d, devices = [], canEdit, onEdit }: { d: Device;
         />
         <Field label={t('Compra')} value={d.purchase ? d.purchase.replace(/^(\d{4})-(\d{2})$/, '$2/$1') : none} muted={!d.purchase} help={t('Mês e ano da compra. Aparelhos antigos costumam parar de receber atualizações de segurança.')} />
       </div>
+      {!!d.cards?.length && (
+        <div className="mt-4 rounded-lg bg-[#F2F6FF] px-3 py-2.5 text-[12.5px] text-[#3A3A3C]" data-testid="cards">
+          <p>
+            <b>{t('Outras placas de rede: ')}</b>
+            {d.cards.map((c) => `${c.ip} (${c.mac})${c.present ? '' : t(', sem resposta agora')}`).join('; ')}
+          </p>
+          <p className="mt-1">
+            {t('É uma máquina só, ligada à rede por mais de um caminho, como cabo e Wi-Fi. As portas e os riscos de todas as placas aparecem somados aqui.')}
+          </p>
+          <p className="mt-1">
+            <b>{t('O que fazer: ')}</b>
+            {t('se a máquina não precisa das duas ligações, deixe só o cabo e desligue o Wi-Fi dela. É um caminho a menos para proteger.')}
+          </p>
+        </div>
+      )}
       {siblings.length > 0 && (
         <div className="mt-4 rounded-lg bg-[#F2F6FF] px-3 py-2.5 text-[12.5px] text-[#3A3A3C]" data-testid="same-mac">
           <p>

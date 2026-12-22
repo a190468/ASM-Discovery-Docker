@@ -107,6 +107,8 @@ type Device struct {
 	// SameMAC: ids dos outros aparelhos presentes com o mesmo MAC (computador e
 	// suas máquinas virtuais, por exemplo).
 	SameMAC []string `json:"same_mac,omitempty"`
+	// Cards: as outras placas de rede do aparelho (cabo e Wi-Fi, por exemplo).
+	Cards []Card `json:"cards,omitempty"`
 }
 
 // Devices lista os aparelhos (não mesclados) da rede, com as portas abertas.
@@ -117,7 +119,8 @@ func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error
 		COALESCE(d.detected_sources,''), COALESCE(d.detected_services,''),
 		COALESCE(d.custom_type,''), COALESCE(d.detected_type,''), COALESCE(d.detected_model,''), COALESCE(d.vendor,''),
 		COALESCE(d.room,''), COALESCE(d.owner,''), COALESCE(d.purchase_ym,''), COALESCE(d.notes,''), d.is_favorite, d.is_gateway,
-		EXISTS (SELECT 1 FROM agent_scopes s WHERE s.router_id = d.router_id AND s.agent_ip = d.current_ip),
+		EXISTS (SELECT 1 FROM agent_scopes s WHERE s.router_id = d.router_id AND (s.agent_ip = d.current_ip
+			OR s.agent_ip IN (SELECT c.ip FROM device_cards c WHERE c.device_id = d.id))),
 		d.presence_state, d.last_latency_ms, d.first_seen_at, d.last_seen_at, COALESCE(d.ports_checked_at,'')
 		FROM devices d JOIN routers r ON r.id = d.router_id
 		WHERE r.network_id = ? AND d.merged_into IS NULL`, networkID)
@@ -177,6 +180,15 @@ func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error
 	if err := prow.Err(); err != nil {
 		return nil, err
 	}
+	cards, err := cardsWhere(ctx, e.db, `r.network_id = ?`, networkID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		for _, c := range cards[out[i].ID] {
+			out[i].Cards = append(out[i].Cards, Card{IP: c.ip, MAC: c.mac, PrivateMAC: isPrivateMAC(c.mac), Present: c.present})
+		}
+	}
 	markSameMAC(out)
 	sortDevices(out)
 	return out, nil
@@ -184,20 +196,32 @@ func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error
 
 func markSameMAC(ds []Device) {
 	ids := map[string][]string{}
-	key := func(d *Device) string { return d.RouterID + "|" + d.MAC }
-	present := func(d *Device) bool { return d.MAC != "" && d.State != StateAbsent }
+	keys := func(d *Device) []string {
+		if d.State == StateAbsent {
+			return nil
+		}
+		var out []string
+		if d.MAC != "" {
+			out = append(out, d.RouterID+"|"+d.MAC)
+		}
+		for _, c := range d.Cards {
+			if c.Present {
+				out = append(out, d.RouterID+"|"+c.MAC)
+			}
+		}
+		return out
+	}
 	for i := range ds {
-		if present(&ds[i]) {
-			ids[key(&ds[i])] = append(ids[key(&ds[i])], ds[i].ID)
+		for _, k := range keys(&ds[i]) {
+			ids[k] = append(ids[k], ds[i].ID)
 		}
 	}
 	for i := range ds {
-		if !present(&ds[i]) {
-			continue
-		}
-		for _, id := range ids[key(&ds[i])] {
-			if id != ds[i].ID {
-				ds[i].SameMAC = append(ds[i].SameMAC, id)
+		for _, k := range keys(&ds[i]) {
+			for _, id := range ids[k] {
+				if id != ds[i].ID && !slices.Contains(ds[i].SameMAC, id) {
+					ds[i].SameMAC = append(ds[i].SameMAC, id)
+				}
 			}
 		}
 	}
@@ -405,11 +429,12 @@ func (e *Engine) AgentScanCIDRs(ctx context.Context, agentID string) ([]string, 
 // como a sondagem diária do original.
 func (e *Engine) ProbeTargets(ctx context.Context, agentID string, maxAge time.Duration) ([]string, error) {
 	cut := store.FormatTime(e.now().Add(-maxAge))
-	rows, err := e.db.QueryContext(ctx, `SELECT d.current_ip FROM devices d
-		WHERE d.merged_into IS NULL AND d.current_ip IS NOT NULL AND d.presence_state IN ('new','online')
+	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT a.ip FROM devices d JOIN `+deviceAddrs+` a ON a.device_id = d.id
+		WHERE d.merged_into IS NULL AND d.presence_state IN ('new','online')
 		  AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)
-		  AND (d.ports_checked_at IS NULL OR d.ports_checked_at < ? OR d.ports_checked_ip IS NOT d.current_ip)
-		ORDER BY d.current_ip`, agentID, cut)
+		  AND (d.ports_checked_at IS NULL OR d.ports_checked_at < ?
+		    OR EXISTS (SELECT 1 FROM `+deviceAddrs+` b WHERE b.device_id = d.id AND b.checked_ip IS NOT b.ip))
+		ORDER BY a.ip`, agentID, cut)
 	if err != nil {
 		return nil, err
 	}
@@ -433,8 +458,8 @@ func (e *Engine) ProbeTargets(ctx context.Context, agentID string, maxAge time.D
 // networkID limita aos roteadores do local (um agente pode enxergar roteadores
 // de dois locais depois de "Mover para outra rede"); vazio = todos.
 func (e *Engine) ManualProbeTargets(ctx context.Context, agentID, networkID, deviceID string) ([]string, error) {
-	q := `SELECT d.current_ip FROM devices d
-		WHERE d.merged_into IS NULL AND d.current_ip IS NOT NULL AND d.presence_state IN ('new','online')
+	q := `SELECT DISTINCT a.ip FROM devices d JOIN ` + deviceAddrs + ` a ON a.device_id = d.id
+		WHERE d.merged_into IS NULL AND d.presence_state IN ('new','online')
 		  AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)`
 	args := []any{agentID}
 	if networkID != "" {
@@ -445,7 +470,7 @@ func (e *Engine) ManualProbeTargets(ctx context.Context, agentID, networkID, dev
 		q += ` AND d.id = ?`
 		args = append(args, deviceID)
 	}
-	rows, err := e.db.QueryContext(ctx, q+` ORDER BY d.current_ip`, args...)
+	rows, err := e.db.QueryContext(ctx, q+` ORDER BY a.ip`, args...)
 	if err != nil {
 		return nil, err
 	}

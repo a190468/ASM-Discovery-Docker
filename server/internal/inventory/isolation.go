@@ -185,9 +185,9 @@ func (e *Engine) PrepareIsolation(ctx context.Context, networkID, agentID, testI
 		targets = append(targets, isoTarget{IP: gwIP, Router: true, Online: true, Ports: []int{80, 443}})
 		seen[gwIP] = true
 	}
-	rows, err := e.db.QueryContext(ctx, `SELECT d.id, d.current_ip, COALESCE(d.current_mac,''), d.presence_state FROM devices d
-		WHERE d.merged_into IS NULL AND COALESCE(d.current_ip,'') <> ''
-		AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?) AND `+notAgent+` ORDER BY d.current_ip`, agentID)
+	rows, err := e.db.QueryContext(ctx, `SELECT d.id, a.ip, COALESCE(d.current_mac,''), d.presence_state FROM devices d
+		JOIN `+deviceAddrs+` a ON a.device_id = d.id WHERE d.merged_into IS NULL
+		AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?) AND `+notAgent+` ORDER BY a.ip`, agentID)
 	if err != nil {
 		return nil, err
 	}

@@ -70,6 +70,17 @@ describe('HistoryView: ficha e edição do aparelho', () => {
     expect(box.textContent).toContain('O que fazer: ');
   });
 
+  it('mostra as outras placas da mesma máquina', async () => {
+    const fetchFn = vi.fn(async () => json({ lines: [] }));
+    const cards = [{ ip: '192.168.68.119', mac: '70:68:71:5e:fb:f4', private_mac: false, present: false }];
+    render(
+      <LangProvider>
+        <HistoryView api={makeApi(fetchFn)} devices={[{ ...phone, cards }]} deviceId="d1" onDevice={() => {}} refreshKey={0} />
+      </LangProvider>,
+    );
+    expect((await screen.findByTestId('cards')).textContent).toContain('Outras placas de rede: 192.168.68.119 (70:68:71:5e:fb:f4), sem resposta agora');
+  });
+
   it('edita e manda só o que o usuário digitou; vazio volta ao detectado', async () => {
     const { calls, onEdited } = setup(true);
     fireEvent.click(await screen.findByRole('button', { name: 'Editar informações' }));

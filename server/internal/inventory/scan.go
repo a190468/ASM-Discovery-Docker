@@ -149,6 +149,12 @@ func (e *Engine) applyScan(ctx context.Context, tx *sql.Tx, agentID, resultID st
 					return err
 				}
 			}
+			if err := e.applyCards(ctx, tx, r, sc.Swept); err != nil {
+				return err
+			}
+			if err := saveOverlaps(ctx, tx, r, sc.GatewayMAC); err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE routers SET last_scan_at = ?, gateway_ip = COALESCE(?, gateway_ip), subnet_cidr = ? WHERE id = ?`,
 				observed, nullStr(sc.GatewayIP), sc.Subnet, routerID); err != nil {
 				return err

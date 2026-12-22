@@ -77,6 +77,7 @@ export function matchesSearch(d: Device, query: string, lang: Lang): boolean {
     translate(lang === 'pt' ? 'en' : lang, d.type),
     d.ip,
     d.mac,
+    ...(d.cards ?? []).flatMap((c) => [c.ip, c.mac]),
     d.vendor,
     d.room,
     d.owner,

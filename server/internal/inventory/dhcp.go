@@ -220,6 +220,13 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 		}
 		ipOf[d.IP] = i
 	}
+	for i, d := range devs {
+		for _, c := range d.Cards {
+			if _, ok := ipOf[c.IP]; !ok && c.Present {
+				ipOf[c.IP] = i
+			}
+		}
+	}
 
 	c := &DHCPCompare{At: e.nowStr(), By: by, FileName: fileName, Total: len(entries), Rows: []DHCPRow{}}
 	used := map[int]bool{}
@@ -245,6 +252,13 @@ func (e *Engine) CompareDHCP(ctx context.Context, networkID string, entries []DH
 		d := devs[i]
 		used[i] = true
 		row := DHCPRow{DeviceID: d.ID, MAC: firstNonEmpty(en.MAC, d.MAC), IP: firstNonEmpty(en.IP, d.IP), Name: d.Name, Type: d.Type, Vendor: d.Vendor}
+		if en.MAC == "" {
+			for _, cd := range d.Cards {
+				if cd.IP == en.IP && d.IP != en.IP {
+					row.MAC = cd.MAC
+				}
+			}
+		}
 		if online(d) {
 			row.Status = DHCPMatched
 			c.Matched++

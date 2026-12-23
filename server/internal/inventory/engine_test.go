@@ -454,8 +454,8 @@ func TestTimelineFromHistory(t *testing.T) {
 	}
 }
 
-// Agente antigo que manda o escopo da ponte do Docker: o servidor ignora, e o
-// "Varrer agora" não pede essa sub-rede de volta.
+// Agente antigo que manda o escopo da ponte do Docker: o servidor ignora, e a
+// sub-rede não entra nas que o agente cobre.
 func TestContainerBridgeScopeIsIgnored(t *testing.T) {
 	te := newTest(t)
 	te.now = te.now.Add(time.Minute)

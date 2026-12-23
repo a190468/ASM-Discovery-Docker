@@ -55,7 +55,7 @@ func (e *Engine) RiskTasks(ctx context.Context, agentID string) (tasks []proto.R
 	rows, err := e.db.QueryContext(ctx, `SELECT d.id, a.ip, d.is_gateway, COALESCE(p.proto,''), COALESCE(p.port,0)
 		FROM devices d JOIN `+deviceAddrs+` a ON a.device_id = d.id LEFT JOIN port_states p ON p.device_id = d.id AND p.state IN ('open','miss1')
 		WHERE d.merged_into IS NULL AND d.presence_state <> 'absent'
-		AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?) AND `+notAgent+`
+		AND d.router_id IN `+currentRouters+` AND `+notAgent+`
 		ORDER BY a.ip, d.id, p.proto, p.port`, agentID)
 	if err != nil {
 		return nil, 0, err

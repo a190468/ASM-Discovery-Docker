@@ -102,8 +102,8 @@ agente fazer nada na rede. Exemplos de cada uma estão em
 [`testdata/v1/messages.jsonl`](testdata/v1/messages.jsonl).
 
 `RUN_SCAN` roda o Discovery Collector do agente e devolve um `RESULT` com `kind: scan`
-(o `SCAN_RESULT`). Com `cidrs` vazio (o "Varrer agora" antes de o servidor conhecer as
-sub-redes do agente), o agente escolhe sozinho as sub-redes IPv4 das próprias interfaces,
+(o `SCAN_RESULT`). Com `cidrs` vazio (é assim que o "Varrer
+agora" manda), o agente escolhe sozinho as sub-redes IPv4 das próprias interfaces,
 cortando em /24 (a do host) as maiores que /22, e só usa as que a política local permite
 inteiras; sem nenhuma, recusa com `policy_denied`. O `SCAN_RESULT` traz em `cidrs` as
 sub-redes escolhidas. Agentes anteriores recusam `cidrs` vazio. `PROBE_PORTS` roda o Controlled Port Prober, manda `PROBE_PROGRESS`

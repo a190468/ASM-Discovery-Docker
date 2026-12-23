@@ -77,7 +77,7 @@ func TestRunScanWithoutConnectedAgent(t *testing.T) {
 	}
 }
 
-// "Varrer agora": RUN_SCAN com as sub-redes conhecidas; o resultado avisa a UI
+// "Varrer agora": RUN_SCAN sem sub-redes (o agente escolhe); o resultado avisa a UI
 // e dispara PROBE_PORTS para os aparelhos online sem sondagem recente.
 func TestRunScanThenProbe(t *testing.T) {
 	ctx := context.Background()
@@ -92,7 +92,6 @@ func TestRunScanThenProbe(t *testing.T) {
 	other := b.Subscribe([]string{"net_outra"})
 	defer other.Close()
 
-	// 1ª vez: o agente ainda não varreu, CIDRs vão vazias.
 	reqs, err := c.RunScan(ctx, "net_default")
 	if err != nil {
 		t.Fatal(err)
@@ -134,13 +133,17 @@ func TestRunScanThenProbe(t *testing.T) {
 	default:
 	}
 
-	// 2ª vez: usa a sub-rede que o agente já varreu.
+	// 2ª vez: também sem sub-redes. Mandar as já varridas faria o agente recusar
+	// tudo depois de o computador mudar de rede.
 	reqs, err = c.RunScan(ctx, "net_default")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reqs[0].CIDRs) != 1 || reqs[0].CIDRs[0] != "192.168.9.0/24" {
-		t.Fatalf("CIDRs = %v", reqs[0].CIDRs)
+	if len(reqs[0].CIDRs) != 0 {
+		t.Fatalf("CIDRs = %v, quer vazio", reqs[0].CIDRs)
+	}
+	if s := <-hub.ch; s.typ != proto.TypeRunScan || len(s.payload.(proto.RunScan).CIDRs) != 0 {
+		t.Fatalf("enviado = %+v", s)
 	}
 }
 

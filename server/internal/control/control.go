@@ -83,9 +83,11 @@ type ScanRequest struct {
 	CIDRs   []string `json:"cidrs"`
 }
 
-// RunScan manda RUN_SCAN aos agentes conectados da rede ("Varrer agora"). As
-// sub-redes são as que o agente já varreu; sem nenhuma (primeira varredura), a
-// lista vai vazia e o agente usa as sub-redes das próprias interfaces.
+// RunScan manda RUN_SCAN aos agentes conectados da rede ("Varrer agora"). A
+// lista de sub-redes vai sempre vazia: o agente escolhe as das próprias
+// interfaces, como na varredura automática. O servidor só conhece as que o
+// agente já varreu, e uma antiga (o computador mudou de rede) faria o agente
+// recusar a varredura inteira.
 func (c *Control) RunScan(ctx context.Context, networkID string) ([]ScanRequest, error) {
 	h := c.sender()
 	if h == nil {
@@ -106,12 +108,8 @@ func (c *Control) RunScan(ctx context.Context, networkID string) ([]ScanRequest,
 		if !connected[a.ID] {
 			continue
 		}
-		cidrs, err := c.engine.AgentScanCIDRs(ctx, a.ID)
-		if err != nil {
-			return nil, err
-		}
-		req := ScanRequest{AgentID: a.ID, ScanID: proto.NewID("scan"), CIDRs: cidrs}
-		if _, err := h.Send(ctx, a.ID, proto.TypeRunScan, proto.RunScan{ScanID: req.ScanID, CIDRs: cidrs}); err != nil {
+		req := ScanRequest{AgentID: a.ID, ScanID: proto.NewID("scan"), CIDRs: []string{}}
+		if _, err := h.Send(ctx, a.ID, proto.TypeRunScan, proto.RunScan{ScanID: req.ScanID, CIDRs: req.CIDRs}); err != nil {
 			c.log.Warn("RUN_SCAN não enviado", "agent_id", a.ID, "err", err)
 			continue
 		}

@@ -402,9 +402,15 @@ func (e *Engine) AgentNetwork(ctx context.Context, agentID string) (string, erro
 	return n, err
 }
 
-// AgentScanCIDRs devolve as sub-redes já vistas pelo agente (escopos), para o
-// "Varrer agora". Vazio = o agente ainda não varreu: ele escolhe as sub-redes
-// das próprias interfaces.
+// currentRouters são os roteadores que o agente viu na última varredura dele.
+// agent_scopes guarda todos os que ele já viu: depois de levar o computador para
+// outra rede, os aparelhos da rede anterior continuam no banco como online, e um
+// alvo fora das sub-redes atuais faz o agente recusar o comando inteiro.
+const currentRouters = `(SELECT s.router_id FROM agent_scopes s WHERE s.agent_id = ?
+	AND s.last_scan_at IS (SELECT MAX(m.last_scan_at) FROM agent_scopes m WHERE m.agent_id = s.agent_id))`
+
+// AgentScanCIDRs devolve as sub-redes já vistas pelo agente (escopos),
+// inclusive as de redes onde ele não está mais.
 func (e *Engine) AgentScanCIDRs(ctx context.Context, agentID string) ([]string, error) {
 	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT interface, subnet_cidr FROM agent_scopes WHERE agent_id = ? ORDER BY subnet_cidr`, agentID)
 	if err != nil {
@@ -431,7 +437,7 @@ func (e *Engine) ProbeTargets(ctx context.Context, agentID string, maxAge time.D
 	cut := store.FormatTime(e.now().Add(-maxAge))
 	rows, err := e.db.QueryContext(ctx, `SELECT DISTINCT a.ip FROM devices d JOIN `+deviceAddrs+` a ON a.device_id = d.id
 		WHERE d.merged_into IS NULL AND d.presence_state IN ('new','online')
-		  AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)
+		  AND d.router_id IN `+currentRouters+`
 		  AND (d.ports_checked_at IS NULL OR d.ports_checked_at < ?
 		    OR EXISTS (SELECT 1 FROM `+deviceAddrs+` b WHERE b.device_id = d.id AND b.checked_ip IS NOT b.ip))
 		ORDER BY a.ip`, agentID, cut)
@@ -460,7 +466,7 @@ func (e *Engine) ProbeTargets(ctx context.Context, agentID string, maxAge time.D
 func (e *Engine) ManualProbeTargets(ctx context.Context, agentID, networkID, deviceID string) ([]string, error) {
 	q := `SELECT DISTINCT a.ip FROM devices d JOIN ` + deviceAddrs + ` a ON a.device_id = d.id
 		WHERE d.merged_into IS NULL AND d.presence_state IN ('new','online')
-		  AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?)`
+		  AND d.router_id IN ` + currentRouters
 	args := []any{agentID}
 	if networkID != "" {
 		q += ` AND d.router_id IN (SELECT id FROM routers WHERE network_id = ?)`

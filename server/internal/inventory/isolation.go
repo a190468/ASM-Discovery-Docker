@@ -248,7 +248,7 @@ func (e *Engine) PrepareIsolation(ctx context.Context, networkID, agentID, testI
 	}
 	rows, err := e.db.QueryContext(ctx, `SELECT d.id, a.ip, COALESCE(d.current_mac,''), d.presence_state FROM devices d
 		JOIN `+deviceAddrs+` a ON a.device_id = d.id WHERE d.merged_into IS NULL
-		AND d.router_id IN (SELECT router_id FROM agent_scopes WHERE agent_id = ?) AND `+notAgent+` ORDER BY a.ip`, agentID)
+		AND d.router_id IN `+currentRouters+` AND `+notAgent+` ORDER BY a.ip`, agentID)
 	if err != nil {
 		return nil, err
 	}

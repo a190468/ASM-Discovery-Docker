@@ -14,6 +14,8 @@ import { Pill } from './AuthorizedView';
  * de visitantes, onde a interface do agente está agora e o resultado.
  */
 
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
 interface Props {
   api: Api;
   networkId: string;
@@ -77,6 +79,9 @@ export function GuestView({ api, networkId, networkName, devices, canRun, refres
       if (err instanceof ApiError && err.code === 'no_agent') setNotice(t('Nenhum agente conectado nesta rede.'));
       else if (err instanceof ApiError && err.code === 'no_targets')
         setNotice(t('Nenhum aparelho com IP conhecido nesta rede. Faça uma varredura na rede principal antes do teste.'));
+      else if (err instanceof ApiError && err.code === 'guest_name_needed')
+        setNotice(t('Digite no passo 1 o nome da rede de visitantes, como aparece no menu Wi-Fi.'));
+      else if (err instanceof ApiError && err.code === 'wrong_wifi') setNotice(t('A placa não está no Wi-Fi de visitantes'));
       else if (err instanceof ApiError && err.status === 403) setNotice(t('Seu papel nesta rede não permite testar.'));
       else setNotice(t('Não consegui falar com o servidor.'));
     }
@@ -98,9 +103,12 @@ export function GuestView({ api, networkId, networkName, devices, canRun, refres
 
   const det = data.detect;
   const state = det?.state ?? 'none';
-  const ready = state === 'other' || state === 'same';
+  // Faixa e roteador iguais aos da principal: só o nome do Wi-Fi diz se a placa
+  // está na rede de visitantes ou na principal por engano.
+  const nameOk = guestName.trim() !== '' && (!det?.ssid || sameName(det.ssid, guestName));
+  const ready = state === 'other' || state === 'same' || (state === 'main' && nameOk);
   const names = new Map(devices.map((d) => [d.id, displayName(d, lang).text]));
-  const testLabel = busy ? t('Testando…') : state === 'same' ? t('Testar mesmo assim') : data.last ? t('Testar de novo') : t('Testar');
+  const testLabel = busy ? t('Testando…') : state === 'same' || state === 'main' ? t('Testar mesmo assim') : data.last ? t('Testar de novo') : t('Testar');
 
   return (
     <div className="flex flex-col gap-4" data-testid="guest">
@@ -201,7 +209,7 @@ export function GuestView({ api, networkId, networkName, devices, canRun, refres
             </Pill>
           )}
         </div>
-        <DetectBox det={det} mainSubnet={data.main_subnet ?? ''} />
+        <DetectBox det={det} mainSubnet={data.main_subnet ?? ''} guestName={guestName} />
       </section>
 
       <section className="rounded-[14px] border border-[#E5E5EA] bg-white px-4 py-3" data-testid="guest-result">
@@ -225,7 +233,7 @@ export function GuestView({ api, networkId, networkName, devices, canRun, refres
   );
 }
 
-function DetectBox({ det, mainSubnet }: { det?: GuestDetect; mainSubnet: string }) {
+function DetectBox({ det, mainSubnet, guestName }: { det?: GuestDetect; mainSubnet: string; guestName: string }) {
   const { t } = useLang();
   let color = GREY;
   let title = t('Ainda não verificado. Clique em Verificar interface.');
@@ -257,16 +265,24 @@ function DetectBox({ det, mainSubnet }: { det?: GuestDetect; mainSubnet: string 
         break;
       default:
         if (det.state === 'main') {
-          color = RED;
-          title = t('A interface de visitantes está na rede principal');
-          text =
-            ifc +
-            ' · ' +
-            (det.guest_ip ?? '') +
-            ' (' +
-            (det.guest_subnet ?? '') +
-            ')' +
-            t('. Mesma faixa e mesmo roteador da principal: conecte esta interface no Wi-Fi de visitantes.');
+          const where = ifc + ' · ' + (det.guest_ip ?? '') + (det.ssid ? ' · Wi-Fi "' + det.ssid + '"' : '') + '. ';
+          if (det.ssid && guestName.trim() && !sameName(det.ssid, guestName)) {
+            color = RED;
+            title = t('A placa não está no Wi-Fi de visitantes');
+            text = where + t('Conecte a placa no Wi-Fi que você digitou no passo 1, ou corrija o nome, e verifique de novo.');
+          } else {
+            color = ORANGE;
+            title = t('Mesma faixa e mesmo roteador da rede principal');
+            text =
+              where +
+              (det.ssid
+                ? t(
+                    'Alguns roteadores (como o Deco) usam a mesma faixa para visitantes. Para testar, digite no passo 1 o nome do Wi-Fi de visitantes: ele precisa ser igual ao da placa.',
+                  )
+                : t(
+                    'Não consegui ler em qual Wi-Fi a placa está. Confira no computador do agente que ela está no Wi-Fi de visitantes e digite o nome dele no passo 1. Se ela estiver na rede principal, o teste acusa um vazamento que não existe.',
+                  ));
+          }
         } else if (det.state === 'same') {
           color = ORANGE;
           title = t('Outra rede, mas com a mesma faixa da principal');
@@ -279,7 +295,7 @@ function DetectBox({ det, mainSubnet }: { det?: GuestDetect; mainSubnet: string 
         } else {
           color = GREEN;
           title = t('Conectado em outra rede: pronto para testar');
-          text = t('Agora: ') + ifc + ' · ' + (det.guest_ip ?? '') + ' (' + (det.guest_subnet ?? '') + ')';
+          text = t('Agora: ') + ifc + ' · ' + (det.guest_ip ?? '') + ' (' + (det.guest_subnet ?? '') + ')' + (det.ssid ? ' · Wi-Fi "' + det.ssid + '"' : '');
         }
     }
   }
@@ -319,11 +335,13 @@ function ResultSummary({ last }: { last: NonNullable<Isolation['last']> }) {
         <p className="text-[12px] text-[#6E6E73]">
           {t('De ')}
           {from}
-          {t(' não deu para alcançar a rede principal. Aparelho fora do ar no último scan não entra na conta.')} · {when}
+          {t(' não deu para alcançar a rede principal. Aparelho fora do ar na hora do teste não entra na conta.')} · {when}
         </p>
         <p className="mt-1 text-[11.5px] text-[#6E6E73]">
           {t(
-            'Isolada aqui quer dizer: nenhum ping e nenhuma porta conhecida respondeu. Não testa anúncios mDNS/SSDP. Vale 30 dias no Guia do técnico.',
+            last.same_subnet
+              ? 'Isolada aqui quer dizer: nenhum aparelho respondeu ao ARP, ao ping nem nas portas conhecidas. Não testa anúncios mDNS/SSDP. Vale 30 dias no Guia do técnico.'
+              : 'Isolada aqui quer dizer: nenhum ping e nenhuma porta conhecida respondeu. Não testa anúncios mDNS/SSDP. Vale 30 dias no Guia do técnico.',
           )}
         </p>
       </div>
@@ -385,6 +403,7 @@ function Matrix({ rows, names }: { rows: IsolationRow[]; names: Map<string, stri
                 <span className="text-[#1D1D1F]">{name}</span> <span className="text-[#6E6E73]">{r.ip}</span>
               </td>
               <td className="py-1 pr-2 text-[#6E6E73]">
+                {r.arp ? 'ARP ✕ · ' : ''}
                 {r.ping ? 'ping ✕ · ' : 'ping · '}
                 {ports}
               </td>

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,7 +33,7 @@ const (
 // Estado da interface de visitantes em relação à rede principal (LiveState).
 const (
 	GuestStateNone  = "none"  // sem interface, sem IP ou sem gateway
-	GuestStateMain  = "main"  // a "interface de visitantes" está na própria rede principal
+	GuestStateMain  = "main"  // mesma faixa e mesmo roteador: visitantes na mesma faixa, ou conectada na principal por engano
 	GuestStateSame  = "same"  // outra rede, mas com a mesma faixa de IP da principal
 	GuestStateOther = "other" // outra rede: pronto para testar
 )
@@ -48,6 +49,13 @@ const (
 // ErrNoIsolationTargets: nenhum aparelho da rede principal com IP conhecido.
 var ErrNoIsolationTargets = errors.New("nenhum aparelho da rede principal com IP conhecido: varra a rede principal antes")
 
+// Com a mesma faixa e o mesmo roteador, só o nome do Wi-Fi diz se a interface
+// está mesmo na rede de visitantes.
+var (
+	ErrGuestNameNeeded = errors.New("mesma faixa e mesmo roteador da rede principal: falta o nome da rede de visitantes")
+	ErrWrongWiFi       = errors.New("a interface está em outro Wi-Fi, não no de visitantes")
+)
+
 // MaxIsolationDevices: aparelhos por teste (o roteador principal vem a mais).
 const MaxIsolationDevices = 60
 
@@ -62,6 +70,7 @@ type GuestDetect struct {
 	GuestSubnet     string `json:"guest_subnet,omitempty"`
 	GuestGatewayIP  string `json:"guest_gateway_ip,omitempty"`
 	GuestGatewayMAC string `json:"guest_gateway_mac,omitempty"`
+	SSID            string `json:"ssid,omitempty"` // Wi-Fi em que a interface está
 	// State é calculado na leitura (a rede principal pode mudar).
 	State string `json:"state"`
 }
@@ -72,6 +81,7 @@ type IsolationRow struct {
 	DeviceID string `json:"device_id,omitempty"`
 	Router   bool   `json:"router,omitempty"`
 	Ping     bool   `json:"ping"`
+	ARP      bool   `json:"arp,omitempty"` // respondeu ao ARP com um MAC dele
 	Open     []int  `json:"open,omitempty"`
 	Tested   []int  `json:"tested,omitempty"`
 	Verdict  string `json:"verdict"`
@@ -164,6 +174,50 @@ func guestState(d *GuestDetect, mainSubnet, mainGwMAC string) string {
 	return GuestStateSame
 }
 
+// checkGuestWiFi confere o Wi-Fi da interface quando a faixa e o roteador são os
+// da rede principal. Sem o nome do Wi-Fi (cabo, VLAN, agente antigo) vale a
+// palavra do técnico.
+func checkGuestWiFi(d *GuestDetect, state, guestName string) error {
+	switch {
+	case state != GuestStateMain:
+		return nil
+	case strings.TrimSpace(guestName) == "":
+		return ErrGuestNameNeeded
+	case d.SSID != "" && !strings.EqualFold(strings.TrimSpace(d.SSID), strings.TrimSpace(guestName)):
+		return ErrWrongWiFi
+	}
+	return nil
+}
+
+// isoVerdict decide a linha de um alvo a partir do que respondeu. macs são os
+// MACs conhecidos do aparelho; state é o da interface de visitantes.
+func isoVerdict(r proto.IsolationTargetResult, macs []string, state string) (verdict string, arp bool) {
+	seen := r.SeenMACs
+	if len(seen) == 0 && r.SeenMAC != "" {
+		seen = []string{r.SeenMAC}
+	}
+	sameRange := state == GuestStateMain || state == GuestStateSame
+	arp = sameRange && slices.ContainsFunc(seen, func(m string) bool {
+		return slices.ContainsFunc(macs, func(k string) bool { return strings.EqualFold(k, m) })
+	})
+	answered := r.Ping || len(r.Open) > 0
+	// Um roteador só atende as duas redes: ali o IP é único, e quem responde é
+	// o aparelho da casa, qualquer que seja o caminho.
+	oneRouter := state == GuestStateMain
+	switch {
+	case arp:
+		return VerdictReached, true
+	case !answered:
+		return VerdictBlocked, false
+	case !sameRange || oneRouter:
+		return VerdictReached, false
+	case r.ViaGateway, len(macs) > 0 && len(seen) > 0:
+		// Outro roteador com a mesma faixa: alguém da rede de visitantes tem o mesmo IP.
+		return VerdictOther, false
+	}
+	return VerdictReached, false
+}
+
 // PrepareIsolation monta os alvos do teste (roteador principal nas portas 80
 // e 443, se a rede de visitantes tem outra faixa, e até 60 aparelhos com o
 // último IP e até 3 portas TCP já vistas abertas) e guarda o pedido para
@@ -178,7 +232,14 @@ func (e *Engine) PrepareIsolation(ctx context.Context, networkID, agentID, testI
 	if err != nil {
 		return nil, err
 	}
-	sameSubnet := hasDetect && guestState(&detect, subnet, gwMAC) == GuestStateSame
+	state := GuestStateNone
+	if hasDetect {
+		state = guestState(&detect, subnet, gwMAC)
+	}
+	if err := checkGuestWiFi(&detect, state, guestName); err != nil {
+		return nil, err
+	}
+	sameSubnet := state == GuestStateSame
 	var targets []isoTarget
 	seen := map[string]bool{}
 	if a, err := netip.ParseAddr(gwIP); err == nil && a.Is4() && !sameSubnet && gwIP != detect.GuestGatewayIP {
@@ -251,7 +312,8 @@ func (e *Engine) applyIsolation(ctx context.Context, tx *sql.Tx, agentID string,
 		return err
 	}
 	det := GuestDetect{At: store.FormatTime(observedAt), AgentID: agentID, Error: ir.Error, Detail: ir.Detail, Interface: ir.Interface,
-		GuestIP: ir.GuestIP, GuestSubnet: ir.GuestSubnet, GuestGatewayIP: ir.GuestGatewayIP, GuestGatewayMAC: ir.GuestGatewayMAC}
+		GuestIP: ir.GuestIP, GuestSubnet: ir.GuestSubnet, GuestGatewayIP: ir.GuestGatewayIP, GuestGatewayMAC: ir.GuestGatewayMAC,
+		SSID: strings.TrimSpace(strings.ReplaceAll(ir.SSID, "|", "/"))}
 	if err := setJSON(ctx, tx, isoDetectKey(netID), det); err != nil {
 		return err
 	}
@@ -277,11 +339,15 @@ func (e *Engine) applyIsolation(ctx context.Context, tx *sql.Tx, agentID string,
 	if ir.Error != "" {
 		return nil // não rodou: a tela mostra o erro da interface
 	}
-	subnet, _, gwMAC, err := e.mainRouter(ctx, tx, netID)
+	subnet, gwIP, gwMAC, err := e.mainRouter(ctx, tx, netID)
 	if err != nil {
 		return err
 	}
-	same := guestState(&det, subnet, gwMAC) == GuestStateSame
+	state := guestState(&det, subnet, gwMAC)
+	if checkGuestWiFi(&det, state, pend.GuestName) != nil {
+		return nil // trocou de Wi-Fi depois da verificação: a tela mostra em qual está
+	}
+	same := state == GuestStateMain || state == GuestStateSame
 	got := map[string]proto.IsolationTargetResult{}
 	for _, r := range ir.Targets {
 		got[r.IP] = r
@@ -290,8 +356,19 @@ func (e *Engine) applyIsolation(ctx context.Context, tx *sql.Tx, agentID string,
 	tested, reachable := 0, 0
 	var leaks []map[string]any
 	for _, t := range pend.Targets {
+		if state == GuestStateMain && t.IP == gwIP {
+			continue // o roteador é o mesmo das duas redes: o visitante sempre o alcança
+		}
 		r := got[t.IP]
-		row := IsolationRow{IP: t.IP, DeviceID: t.DeviceID, Router: t.Router, Ping: r.Ping, Open: r.Open, Verdict: VerdictBlocked}
+		if r.Online != nil {
+			t.Online = *r.Online
+		}
+		macs, err := knownMACs(ctx, tx, t)
+		if err != nil {
+			return err
+		}
+		row := IsolationRow{IP: t.IP, DeviceID: t.DeviceID, Router: t.Router, Ping: r.Ping, Open: r.Open}
+		row.Verdict, row.ARP = isoVerdict(r, macs, state)
 		for _, p := range t.Ports {
 			skipped := false
 			for _, s := range r.Skipped {
@@ -299,13 +376,6 @@ func (e *Engine) applyIsolation(ctx context.Context, tx *sql.Tx, agentID string,
 			}
 			if !skipped {
 				row.Tested = append(row.Tested, p)
-			}
-		}
-		if r.Ping || len(r.Open) > 0 {
-			row.Verdict = VerdictReached
-			// Mesma faixa: só vaza se quem respondeu é o aparelho da casa (MAC conhecido).
-			if same && t.MAC != "" && r.SeenMAC != "" && !strings.EqualFold(t.MAC, r.SeenMAC) {
-				row.Verdict = VerdictOther
 			}
 		}
 		if row.Verdict == VerdictBlocked && !t.Router && !t.Online {
@@ -321,7 +391,7 @@ func (e *Engine) applyIsolation(ctx context.Context, tx *sql.Tx, agentID string,
 				_ = tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(custom_name,''), NULLIF(detected_name,''), NULLIF(detected_hostname,''),
 					NULLIF(vendor,''), '') FROM devices WHERE id = ?`, t.DeviceID).Scan(&name)
 			}
-			leaks = append(leaks, map[string]any{"ip": t.IP, "device_id": t.DeviceID, "name": name, "router": t.Router, "ping": r.Ping,
+			leaks = append(leaks, map[string]any{"ip": t.IP, "device_id": t.DeviceID, "name": name, "router": t.Router, "ping": r.Ping, "arp": row.ARP,
 				"ports": r.Open})
 		}
 		rows = append(rows, row)
@@ -364,6 +434,28 @@ func (e *Engine) applyIsolation(ctx context.Context, tx *sql.Tx, agentID string,
 	// Teste feito: o "não se aplica" do Guia deixa de valer.
 	_, err = tx.ExecContext(ctx, `DELETE FROM settings WHERE key = ?`, guestNAKey(netID))
 	return err
+}
+
+// knownMACs são todos os MACs já vistos do aparelho (um registro pode ter mais
+// de uma placa).
+func knownMACs(ctx context.Context, tx *sql.Tx, t isoTarget) ([]string, error) {
+	var out []string
+	if t.MAC != "" {
+		out = append(out, t.MAC)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT mac FROM device_macs WHERE device_id = ?`, t.DeviceID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var m string
+		if err := rows.Scan(&m); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }
 
 func boolInt(b bool) int {

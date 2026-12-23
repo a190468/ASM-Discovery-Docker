@@ -172,6 +172,54 @@ Os agentes reconectam sozinhos, porque a CA e a chave são as mesmas.
 - **Intervalo da varredura:** engrenagem > **Ajustes** > **Parâmetros** (padrão 10 min, de
   5 min a 24 h; só o dono do servidor muda). Vai na hora para os agentes conectados.
 
+### Ligar uma placa Wi-Fi na rede de visitantes
+
+Para o teste de **Rede de visitantes**, num host com systemd-networkd e `wpa_supplicant` (Ubuntu
+Server). O exemplo usa a `wlo1`; a rede principal continua no cabo. Tudo fica em `/run` e some ao
+reiniciar.
+
+1. Avise o agente **antes** de conectar, para ele não varrer essa rede. No `deploy/agent/policy.yaml`,
+   `guest_interfaces: ["wlo1"]`, e depois `docker compose restart asm-agent`.
+2. Feche a entrada por ela, para os visitantes não alcançarem o servidor. O teste funciona mesmo
+   assim, porque lê as respostas antes do firewall:
+
+   ```bash
+   sudo iptables -t raw -I PREROUTING -i wlo1 -j DROP
+   ```
+
+3. Conecte. O primeiro comando espera a senha do Wi-Fi, sem mostrar nada; digite e tecle Enter:
+
+   ```bash
+   sudo sh -c 'umask 077; wpa_passphrase "NOME_DO_WIFI" > /run/visitantes.conf'
+   sudo mkdir -p /run/systemd/network
+   sudo tee /run/systemd/network/05-visitantes.network >/dev/null <<'EOF'
+   [Match]
+   Name=wlo1
+   [Network]
+   DHCP=ipv4
+   LinkLocalAddressing=no
+   IPv6AcceptRA=no
+   [DHCPv4]
+   RouteMetric=600
+   UseDNS=no
+   EOF
+   sudo networkctl reload
+   sudo wpa_supplicant -B -i wlo1 -c /run/visitantes.conf -P /run/visitantes.pid
+   sleep 15; ip -br addr show wlo1; ip route show default
+   ```
+
+   A `wlo1` precisa ter IP e uma rota padrão com métrica maior que a do cabo.
+4. Na tela **Rede de visitantes**: digite o nome do Wi-Fi, **Verificar interface** e **Testar**.
+5. Desfaça:
+
+   ```bash
+   sudo pkill -f '/run/[v]isitantes.conf'
+   sudo rm -f /run/visitantes.conf /run/visitantes.pid /run/systemd/network/05-visitantes.network
+   sudo networkctl reload
+   sudo ip addr flush dev wlo1
+   sudo iptables -t raw -D PREROUTING -i wlo1 -j DROP
+   ```
+
 ---
 
 ## 7. Logs e diagnóstico

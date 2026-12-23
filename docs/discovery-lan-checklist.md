@@ -213,7 +213,10 @@ Compare com o teste de rede de visitantes da v0.8.5 na mesma rede.
       visitantes. Sem `guest_interfaces`, responde `no_guest_interface`.
 - [ ] `asm-agent scan` não varre a faixa da interface de visitantes.
 - [ ] Na tela, *Verificar interface* fica verde ("pronto para testar"). Ligando a interface no Wi-Fi
-      principal, aparece "está na rede principal" e *Testar* fica desligado.
+      principal e digitando o nome do de visitantes, aparece "não está no Wi-Fi de visitantes" e
+      *Testar* fica desligado.
+- [ ] Visitantes na mesma faixa (Deco): a tela mostra o nome do Wi-Fi da placa e *Testar mesmo
+      assim* só libera com esse nome digitado.
 - [ ] Com o isolamento do roteador ligado: resultado "Isolada" e nenhum achado `guest_leak`.
 - [ ] Desligando o isolamento (ou com um roteador sem isolamento): "Vaza", a matriz mostra os
       aparelhos que responderam e *Riscos da rede* ganha "Rede de visitantes não está isolada".

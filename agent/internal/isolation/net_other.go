@@ -22,3 +22,5 @@ func (SystemNet) Interface(string) (discovery.Iface, error) { return discovery.I
 func (SystemNet) Exchange(context.Context, discovery.Iface, []Frame, time.Duration, time.Duration) ([][]byte, error) {
 	return nil, errUnsupported
 }
+
+func (SystemNet) SSID(discovery.Iface) string { return "" }

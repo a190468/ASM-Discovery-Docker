@@ -193,7 +193,7 @@ function titleEvidence(f: RiskFinding, t: T): [string, string] {
       const how = leaks.map((l) => {
         const ports = Array.isArray(l.ports) ? (l.ports as number[]).join(', ') : '';
         const name = l.router ? t('Roteador principal') : str(l.name) || str(l.ip);
-        const by = ports ? (l.router ? t('página de gerência (porta ') + ports + ')' : t('porta ') + ports) : 'ping';
+        const by = ports ? (l.router ? t('página de gerência (porta ') + ports + ')' : t('porta ') + ports) : l.ping || !l.arp ? 'ping' : 'ARP';
         return name + ' (' + str(l.ip) + t(') por ') + by;
       });
       const from = str(d.guest_name) ? '"' + str(d.guest_name) + '"' : t('outra rede');
@@ -413,7 +413,7 @@ export function explain(rule: string, p: string, t: T): [string, string, string]
     case 'guest_leak':
       return [
         t(
-          'De dentro da rede de visitantes, o app conseguiu alcançar aparelhos da rede principal (resposta a ping, porta aberta ou anúncio mDNS/SSDP).',
+          'De dentro da rede de visitantes, o app conseguiu alcançar aparelhos da rede principal (resposta a ARP ou ping, ou porta aberta).',
         ),
         t(
           'Um visitante, ou um aparelho infectado dele, enxerga e ataca impressoras, câmeras, NAS e computadores da casa como se estivesse na rede principal. A rede de visitantes só protege se for isolada.',

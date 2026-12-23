@@ -282,7 +282,9 @@ Tipos em [`messages.go`](messages.go) (`IsolationTest`, `IsolationTarget`, `Isol
 isolamento da v0.8.5 (ping + até 3 portas TCP por aparelho da rede principal). O agente usa a interface
 listada em `guest_interfaces` na política local e monta os quadros à mão (AF_PACKET, só `NET_RAW`):
 ICMP echo e SYN vão para o MAC do roteador de visitantes (ou direto, por ARP, se o alvo estiver na faixa
-da interface), sem depender da tabela de rotas do host. Nada é enviado com `detect_only`. O guard
+da interface), sem depender da tabela de rotas do host. Na mesma faixa, quem não responde ao ARP (3 passadas)
+é tentado também pelo roteador. Antes do teste, o agente confere por ARP, pela interface da rede principal,
+quais alvos estão no ar. Nada é enviado com `detect_only`. O guard
 recusa alvo fora de `allowed_cidrs` (ou em `denied_cidrs`) e porta inválida.
 
 | Campo | Descrição |
@@ -290,4 +292,5 @@ recusa alvo fora de `allowed_cidrs` (ou em `denied_cidrs`) e porta inválida.
 | `test_id`, `detect_only`, `started_at`, `finished_at` | Do `ISOLATION_TEST` e do relógio do agente (ms Unix) |
 | `error`, `detail` | `no_guest_interface` (nada em `guest_interfaces`, ou interface fora do ar), `no_address` (sem IPv4), `no_gateway` (sem rota padrão ou o roteador não respondeu ao ARP), `socket` |
 | `interface`, `guest_ip`, `guest_subnet`, `guest_gateway_ip`, `guest_gateway_mac` | Onde a interface de visitantes está. O servidor compara faixa e MAC com o roteador principal para dizer se ela está mesmo em outra rede |
-| `targets[]` | Por alvo: `ip`, `ping` (respondeu ao echo), `open[]` (portas que devolveram SYN-ACK), `seen_mac` (alvo na mesma faixa: o MAC que respondeu ao ARP), `skipped[]` (portas barradas por `allowed_ports`) |
+| `ssid` | Nome do Wi-Fi em que a interface está (nl80211). Ausente em cabo, VLAN ou se não deu para ler |
+| `targets[]` | Por alvo: `ip`, `ping` (respondeu ao echo), `open[]` (portas que devolveram SYN-ACK), `seen_mac` (alvo na mesma faixa: o MAC que respondeu ao ARP), `seen_macs[]` (todos, se mais de um respondeu), `via_gateway` (mesma faixa, sem resposta ao ARP: a tentativa foi pelo roteador), `online` (respondeu ao ARP pela interface principal na hora do teste; ausente = não verificado), `skipped[]` (portas barradas por `allowed_ports`) |

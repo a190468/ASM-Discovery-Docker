@@ -607,7 +607,9 @@ export interface GuestDetect {
   guest_subnet?: string;
   guest_gateway_ip?: string;
   guest_gateway_mac?: string;
-  /** none, main (está na rede principal), same (mesma faixa), other (pronto). */
+  /** Wi-Fi em que a interface está; ausente em cabo, VLAN ou se o agente não conseguiu ler. */
+  ssid?: string;
+  /** none, main (mesma faixa e mesmo roteador), same (mesma faixa), other (pronto). */
   state: 'none' | 'main' | 'same' | 'other';
 }
 
@@ -616,6 +618,8 @@ export interface IsolationRow {
   device_id?: string;
   router?: boolean;
   ping: boolean;
+  /** Respondeu ao ARP com o MAC dele (só com as duas redes na mesma faixa). */
+  arp?: boolean;
   open?: number[];
   tested?: number[];
   verdict: 'yes' | 'no' | 'other' | 'offline';

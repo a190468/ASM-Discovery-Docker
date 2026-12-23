@@ -58,6 +58,12 @@ func (a *app) runIsolation(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, inventory.ErrNoIsolationTargets):
 		writeError(w, http.StatusConflict, "no_targets")
 		return
+	case errors.Is(err, inventory.ErrGuestNameNeeded):
+		writeError(w, http.StatusConflict, "guest_name_needed")
+		return
+	case errors.Is(err, inventory.ErrWrongWiFi):
+		writeError(w, http.StatusConflict, "wrong_wifi")
+		return
 	case errors.Is(err, control.ErrNoAgent):
 		writeError(w, http.StatusConflict, "no_agent")
 		return

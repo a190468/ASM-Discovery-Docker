@@ -42,6 +42,9 @@ func (SystemNet) Interface(name string) (discovery.Iface, error) {
 	return discovery.Iface{}, fmt.Errorf("%s: %w", name, ErrNoAddress)
 }
 
+// SSID lê o nome do Wi-Fi pelo nl80211 (leitura sem privilégio).
+func (SystemNet) SSID(ifc discovery.Iface) string { return wifiSSID(ifc.Index) }
+
 func htons(v uint16) uint16 { return v<<8 | v>>8 }
 
 func (SystemNet) Exchange(ctx context.Context, ifc discovery.Iface, frames []Frame, interval, wait time.Duration) ([][]byte, error) {
@@ -53,8 +56,11 @@ func (SystemNet) Exchange(ctx context.Context, ifc discovery.Iface, frames []Fra
 		return nil, fmt.Errorf("socket AF_PACKET: %w", err)
 	}
 	defer func() { _ = unix.Close(fd) }()
-	if err := unix.Bind(fd, &unix.SockaddrLinklayer{Protocol: htons(unix.ETH_P_IP), Ifindex: ifc.Index}); err != nil {
-		return nil, fmt.Errorf("bind em %s: %w", ifc.Name, err)
+	// Sem prender a leitura a ifc: com as duas redes na mesma faixa, o host
+	// responde por ARP pelos dois IPs e a resposta do alvo pode chegar pela
+	// interface principal. parseReply só aceita o que responde a este teste.
+	if err := unix.Bind(fd, &unix.SockaddrLinklayer{Protocol: htons(unix.ETH_P_IP)}); err != nil {
+		return nil, fmt.Errorf("bind: %w", err)
 	}
 	tv := unix.NsecToTimeval((100 * time.Millisecond).Nanoseconds())
 	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {

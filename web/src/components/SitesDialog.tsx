@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, type Api, type Site, type SiteDetails, type SiteRouter } from '../api';
+import { ApiError, type Api, type ImportedSite, type Site, type SiteDetails, type SiteRouter } from '../api';
 import { useLang } from '../i18n/i18n';
 import { networkLabel } from '../model';
 import { AGENT_DOT, siteAgentState, siteColor } from '../sites';
 import { btn, btnPrimary, Modal } from './Dialogs';
 import { NewRouterDialog, routerDetail, routerName, routerSeenBy } from './NewRouterDialog';
+import { ExportSiteDialog, ImportSiteDialog } from './TransferDialogs';
 
 /** dd/mm hh:mm na hora local (ou mm-dd em inglês). */
 function when(iso: string | undefined, pt: boolean): string {
@@ -54,6 +55,8 @@ export function SitesDialog({
   const [nick, setNick] = useState<{ id: string; value: string } | null>(null);
   const [moving, setMoving] = useState<{ id: string; dest: string } | null>(null);
   const [answering, setAnswering] = useState<SiteRouter | null>(null);
+  const [transfer, setTransfer] = useState<'export' | 'import' | null>(null);
+  const [imported, setImported] = useState<ImportedSite | null>(null);
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -289,9 +292,19 @@ export function SitesDialog({
                 </div>
               </form>
             ) : (
-              <button type="button" className={`${btn} mt-2 w-full`} onClick={() => setCreating(true)}>
-                {t('+ Nova rede')}
-              </button>
+              <>
+                <button type="button" className={`${btn} mt-2 w-full`} onClick={() => setCreating(true)}>
+                  {t('+ Nova rede')}
+                </button>
+                <button
+                  type="button"
+                  className={`${btn} mt-2 w-full`}
+                  title={t('Traz uma rede de outro servidor do ASM, de um arquivo de Exportar rede.')}
+                  onClick={() => setTransfer('import')}
+                >
+                  {t('Importar rede…')}
+                </button>
+              </>
             ))}
         </div>
 
@@ -472,6 +485,15 @@ export function SitesDialog({
               {t('Cada roteador é reconhecido pelo MAC. Se a rede trocar de roteador, o app pergunta e junta com o antigo.')}
             </p>
 
+            {imported?.id === site.id && !err && (
+              <p role="status" className="mt-3 text-[12px] text-[#248A3D]">
+                {t('Rede importada: ')}
+                {imported.devices}
+                {imported.devices === 1 ? t(' aparelho') : t(' aparelhos')}
+                {t(', como estavam em ')}
+                {when(imported.exported_at, pt)}.
+              </p>
+            )}
             {err && <p className="mt-3 text-[12px] text-[#D70015]">{err}</p>}
             {info && !err && <p className="mt-3 text-[12px] text-[#248A3D]">{info}</p>}
 
@@ -486,6 +508,19 @@ export function SitesDialog({
                     title={t('Some do seletor. Nada é apagado; dá para desarquivar aqui.')}
                   >
                     {site.archived ? t('Desarquivar') : t('Arquivar rede')}
+                  </button>
+                )}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className={btn}
+                    disabled={busy}
+                    title={t('Baixa esta rede inteira num arquivo, para abrir em outro servidor do ASM.')}
+                    onClick={async () => {
+                      if (await save()) setTransfer('export');
+                    }}
+                  >
+                    {t('Exportar rede…')}
                   </button>
                 )}
                 {!site.archived && site.id !== currentId && (
@@ -513,6 +548,21 @@ export function SitesDialog({
           </div>
         )}
       </div>
+      {transfer === 'export' && site && <ExportSiteDialog api={api} site={site} onClose={() => setTransfer(null)} />}
+      {transfer === 'import' && (
+        <ImportSiteDialog
+          api={api}
+          onClose={() => setTransfer(null)}
+          onImported={async (r) => {
+            setTransfer(null);
+            await save(true);
+            setErr('');
+            await load(r.id);
+            onChanged();
+            setImported(r);
+          }}
+        />
+      )}
       {answering && site && routers && (
         <NewRouterDialog
           api={api}

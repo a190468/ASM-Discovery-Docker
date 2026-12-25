@@ -240,6 +240,16 @@ export interface RouterScope {
   last_scan_at?: string;
 }
 
+/** Resultado de Importar rede. */
+export interface ImportedSite {
+  id: string;
+  name: string;
+  exported_at: string;
+  routers: number;
+  devices: number;
+  events: number;
+}
+
 export interface SiteDetails {
   name: string;
   contact: string;
@@ -1039,7 +1049,10 @@ export type Fetch = typeof fetch;
 
 async function call<T>(fetchFn: Fetch, method: string, path: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
-  if (body !== undefined) {
+  if (body instanceof Blob) {
+    init.headers = { ...init.headers, 'Content-Type': 'application/octet-stream' };
+    init.body = body;
+  } else if (body !== undefined) {
     init.headers = { ...init.headers, 'Content-Type': 'application/json' };
     init.body = JSON.stringify(body);
   }
@@ -1085,6 +1098,22 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
       ),
     sites: () => call<{ sites: Site[]; can_create: boolean }>(fetchFn, 'GET', '/api/sites'),
     createSite: (name: string) => call<{ id: string; name: string }>(fetchFn, 'POST', '/api/sites', { name }),
+    exportSite: async (id: string): Promise<Blob> => {
+      const res = await fetchFn(`/api/sites/${encodeURIComponent(id)}/export`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      if (!res.ok) throw new ApiError(res.status, 'http_' + res.status);
+      return res.blob();
+    },
+    importSite: (file: Blob, name: string, duplicate: boolean) => {
+      const q = new URLSearchParams();
+      if (name) q.set('name', name);
+      if (duplicate) q.set('duplicate', '1');
+      return call<ImportedSite>(fetchFn, 'POST', '/api/sites/import' + (q.size ? `?${q}` : ''), file);
+    },
     updateSite: (id: string, d: SiteDetails) => call<{ id: string; name: string }>(fetchFn, 'PUT', `/api/sites/${encodeURIComponent(id)}`, d),
     archiveSite: (id: string, archived: boolean) =>
       call<{ id: string; archived: boolean }>(fetchFn, 'PUT', `/api/sites/${encodeURIComponent(id)}/archived`, { archived }),

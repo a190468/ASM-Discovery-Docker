@@ -78,6 +78,16 @@ func (a *app) onNetwork(action authz.Action, next http.HandlerFunc) http.Handler
 // site não consegue mandar application/json sem preflight) e, quando o
 // navegador informa, Origin igual ao Host.
 func (a *app) sameOrigin(next http.HandlerFunc) http.HandlerFunc {
+	return sameOriginAs("application/json", "json_required", next)
+}
+
+// sameOriginFile é o sameOrigin das rotas que recebem um arquivo no corpo:
+// application/octet-stream também não sai de um formulário sem preflight.
+func (a *app) sameOriginFile(next http.HandlerFunc) http.HandlerFunc {
+	return sameOriginAs("application/octet-stream", "file_required", next)
+}
+
+func sameOriginAs(contentType, code string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
 			writeError(w, http.StatusForbidden, "cross_site")
@@ -90,8 +100,8 @@ func (a *app) sameOrigin(next http.HandlerFunc) http.HandlerFunc {
 				return
 			}
 		}
-		if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
-			writeError(w, http.StatusUnsupportedMediaType, "json_required")
+		if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, contentType) {
+			writeError(w, http.StatusUnsupportedMediaType, code)
 			return
 		}
 		next(w, r)

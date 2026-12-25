@@ -23,6 +23,8 @@ export const auditActionName: Record<string, string> = {
   'role.granted': 'Deu acesso a um local',
   'role.revoked': 'Tirou o acesso a um local',
   'network.created': 'Criou um local',
+  'network.exported': 'Exportou a rede inteira num arquivo',
+  'network.imported': 'Importou uma rede de outro servidor',
   'network.rename': 'Renomeou o local',
   'network.update': 'Alterou os dados do local',
   'network.archived': 'Arquivou um local',

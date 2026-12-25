@@ -1,9 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -104,6 +107,89 @@ func (a *app) createSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "name": name})
+}
+
+// maxNetworkImport limita o arquivo de Importar rede (compactado).
+const maxNetworkImport = 100 << 20
+
+// exportSite: POST /api/sites/{id}/export baixa o arquivo da rede. Só admin
+// do local: o arquivo leva a ficha do cliente, que o técnico não edita. POST
+// porque grava na auditoria.
+func (a *app) exportSite(w http.ResponseWriter, r *http.Request) {
+	if !a.siteAdmin(w, r) {
+		return
+	}
+	p := principalFrom(r.Context())
+	id := r.PathValue("id")
+	h, data, err := a.o.Inventory.ExportNetwork(r.Context(), id)
+	if err != nil {
+		a.internal(w, "exportar rede", err)
+		return
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: id, Action: "network.exported",
+		TargetType: "network", TargetID: id, SourceIP: a.clientIP(r), Detail: map[string]any{"name": h.Network.Name, "bytes": len(data)}}); err != nil {
+		a.internal(w, "auditoria", err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(data)
+}
+
+// importSite: POST /api/sites/import?name=...&duplicate=1 com o arquivo no
+// corpo. Cria um local novo; só o owner, como em createSite.
+func (a *app) importSite(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	if !p.IsOwner {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if strings.TrimSpace(name) != "" {
+		var ok bool
+		if name, ok = validSiteName(name); !ok {
+			writeError(w, http.StatusBadRequest, "bad_name")
+			return
+		}
+	}
+	// O arquivo inteiro antes da transação: o banco tem uma conexão só.
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxNetworkImport))
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		writeError(w, http.StatusRequestEntityTooLarge, "file_too_large")
+		return
+	case err != nil:
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	res, err := a.o.Inventory.ImportNetwork(r.Context(), bytes.NewReader(data), name, r.URL.Query().Get("duplicate") == "1")
+	var already *inventory.AlreadyImportedError
+	switch {
+	case errors.As(err, &already):
+		// O owner tem papel em todos os locais: pode ver o nome.
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "already_imported", "id": already.ID, "name": already.Name})
+		return
+	case errors.Is(err, inventory.ErrNewerExport):
+		writeError(w, http.StatusUnprocessableEntity, "newer_file")
+		return
+	case errors.Is(err, inventory.ErrBadExport):
+		a.o.Logger.Warn("importar rede", "err", err)
+		writeError(w, http.StatusUnprocessableEntity, "bad_file")
+		return
+	case err != nil:
+		a.internal(w, "importar rede", err)
+		return
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: res.ID, Action: "network.imported",
+		TargetType: "network", TargetID: res.ID, SourceIP: a.clientIP(r),
+		Detail: map[string]any{"name": res.Name, "exported_at": res.ExportedAt, "devices": res.Devices}}); err != nil {
+		a.internal(w, "auditoria", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, res)
 }
 
 // updateSite: PUT /api/sites/{id} com a ficha inteira. Só admin do local.

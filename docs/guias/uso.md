@@ -88,6 +88,32 @@ Clique no seletor de rede para:
 Quando um agente encontra um roteador que o servidor ainda não conhece, aparece o aviso
 **Roteador novo neste local**: confirme ou mova para o local certo.
 
+### Levar uma rede de um servidor para outro
+
+Use quando a rede foi coletada em outra instalação do ASM (por exemplo, um computador que
+ficou no cliente) e você quer ver tudo na sua. Os dois servidores não precisam se enxergar.
+
+1. **Nos dois servidores**, confira se a versão tem os botões abaixo. Se não tiver, atualize
+   como no [Guia técnico](tecnico.md#2-atualizar); os dados já coletados ficam.
+2. **No servidor de origem:** seletor de rede > **Gerenciar locais…**, escolha a rede e clique
+   em **Exportar rede… > Baixar arquivo** (só administrador do local).
+3. **No seu servidor:** seletor de rede > **Gerenciar locais… > Importar rede…**, escolha o
+   arquivo `.asmrede` e clique em **Importar** (só o dono do servidor).
+
+A rede entra como um **local novo**, com aparelhos, nomes, notas, portas, histórico, riscos,
+autorizados, indicadores e relatórios do Guia. Não vão usuários, senhas, chave da IA, auditoria
+nem a autorização para consultar o Shodan, que você dá de novo se quiser.
+
+- **É uma foto.** O que mudar na origem depois não aparece aqui. Importar de novo cria outro
+  local; arquive o antigo.
+- **Os aparelhos aparecem com o selo DESCONHECIDO**, porque nenhum agente daqui os vê, e o
+  filtro *Online* fica em zero. Os cartões do topo mostram os números da última varredura feita lá.
+- **Para continuar ao vivo**, instale um agente naquela rede e ligue-o a este local
+  ([Agente adicional](instalacao.md#4-agente-adicional-em-outro-computador)). Ele reconhece o
+  roteador e segue o histórico importado.
+- **O arquivo não tem senha** e mostra os aparelhos e as falhas da rede do cliente. Trate como
+  documento confidencial e apague depois de importar.
+
 ## 4. Histórico e edição de um aparelho
 
 ![Histórico do aparelho](img/04-historico.jpg)

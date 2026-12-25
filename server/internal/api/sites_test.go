@@ -200,3 +200,72 @@ func TestSitesRouterMove(t *testing.T) {
 		t.Fatalf("destino com a mesma identificação: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// Exportar e importar rede: admin do local exporta, só o owner importa, a
+// segunda importação avisa e as duas pontas ficam na auditoria.
+func TestSiteExportImport(t *testing.T) {
+	env := newAPI(t, true)
+	ctx := context.Background()
+	c := env.login("admin", adminPass)
+
+	if rec := env.do(http.MethodPost, "/api/sites/net_default/export", `{}`, withCookie(c), withHeader("Origin", "https://evil.example")); rec.Code != http.StatusForbidden {
+		t.Fatalf("exportar de outra origem: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPost, "/api/sites/net_nada/export", `{}`, withCookie(c)); rec.Code != http.StatusNotFound {
+		t.Fatalf("exportar local inexistente: %d", rec.Code)
+	}
+	rec := env.do(http.MethodPost, "/api/sites/net_default/export", `{}`, withCookie(c))
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "application/octet-stream" || rec.Body.Len() == 0 {
+		t.Fatalf("exportar: %d %v", rec.Code, rec.Header())
+	}
+	file := rec.Body.String()
+	octet := withHeader("Content-Type", "application/octet-stream")
+	for _, ct := range []string{"text/plain", "multipart/form-data; boundary=x"} {
+		if rec := env.do(http.MethodPost, "/api/sites/import?duplicate=1", file, withCookie(c), withHeader("Content-Type", ct)); rec.Code != http.StatusUnsupportedMediaType {
+			t.Fatalf("importar como %s: %d, quer 415", ct, rec.Code)
+		}
+	}
+	if rec := env.do(http.MethodPost, "/api/sites/import?duplicate=1", file, withCookie(c), octet, withHeader("Origin", "https://evil.example")); rec.Code != http.StatusForbidden {
+		t.Fatalf("importar de outra origem: %d", rec.Code)
+	}
+
+	rec = env.do(http.MethodPost, "/api/sites/import", file, withCookie(c), octet)
+	if got := decode[map[string]string](t, rec); rec.Code != http.StatusConflict || got["error"] != "already_imported" || got["id"] != "net_default" {
+		t.Fatalf("importar a própria rede: %d %v", rec.Code, got)
+	}
+	rec = env.do(http.MethodPost, "/api/sites/import?duplicate=1&name=Loja+Centro", file, withCookie(c), octet)
+	res := decode[inventory.ImportResult](t, rec)
+	if rec.Code != http.StatusCreated || res.Name != "Loja Centro" || res.Devices == 0 {
+		t.Fatalf("importar: %d %+v", rec.Code, res)
+	}
+	for _, path := range []string{"devices", "summary", "session-log", "router", "risks", "indicators", "isolation", "guide", "approvals", "dhcp", "events", "agents"} {
+		if rec := env.do(http.MethodGet, "/api/networks/"+res.ID+"/"+path, "", withCookie(c)); rec.Code != http.StatusOK {
+			t.Errorf("%s da rede importada: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+	if rec := env.do(http.MethodPost, "/api/sites/import", "não é um arquivo", withCookie(c), octet); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("arquivo ruim: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPost, "/api/sites/import?name="+strings.Repeat("a", 65), file, withCookie(c), octet); rec.Code != http.StatusBadRequest {
+		t.Fatalf("nome longo: %d", rec.Code)
+	}
+	var n int
+	if err := env.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'network.exported' AND network_id = 'net_default'
+		OR action = 'network.imported' AND network_id = ?`, res.ID).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("auditoria = %d (%v), quer 2", n, err)
+	}
+
+	// Sem ser owner nem admin do local: não importa nem exporta.
+	if _, err := env.db.ExecContext(ctx, `UPDATE users SET is_owner = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.db.ExecContext(ctx, `UPDATE role_bindings SET role = 'technician'`); err != nil {
+		t.Fatal(err)
+	}
+	if rec := env.do(http.MethodPost, "/api/sites/import", file, withCookie(c), octet); rec.Code != http.StatusForbidden {
+		t.Fatalf("importar sem ser owner: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPost, "/api/sites/net_default/export", `{}`, withCookie(c)); rec.Code != http.StatusForbidden {
+		t.Fatalf("exportar como técnico: %d", rec.Code)
+	}
+}

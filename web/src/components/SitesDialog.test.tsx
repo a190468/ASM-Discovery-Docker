@@ -24,7 +24,7 @@ const site = (id: string, name: string, extra: Partial<Site> = {}): Site => ({
   ...extra,
 });
 
-function setup(opts: { canCreate?: boolean; role?: Site['role']; lastSite?: boolean; routerExists?: boolean } = {}) {
+function setup(opts: { canCreate?: boolean; role?: Site['role']; lastSite?: boolean; routerExists?: boolean; imported?: boolean; badFile?: boolean } = {}) {
   const calls: { method: string; url: string; body: string }[] = [];
   let sites = [
     site('net_default', 'Casa', { role: opts.role ?? 'admin' }),
@@ -35,6 +35,12 @@ function setup(opts: { canCreate?: boolean; role?: Site['role']; lastSite?: bool
     const body = String(init?.body ?? '');
     calls.push({ method, url, body });
     if (url === '/api/sites' && method === 'GET') return json({ sites, can_create: opts.canCreate ?? true });
+    if (url.startsWith('/api/sites/import')) {
+      if (opts.badFile) return json({ error: 'bad_file' }, 422);
+      if (!url.includes('duplicate=1')) return json({ error: 'already_imported', id: 'net_default', name: 'Casa' }, 409);
+      sites = [...sites, site('net_imp', 'Loja', { devices: 9, agents: 0, agents_online: 0 })];
+      return json({ id: 'net_imp', name: 'Loja', exported_at: '2026-12-25T12:00:00.000Z', routers: 1, devices: 9, events: 30 }, 201);
+    }
     if (url === '/api/sites' && method === 'POST') {
       sites = [...sites, site('net_new', JSON.parse(body).name, { routers: 0, devices: 0, agents: 0, agents_online: 0, color: 2 })];
       return json({ id: 'net_new', name: JSON.parse(body).name }, 201);
@@ -131,5 +137,41 @@ describe('SitesDialog', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Mover…' }));
     fireEvent.click(screen.getByRole('button', { name: 'Mover' }));
     expect(await screen.findByText(/já tem um roteador com esta identificação/)).toBeTruthy();
+  });
+
+  it('importa uma rede, avisa quando ela já está no servidor e só repete com confirmação', async () => {
+    const { calls, api } = setup({ imported: true });
+    view(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Importar rede…' }));
+    const go = screen.getByRole('button', { name: 'Importar' });
+    expect(go).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Arquivo da rede'), { target: { files: [new File(['x'], 'loja.asmrede')] } });
+    fireEvent.click(go);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Esta rede já está neste servidor, no local Casa');
+    fireEvent.change(screen.getByLabelText('Nome do local (opcional)'), { target: { value: 'Loja' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Importar mesmo assim' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Rede importada: 9 aparelhos, como estavam em ');
+    expect(calls.filter((c) => c.url.startsWith('/api/sites/import')).map((c) => c.url)).toEqual([
+      '/api/sites/import',
+      '/api/sites/import?name=Loja&duplicate=1',
+    ]);
+    expect(screen.queryByRole('dialog', { name: 'Importar rede' })).toBeNull();
+  });
+
+  it('explica o arquivo que não serve', async () => {
+    const { api } = setup({ badFile: true });
+    view(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Importar rede…' }));
+    fireEvent.change(screen.getByLabelText('Arquivo da rede'), { target: { files: [new File(['x'], 'lista.csv')] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Importar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('O CSV não serve aqui.');
+  });
+
+  it('sem ser admin nem dono, não mostra exportar nem importar', async () => {
+    const { api } = setup({ canCreate: false, role: 'technician' });
+    view(api);
+    await screen.findByText('Só o admin do local altera a ficha.');
+    expect(screen.queryByRole('button', { name: 'Exportar rede…' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Importar rede…' })).toBeNull();
   });
 });

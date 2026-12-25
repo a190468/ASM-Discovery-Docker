@@ -133,6 +133,8 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("GET /api/networks/{id}/agents", a.authed(a.onNetwork(authz.ActionViewNetwork, a.networkAgents)))
 	mux.HandleFunc("GET /api/sites", a.authed(a.listSites))
 	mux.HandleFunc("POST /api/sites", a.sameOrigin(a.authed(a.createSite)))
+	mux.HandleFunc("POST /api/sites/import", a.sameOriginFile(a.authed(a.importSite)))
+	mux.HandleFunc("POST /api/sites/{id}/export", a.sameOrigin(a.authed(a.exportSite)))
 	mux.HandleFunc("PUT /api/sites/{id}", a.sameOrigin(a.authed(a.updateSite)))
 	mux.HandleFunc("PUT /api/sites/{id}/archived", a.sameOrigin(a.authed(a.archiveSite)))
 	mux.HandleFunc("GET /api/sites/{id}/routers", a.authed(a.siteRouters))

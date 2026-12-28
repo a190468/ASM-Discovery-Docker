@@ -29,6 +29,7 @@ export const auditActionName: Record<string, string> = {
   'network.update': 'Alterou os dados do local',
   'network.archived': 'Arquivou um local',
   'network.unarchived': 'Reativou um local',
+  'network.deleted': 'Excluiu uma rede de vez',
   'network.auto_scan': 'Ligou ou pausou a varredura automática',
   'agent.token_issued': 'Gerou um código para instalar agente',
   'agent.token_cancelled': 'Cancelou um código de instalação de agente',

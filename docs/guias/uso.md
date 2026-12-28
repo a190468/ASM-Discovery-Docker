@@ -83,7 +83,7 @@ Clique no seletor de rede para:
   e abre nela da próxima vez, também em outro navegador. Se ao entrar o agente estiver em
   outra rede já cadastrada, a tela pergunta se você quer mudar para ela; **Continuar nesta**
   mantém a que você estava vendo;
-- **Gerenciar locais…**: criar, arquivar, ver os roteadores de cada local e mover um
+- **Gerenciar locais…**: criar, arquivar, [excluir](#excluir-uma-rede), ver os roteadores de cada local e mover um
   roteador de local;
 - **Renomear esta rede…** e **Agentes deste local…** (só administrador do local). O passo a
   passo do agente adicional está no [Guia de instalação](instalacao.md#4-agente-adicional-em-outro-computador).
@@ -111,7 +111,7 @@ autorizados, indicadores e relatórios do Guia. Não vão usuários, senhas, cha
 nem a autorização para consultar o Shodan, que você dá de novo se quiser.
 
 - **É uma foto.** O que mudar na origem depois não aparece aqui. Importar de novo cria outro
-  local; arquive o antigo.
+  local; arquive ou exclua o antigo.
 - **Os aparelhos aparecem com o selo DESCONHECIDO**, porque nenhum agente daqui os vê, e o
   filtro *Online* fica em zero. Os cartões do topo mostram os números da última varredura feita lá.
 - **Para continuar ao vivo**, instale um agente naquela rede e ligue-o a este local
@@ -119,6 +119,26 @@ nem a autorização para consultar o Shodan, que você dá de novo se quiser.
   roteador e segue o histórico importado.
 - **O arquivo não tem senha** e mostra os aparelhos e as falhas da rede do cliente. Trate como
   documento confidencial e apague depois de importar.
+
+### Excluir uma rede
+
+**Arquivar** tira a rede do seletor e guarda tudo: use quando o cliente parou, mas pode voltar.
+**Excluir** apaga do servidor, para sempre, os roteadores, os aparelhos, o histórico, os riscos, os
+autorizados, os indicadores e os relatórios do Guia daquela rede. Só o dono do servidor exclui.
+
+1. Seletor de rede > **Gerenciar locais…**, escolha a rede e clique em **Excluir rede…**.
+2. Se houver qualquer dúvida, clique em **Exportar antes…** e guarde o arquivo. Com ele,
+   **Importar rede…** traz a rede de volta.
+3. Digite o nome da rede e clique em **Excluir para sempre**.
+
+As outras redes não mudam, mesmo que tenham aparelhos com os mesmos IPs. Ficam a Auditoria e o valor
+já gasto com a IA, sem o nome do aparelho. Não dá para excluir a **rede principal**, criada na
+instalação (arquive), nem uma rede com **agente ligado** (remova o agente antes, em *Agentes deste
+local…*). As cópias de segurança feitas antes continuam com os dados.
+
+**Para apagar só um dos roteadores de uma rede** (por exemplo, a rede da sua casa que veio junto num
+arquivo importado): crie um local com **+ Nova rede**, use **Mover…** no roteador que não deveria
+estar ali, escolha o local novo, confira se os aparelhos certos foram para ele e exclua esse local.
 
 ## 4. Histórico e edição de um aparelho
 

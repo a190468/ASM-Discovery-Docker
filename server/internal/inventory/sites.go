@@ -36,6 +36,9 @@ type Site struct {
 	AgentsOnline int    `json:"agents_online"`
 	// AgentHere: um agente online está nesta rede agora (última varredura dele).
 	AgentHere bool `json:"agent_here,omitempty"`
+	// DeleteBlock: por que Excluir rede não vale para este local ("main", a
+	// rede da instalação; "agents", tem agente pareado; "" = pode).
+	DeleteBlock string `json:"delete_block,omitempty"`
 }
 
 // SiteRouter é um roteador do local (lista de Gerenciar locais).
@@ -99,12 +102,13 @@ func (e *Engine) Sites(ctx context.Context, userID string) ([]Site, error) {
 			COALESCE((SELECT MAX(r.last_scan_at) FROM routers r WHERE r.network_id = n.id), ''),
 			(SELECT COUNT(*) FROM agents a WHERE a.revoked_at IS NULL AND `+servingAgent+`),
 			(SELECT COUNT(*) FROM agents a WHERE a.revoked_at IS NULL AND a.status = 'online' AND `+servingAgent+`),
-			EXISTS (SELECT 1 FROM agents a WHERE a.revoked_at IS NULL AND a.status = 'online' AND `+agentHere+`)
+			EXISTS (SELECT 1 FROM agents a WHERE a.revoked_at IS NULL AND a.status = 'online' AND `+agentHere+`),
+			CASE WHEN n.id = ? THEN 'main' WHEN EXISTS (SELECT 1 FROM agents a WHERE a.network_id = n.id AND a.revoked_at IS NULL) THEN 'agents' ELSE '' END
 		FROM networks n
 		JOIN role_bindings b ON b.network_id = n.id AND b.user_id = ?
 		JOIN ordered o ON o.id = n.id
 		WHERE n.id <> ?
-		ORDER BY n.archived, n.name COLLATE NOCASE, n.id`, SiteColors, userID, containersNetwork)
+		ORDER BY n.archived, n.name COLLATE NOCASE, n.id`, SiteColors, DefaultNetwork, userID, containersNetwork)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +117,7 @@ func (e *Engine) Sites(ctx context.Context, userID string) ([]Site, error) {
 	for rows.Next() {
 		var s Site
 		if err := rows.Scan(&s.ID, &s.Name, &s.Contact, &s.Address, &s.Notes, &s.Archived, &s.Color, &s.Role,
-			&s.Routers, &s.Devices, &s.LastScanAt, &s.Agents, &s.AgentsOnline, &s.AgentHere); err != nil {
+			&s.Routers, &s.Devices, &s.LastScanAt, &s.Agents, &s.AgentsOnline, &s.AgentHere, &s.DeleteBlock); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

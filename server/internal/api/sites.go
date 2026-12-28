@@ -274,6 +274,55 @@ func (a *app) archiveSite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "archived": *body.Archived})
 }
 
+// deleteSite: POST /api/sites/{id}/delete {"name": "..."} apaga a rede de vez.
+// Só o owner, com o nome da rede digitado. Não tem volta.
+func (a *app) deleteSite(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	if _, ok := a.siteRole(w, r); !ok {
+		return
+	}
+	if !p.IsOwner {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_json")
+		return
+	}
+	id := r.PathValue("id")
+	res, err := a.o.Inventory.DeleteSite(r.Context(), p.ID, id, body.Name)
+	switch {
+	case errors.Is(err, inventory.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	case errors.Is(err, inventory.ErrNameMismatch):
+		writeError(w, http.StatusBadRequest, "name_mismatch")
+		return
+	case errors.Is(err, inventory.ErrMainSite):
+		writeError(w, http.StatusConflict, "main_site")
+		return
+	case errors.Is(err, inventory.ErrSiteHasAgents):
+		writeError(w, http.StatusConflict, "has_agents")
+		return
+	case errors.Is(err, inventory.ErrLastSite):
+		writeError(w, http.StatusConflict, "last_site")
+		return
+	case err != nil:
+		a.internal(w, "excluir rede", err)
+		return
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: id, Action: "network.deleted",
+		TargetType: "network", TargetID: id, SourceIP: a.clientIP(r),
+		Detail: map[string]any{"name": res.Name, "routers": res.Routers, "devices": res.Devices, "events": res.Events}}); err != nil {
+		a.internal(w, "auditoria", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 // siteRouters: GET /api/sites/{id}/routers. Qualquer papel no local.
 func (a *app) siteRouters(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.siteRole(w, r); !ok {

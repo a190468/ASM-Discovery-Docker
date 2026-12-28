@@ -203,17 +203,19 @@ var xferTables = []xferTable{
 
 // xferSkipped: tabelas que não vão no arquivo, e por quê.
 var xferSkipped = map[string]string{ //nolint:gosec // G101: nomes de tabela, não senhas
-	"networks":       "a ficha vai no cabeçalho",
-	"results":        "evidência bruta, guardada por 90 dias só na origem",
-	"audit_log":      "a auditoria é de cada instalação",
-	"api_usage":      "o gasto é da conta de cada instalação",
-	"nvd_cache":      "cache",
-	"users":          "contas são de cada instalação",
-	"role_bindings":  "contas são de cada instalação",
-	"sessions":       "contas são de cada instalação",
-	"user_prefs":     "contas são de cada instalação",
-	"pairing_tokens": "segredo de pareamento",
-	"router_sources": "aponta para outros locais da origem",
+	"networks":         "a ficha vai no cabeçalho",
+	"results":          "evidência bruta, guardada por 90 dias só na origem",
+	"audit_log":        "a auditoria é de cada instalação",
+	"api_usage":        "o gasto é da conta de cada instalação",
+	"nvd_cache":        "cache",
+	"users":            "contas são de cada instalação",
+	"role_bindings":    "contas são de cada instalação",
+	"sessions":         "contas são de cada instalação",
+	"user_prefs":       "contas são de cada instalação",
+	"pairing_tokens":   "segredo de pareamento",
+	"router_sources":   "aponta para outros locais da origem",
+	"deleted_networks": "redes excluídas de cada instalação",
+	"revoked_agents":   "certificados de cada instalação",
 }
 
 // Ajustes por rede e por roteador guardados em settings. Ficam de fora a

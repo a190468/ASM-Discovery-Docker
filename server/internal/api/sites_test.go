@@ -269,3 +269,41 @@ func TestSiteExportImport(t *testing.T) {
 		t.Fatalf("exportar como técnico: %d", rec.Code)
 	}
 }
+
+// Excluir rede: só o owner, com o nome digitado; a rede some das listas e a
+// auditoria continua dizendo o nome dela.
+func TestSiteDelete(t *testing.T) {
+	env := newAPI(t, true)
+	c := env.login("admin", adminPass)
+	id := decode[map[string]string](t, env.do(http.MethodPost, "/api/sites", `{"name":"Loja"}`, withCookie(c)))["id"]
+	del := func(net, body string, code int, want string, opts ...reqOpt) {
+		t.Helper()
+		rec := env.do(http.MethodPost, "/api/sites/"+net+"/delete", body, append(opts, withCookie(c))...)
+		if rec.Code != code || !strings.Contains(rec.Body.String(), want) {
+			t.Fatalf("excluir %s %s: %d %s, quer %d %s", net, body, rec.Code, rec.Body, code, want)
+		}
+	}
+	del("net_default", `{"name":"Rede padrão"}`, http.StatusConflict, "main_site")
+	del("net_nada", `{"name":"x"}`, http.StatusNotFound, "not_found")
+	del(id, `{}`, http.StatusBadRequest, "name_mismatch")
+	del(id, `x`, http.StatusBadRequest, "bad_json")
+	del(id, `{"name":"Loja"}`, http.StatusForbidden, "", withHeader("Origin", "https://evil.example"))
+	if _, err := env.db.ExecContext(t.Context(), `UPDATE users SET is_owner = 0`); err != nil {
+		t.Fatal(err)
+	}
+	c = env.login("admin", adminPass)
+	del(id, `{"name":"Loja"}`, http.StatusForbidden, "forbidden") // admin do local, mas não owner
+	if _, err := env.db.ExecContext(t.Context(), `UPDATE users SET is_owner = 1`); err != nil {
+		t.Fatal(err)
+	}
+	c = env.login("admin", adminPass)
+	del(id, `{"name":"Loja"}`, http.StatusOK, `"name":"Loja"`)
+	del(id, `{"name":"Loja"}`, http.StatusNotFound, "not_found")
+	if list := decode[SitesResponse](t, env.do(http.MethodGet, "/api/sites", "", withCookie(c))); len(list.Sites) != 1 {
+		t.Fatalf("sites = %+v", list.Sites)
+	}
+	rec := env.do(http.MethodGet, "/api/audit?network="+id, "", withCookie(c))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "network.deleted") || !strings.Contains(rec.Body.String(), `"network_name":"Loja"`) {
+		t.Fatalf("auditoria: %d %s", rec.Code, rec.Body)
+	}
+}

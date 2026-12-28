@@ -215,6 +215,16 @@ export interface Site {
   agents_online: number;
   /** Um agente online está nesta rede agora (pela última varredura dele). */
   agent_here?: boolean;
+  /** Por que não dá para excluir: 'main' (rede da instalação) ou 'agents' (tem agente pareado). */
+  delete_block?: 'main' | 'agents';
+}
+
+/** Resultado de Excluir rede. */
+export interface DeletedSite {
+  name: string;
+  routers: number;
+  devices: number;
+  events: number;
 }
 
 /** Roteador de um local (Gerenciar locais). */
@@ -1121,6 +1131,7 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     updateSite: (id: string, d: SiteDetails) => call<{ id: string; name: string }>(fetchFn, 'PUT', `/api/sites/${encodeURIComponent(id)}`, d),
     archiveSite: (id: string, archived: boolean) =>
       call<{ id: string; archived: boolean }>(fetchFn, 'PUT', `/api/sites/${encodeURIComponent(id)}/archived`, { archived }),
+    deleteSite: (id: string, name: string) => call<DeletedSite>(fetchFn, 'POST', `/api/sites/${encodeURIComponent(id)}/delete`, { name }),
     siteRouters: (id: string) =>
       call<{ routers: SiteRouter[] }>(fetchFn, 'GET', `/api/sites/${encodeURIComponent(id)}/routers`).then((r) => r.routers),
     setRouterNickname: (id: string, router: string, nickname: string) =>

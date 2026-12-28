@@ -103,6 +103,8 @@ ficou no cliente) e você quer ver tudo na sua. Os dois servidores não precisam
    como no [Guia técnico](tecnico.md#2-atualizar); os dados já coletados ficam.
 2. **No servidor de origem:** seletor de rede > **Gerenciar locais…**, escolha a rede e clique
    em **Exportar rede… > Baixar arquivo** (só administrador do local).
+   Faça isso ainda no local visitado: um agente ligado em outra rede varre essa rede e a grava
+   na mesma instalação. Se for exportar depois, desligue **Repetir a cada 10 min** antes de sair.
 3. **No seu servidor:** seletor de rede > **Gerenciar locais… > Importar rede…**, escolha o
    arquivo `.asmrede` e clique em **Importar** (só o dono do servidor).
 

@@ -46,6 +46,8 @@ type Tracker struct {
 	// OnChange é chamada (fora do lock) a cada mudança de atividade ou da
 	// próxima varredura.
 	OnChange func(Status)
+	// OnPolicy é chamada a cada política aceita, antes de ela ser executada.
+	OnPolicy func(*proto.Policy)
 
 	mu       sync.Mutex
 	scans    int // varreduras em andamento
@@ -108,7 +110,7 @@ func (t *Tracker) Kick() {
 // PROBE_PORTS. Uma varredura recomeça o relógio da próxima automática.
 func (t *Tracker) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Result, error) {
 	var counter *int
-	switch cmd.(type) {
+	switch c := cmd.(type) {
 	case *proto.RunScan:
 		counter = &t.scans
 	case *proto.ProbePorts:
@@ -116,6 +118,9 @@ func (t *Tracker) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Re
 	case *proto.Policy:
 		// Política nova: o laço relê intervalo e pausa na hora.
 		defer t.Kick()
+		if t.OnPolicy != nil {
+			t.OnPolicy(c)
+		}
 		return t.Exec.Execute(ctx, cmdID, cmd)
 	default:
 		return t.Exec.Execute(ctx, cmdID, cmd)

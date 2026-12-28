@@ -169,3 +169,46 @@ func TestRenameNetwork(t *testing.T) {
 		t.Fatalf("sem sessão: %d", rec.Code)
 	}
 }
+
+// A última rede escolhida volta em /api/me e no login, por usuário, e só
+// enquanto ele tem acesso a ela.
+func TestMeLastNetwork(t *testing.T) {
+	env := newAPI(t, true)
+	ctx := context.Background()
+	if _, err := env.db.ExecContext(ctx, `INSERT INTO networks (id, name, created_at) VALUES ('net_b', 'A Padaria', '2026-01-01T00:00:00Z')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.auth.CreateAdmin(ctx, "outro", "senha-do-outro-123"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.db.ExecContext(ctx, `INSERT OR IGNORE INTO role_bindings (user_id, network_id, role, granted_at)
+		SELECT id, 'net_b', 'admin', '2026-01-01T00:00:00Z' FROM users`); err != nil {
+		t.Fatal(err)
+	}
+	last := func(c *http.Cookie) string {
+		t.Helper()
+		return decode[MeResponse](t, env.do(http.MethodGet, "/api/me", "", withCookie(c))).LastNetwork
+	}
+	c := env.login("admin", adminPass)
+	if got := last(c); got != "" {
+		t.Fatalf("sem escolha: %q", got)
+	}
+	if rec := env.do(http.MethodPut, "/api/me/prefs", `{"key":"ui.network","value":"net_default"}`, withCookie(c)); rec.Code != http.StatusNoContent {
+		t.Fatalf("gravar ui.network: %d %s", rec.Code, rec.Body.String())
+	}
+	if got := last(c); got != "net_default" {
+		t.Fatalf("mesma sessão: %q", got)
+	}
+	if got := last(env.login("admin", adminPass)); got != "net_default" {
+		t.Fatalf("sessão nova: %q", got)
+	}
+	if got := last(env.login("outro", "senha-do-outro-123")); got != "" {
+		t.Fatalf("a escolha vazou para outro usuário: %q", got)
+	}
+	if _, err := env.db.ExecContext(ctx, `UPDATE networks SET archived = 1 WHERE id = 'net_default'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := last(c); got != "" {
+		t.Fatalf("rede arquivada: %q", got)
+	}
+}

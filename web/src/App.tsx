@@ -126,8 +126,18 @@ function Root({ fetchFn }: { fetchFn?: typeof fetch }) {
 function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: string) => void }) {
   const { t, lang } = useLang();
   const [networks, setNetworks] = useState(me.networks);
-  const [networkId, setNetworkId] = useState(me.networks[0]?.id ?? '');
+  // Abre na última rede que o usuário escolheu; sem escolha, na primeira da lista.
+  const [networkId, setNetworkId] = useState(
+    () => (me.networks.find((n) => n.id === me.last_network) ?? me.networks[0])?.id ?? '',
+  );
   const network = networks.find((n) => n.id === networkId);
+  // Troca pedida pelo usuário: fica gravada no servidor para a próxima vez.
+  const openNetwork = (id: string) => {
+    setNetworkId(id);
+    setProbeRunning(false);
+    setSelected(null);
+    api.setPref('ui.network', id).catch(() => undefined);
+  };
   const [renaming, setRenaming] = useState(false);
   const [agentsOpen, setAgentsOpen] = useState(false);
   const [sitesOpen, setSitesOpen] = useState(false);
@@ -568,11 +578,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
             onSitesMenu={loadSites}
             onManageSites={() => setSitesOpen(true)}
             networkId={networkId}
-            onNetwork={(id) => {
-              setNetworkId(id);
-              setProbeRunning(false);
-              setSelected(null);
-            }}
+            onNetwork={openNetwork}
             canScan={network.can.includes('scan.run')}
             scanning={scanning}
             onScan={() => void scan()}
@@ -652,9 +658,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
             currentId={networkId}
             onChanged={sitesChanged}
             onOpen={(id) => {
-              setNetworkId(id);
-              setProbeRunning(false);
-              setSelected(null);
+              openNetwork(id);
               setSitesOpen(false);
             }}
             onClose={() => setSitesOpen(false)}

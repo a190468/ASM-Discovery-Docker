@@ -819,6 +819,7 @@ flowchart LR
 | 2.54 | 2026-12-22 | §3.1: aparelho com várias placas de rede (`inventory/cards.go`), sugestão de juntar quando duas placas respondem pelo mesmo IP e `cards` na lista de aparelhos; §5: migration `0018_varias_placas` (`DEVICE_CARDS`, `MAC_OVERLAPS`). |
 | 2.56 | 2026-12-22 | §3.2: teste da rede de visitantes na mesma faixa e no mesmo roteador da principal (SSID, ARP como vazamento, conferência de quem está no ar pelo cabo). |
 | 2.57 | 2026-12-23 | §3.3: *Varrer agora* deixa de mandar sub-redes; sondagem de portas, Centro de Riscos e teste de visitantes só miram os roteadores da última varredura do agente (antes, uma rede onde o computador já não está fazia o agente recusar o comando inteiro). |
+| 2.59 | 2026-12-28 | A interface abre na última rede escolhida pelo usuário: preferência `ui.network`, devolvida como `last_network` em `GET /api/me` e no login enquanto ele tem acesso à rede. Sem migration. |
 | 2.58 | 2026-12-25 | *Exportar rede* e *Importar rede* em *Gerenciar locais* (§3.3): arquivo `.asmrede` para levar um local a outra instalação. Sem migration. |
 | 2.55 | 2026-12-22 | §3.1: conflito de IP passageiro deixa de bloquear a sugestão de juntar placas da mesma máquina. |
 | 2.41 | 2026-12-20 | Ajustes > Parâmetros: *Tempo de inatividade da página* (padrão 30 min; antes 12 h fixas) e *Intervalo da próxima varredura* (padrão 10 min), §3.1 e §3.2; interruptor da barra mostra "Repetir a cada N min". |

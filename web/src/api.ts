@@ -91,6 +91,8 @@ export interface NetworkRole {
 export interface Me {
   user: User;
   networks: NetworkRole[];
+  /** Última rede escolhida por este usuário; ausente se ele não escolheu ou perdeu o acesso. */
+  last_network?: string;
 }
 
 export type PresenceState = 'new' | 'online' | 'absent' | 'unknown';

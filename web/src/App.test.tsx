@@ -8,7 +8,7 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-const me: Me = {
+const meDefault: Me = {
   user: { id: 'usr_1', username: 'andre', is_owner: true },
   networks: [{ id: 'net_default', name: 'Rede padrão', role: 'admin', can: ['network.view', 'scan.run', 'network.manage'] }],
 };
@@ -43,8 +43,9 @@ const summary: Summary = {
 };
 
 /** Servidor falso: 401 até o login dar certo. */
-function server(opts: { needsAdmin?: boolean } = {}) {
-  let logged = false;
+function server(opts: { needsAdmin?: boolean; logged?: boolean; me?: Me } = {}) {
+  const me = opts.me ?? meDefault;
+  let logged = !!opts.logged;
   let readAll = false;
   let autoScan = true;
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -193,5 +194,38 @@ describe('App', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar' }));
     expect(await screen.findByRole('button', { name: 'Rede: Casa Curitiba' })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Renomear rede' })).not.toBeInTheDocument();
+  });
+
+  const role = { role: 'admin' as const, can: meDefault.networks[0]!.can };
+  const twoNetworks: Me = {
+    ...meDefault,
+    networks: [
+      { id: 'net_tata', name: 'Rede Tata', ...role },
+      { id: 'net_casa', name: 'Rede a190468', ...role },
+    ],
+  };
+
+  it('abre na última rede escolhida, sem carregar a primeira da lista antes', async () => {
+    const fetchFn = server({ logged: true, me: { ...twoNetworks, last_network: 'net_casa' } });
+    render(<App fetchFn={fetchFn} />);
+    expect(await screen.findByRole('button', { name: 'Rede: Rede a190468' })).toBeInTheDocument();
+    expect(fetchFn.mock.calls.some(([url]) => String(url).includes('/net_tata/'))).toBe(false);
+  });
+
+  it('abre a primeira rede se a última escolhida não está mais na lista', async () => {
+    render(<App fetchFn={server({ logged: true, me: { ...twoNetworks, last_network: 'net_sumiu' } })} />);
+    expect(await screen.findByRole('button', { name: 'Rede: Rede Tata' })).toBeInTheDocument();
+  });
+
+  it('trocar de rede no seletor grava a escolha', async () => {
+    const fetchFn = server({ logged: true, me: twoNetworks });
+    render(<App fetchFn={fetchFn} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rede: Rede Tata' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Rede a190468' }));
+    expect(await screen.findByRole('button', { name: 'Rede: Rede a190468' })).toBeInTheDocument();
+    expect(fetchFn).toHaveBeenCalledWith(
+      '/api/me/prefs',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: 'ui.network', value: 'net_casa' }) }),
+    );
   });
 });

@@ -79,7 +79,8 @@ máquina antes de aceitar: depois de juntar, não dá para separar.
 
 Clique no seletor de rede para:
 
-- trocar de local (a bolinha mostra se o agente dali está online);
+- trocar de local (a bolinha mostra se o agente dali está online). O ASM guarda a sua escolha
+  e abre nela da próxima vez, também em outro navegador;
 - **Gerenciar locais…**: criar, arquivar, ver os roteadores de cada local e mover um
   roteador de local;
 - **Renomear esta rede…** e **Agentes deste local…** (só administrador do local). O passo a

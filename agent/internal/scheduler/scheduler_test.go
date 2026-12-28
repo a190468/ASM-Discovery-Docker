@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -189,4 +190,56 @@ func TestRunPausedByPolicy(t *testing.T) {
 	}
 	waitFor(t, "varredura ao religar", func() bool { return ex.count() >= 2 })
 	waitFor(t, "próxima agendada", func() bool { st := tr.Status(); return !st.Paused && !st.NextScanAt.IsZero() })
+}
+
+// Partida com a repetição desligada na última vez: não varre até o servidor
+// religar, e a escolha nova fica gravada para a próxima partida.
+func TestPauseSurvivesRestart(t *testing.T) {
+	file := NewPauseFile(t.TempDir())
+	if p, err := file.Load(); err != nil || p {
+		t.Fatalf("primeira partida: %v (%v), quer ligada", p, err)
+	}
+	start := func() (*fakeExec, *Tracker, *atomic.Bool) {
+		t.Helper()
+		paused := &atomic.Bool{}
+		p, err := file.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		paused.Store(p)
+		ex := &fakeExec{}
+		tr := &Tracker{Exec: ex, OnPolicy: func(p *proto.Policy) {
+			paused.Store(p.AutoScanPaused)
+			if err := file.Save(p.AutoScanPaused); err != nil {
+				t.Error(err)
+			}
+		}}
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		go Run(ctx, Options{Tracker: tr, Paused: paused.Load, Targets: func() []string { return []string{"192.168.0.0/24"} },
+			Emit: func(context.Context, proto.Result) error { return nil }})
+		return ex, tr, paused
+	}
+	policy := func(tr *Tracker, paused bool) {
+		t.Helper()
+		if _, err := tr.Execute(context.Background(), "cmd", &proto.Policy{AutoScanPaused: paused}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ex, tr, _ := start()
+	waitFor(t, "varredura da primeira partida", func() bool { return ex.count() == 1 })
+	policy(tr, true)
+	policy(tr, true)
+
+	ex, tr, _ = start()
+	waitFor(t, "agente pausado", func() bool { return tr.Status().Paused })
+	if n := ex.count(); n != 0 {
+		t.Fatalf("varreu %d vez(es) ao ligar com a repetição desligada", n)
+	}
+	policy(tr, false)
+	waitFor(t, "varredura ao religar", func() bool { return ex.count() == 1 })
+
+	ex, _, _ = start()
+	waitFor(t, "varredura da partida com a repetição ligada", func() bool { return ex.count() == 1 })
 }

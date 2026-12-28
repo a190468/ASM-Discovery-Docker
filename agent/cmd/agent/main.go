@@ -146,6 +146,12 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		return err
 	}
 
+	// Até a primeira política desta partida, vale a última escolha do servidor
+	// para a varredura automática.
+	pause := scheduler.NewPauseFile(cfg.DataDir)
+	if eff.AutoScanPaused, err = pause.Load(); err != nil {
+		logger.Warn("ler a escolha da varredura automática", "err", err)
+	}
 	g, err := guard.New(guard.Options{Keys: keys, AgentID: id.AgentID, Local: eff, HostAddrs: local.HostAddrs})
 	if err != nil {
 		return err
@@ -181,7 +187,11 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 		Isolation: &isolation.Tester{Net: isolation.SystemNet{}}, Active: &active.Checker{}}
 	// O Tracker envolve o Runner: comandos do servidor e varreduras automáticas
 	// contam como atividade do agente.
-	tracker := &scheduler.Tracker{Exec: runner}
+	tracker := &scheduler.Tracker{Exec: runner, OnPolicy: func(p *proto.Policy) {
+		if err := pause.Save(p.AutoScanPaused); err != nil {
+			logger.Warn("gravar a escolha da varredura automática", "err", err)
+		}
+	}}
 
 	tlsCfg, err := transport.TLSConfig(cfg.ServerCAFile, cfg.ServerPin, nil)
 	if err != nil {

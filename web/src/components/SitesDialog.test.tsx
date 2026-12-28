@@ -27,7 +27,7 @@ const site = (id: string, name: string, extra: Partial<Site> = {}): Site => ({
 function setup(opts: { canCreate?: boolean; role?: Site['role']; lastSite?: boolean; routerExists?: boolean; imported?: boolean; badFile?: boolean } = {}) {
   const calls: { method: string; url: string; body: string }[] = [];
   let sites = [
-    site('net_default', 'Casa', { role: opts.role ?? 'admin' }),
+    site('net_default', 'Casa', { role: opts.role ?? 'admin', delete_block: 'main' }),
     site('net_b', 'Padaria', { color: 1, agents: 0, agents_online: 0 }),
   ];
   const fn = async (url: string, init?: RequestInit) => {
@@ -44,6 +44,12 @@ function setup(opts: { canCreate?: boolean; role?: Site['role']; lastSite?: bool
     if (url === '/api/sites' && method === 'POST') {
       sites = [...sites, site('net_new', JSON.parse(body).name, { routers: 0, devices: 0, agents: 0, agents_online: 0, color: 2 })];
       return json({ id: 'net_new', name: JSON.parse(body).name }, 201);
+    }
+    if (url.endsWith('/delete')) {
+      const id = url.split('/')[3];
+      const gone = sites.find((s) => s.id === id)!;
+      sites = sites.filter((s) => s.id !== id);
+      return json({ name: gone.name, routers: gone.routers, devices: gone.devices, events: 3 });
     }
     if (url.endsWith('/routers'))
       return json({ routers: [{ id: 'rtr_1', subnet: '192.168.0.0/24', gateway_mac: 'aa:bb:cc:00:11:22', devices: 12 }] });
@@ -99,6 +105,36 @@ describe('SitesDialog', () => {
     expect(screen.getByRole('option', { name: /Clínica Vida/, selected: true })).toBeTruthy();
   });
 
+  it('exclui só com o nome digitado e avisa o App', async () => {
+    const { calls, api } = setup();
+    let changed = 0;
+    view(api, () => changed++);
+    fireEvent.click(await screen.findByRole('option', { name: /Padaria/ }));
+    await waitFor(() => expect((screen.getByLabelText('Rede') as HTMLInputElement).value).toBe('Padaria'));
+    fireEvent.click(screen.getByRole('button', { name: 'Excluir rede…' }));
+    const confirm = (await screen.findByRole('button', { name: 'Excluir para sempre' })) as HTMLButtonElement;
+    expect(screen.getByText('1 roteador e 12 aparelhos')).toBeTruthy();
+    const input = screen.getByLabelText(/Para confirmar, digite o nome da rede/);
+    fireEvent.change(input, { target: { value: 'padaria' } });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.submit(input);
+    expect(calls.some((c) => c.url.endsWith('/delete'))).toBe(false);
+    fireEvent.change(input, { target: { value: 'Padaria' } });
+    fireEvent.click(confirm);
+    expect((await screen.findByRole('status')).textContent).toContain('Rede excluída: Padaria (12 aparelhos)');
+    expect(calls.find((c) => c.url.endsWith('/delete'))).toMatchObject({ method: 'POST', url: '/api/sites/net_b/delete', body: '{"name":"Padaria"}' });
+    expect(screen.queryByRole('option', { name: /Padaria/ })).toBeNull();
+    expect(changed).toBe(1);
+  });
+
+  it('explica por que a rede principal não pode ser excluída', async () => {
+    const { api } = setup();
+    view(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Excluir rede…' }));
+    expect(await screen.findByText(/Esta é a rede principal/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Excluir para sempre' })).toBeNull();
+  });
+
   it('arquiva e explica quando é o único local ativo', async () => {
     const { api } = setup({ lastSite: true });
     view(api);
@@ -113,6 +149,7 @@ describe('SitesDialog', () => {
     expect((screen.getByLabelText('Contato') as HTMLInputElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: '+ Nova rede' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Arquivar rede' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Excluir rede…' })).toBeNull();
   });
 
   it('move um roteador para outro local em que é admin', async () => {

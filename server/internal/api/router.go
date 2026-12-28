@@ -137,6 +137,7 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("POST /api/sites/{id}/export", a.sameOrigin(a.authed(a.exportSite)))
 	mux.HandleFunc("PUT /api/sites/{id}", a.sameOrigin(a.authed(a.updateSite)))
 	mux.HandleFunc("PUT /api/sites/{id}/archived", a.sameOrigin(a.authed(a.archiveSite)))
+	mux.HandleFunc("POST /api/sites/{id}/delete", a.sameOrigin(a.authed(a.deleteSite)))
 	mux.HandleFunc("GET /api/sites/{id}/routers", a.authed(a.siteRouters))
 	mux.HandleFunc("PUT /api/sites/{id}/routers/{rid}/nickname", a.sameOrigin(a.authed(a.setRouterNickname)))
 	mux.HandleFunc("POST /api/sites/{id}/routers/{rid}/confirm", a.sameOrigin(a.authed(a.confirmRouter)))

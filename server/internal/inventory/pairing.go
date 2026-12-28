@@ -117,14 +117,13 @@ func (e *Engine) RedeemPairingToken(ctx context.Context, tok, agentID string) (s
 }
 
 // AgentRevoked diz se o agente foi removido pela interface. Agente que o banco
-// não conhece não está revogado (pode ser de antes desta versão).
+// não conhece não está revogado (pode ser de antes desta versão); o de uma rede
+// excluída continua em revoked_agents.
 func (e *Engine) AgentRevoked(ctx context.Context, id string) (bool, error) {
-	var revoked sql.NullString
-	err := e.db.QueryRowContext(ctx, `SELECT revoked_at FROM agents WHERE id = ?`, id).Scan(&revoked)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	return revoked.Valid, err
+	var revoked bool
+	err := e.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM agents WHERE id = ?1 AND revoked_at IS NOT NULL)
+		OR EXISTS (SELECT 1 FROM revoked_agents WHERE agent_id = ?1)`, id).Scan(&revoked)
+	return revoked, err
 }
 
 // RevokeAgent remove o agente da rede: o certificado dele deixa de valer, ele

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, type Api, type ImportedSite, type Site, type SiteDetails, type SiteRouter } from '../api';
+import { ApiError, type Api, type DeletedSite, type ImportedSite, type Site, type SiteDetails, type SiteRouter } from '../api';
 import { useLang } from '../i18n/i18n';
 import { networkLabel } from '../model';
 import { AGENT_DOT, siteAgentState, siteColor } from '../sites';
+import { DeleteSiteDialog } from './DeleteSiteDialog';
 import { btn, btnPrimary, Modal } from './Dialogs';
 import { NewRouterDialog, routerDetail, routerName, routerSeenBy } from './NewRouterDialog';
 import { ExportSiteDialog, ImportSiteDialog } from './TransferDialogs';
@@ -57,6 +58,8 @@ export function SitesDialog({
   const [answering, setAnswering] = useState<SiteRouter | null>(null);
   const [transfer, setTransfer] = useState<'export' | 'import' | null>(null);
   const [imported, setImported] = useState<ImportedSite | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleted, setDeleted] = useState<DeletedSite | null>(null);
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -128,6 +131,7 @@ export function SitesDialog({
     if (id === site?.id) return;
     await save(true);
     setErr('');
+    setDeleted(null);
     setSel(id);
   };
 
@@ -215,11 +219,11 @@ export function SitesDialog({
   };
 
   return (
-    <Modal label={t('Gerenciar locais')} onClose={onClose} width={780}>
+    <Modal label={t('Gerenciar locais')} onClose={onClose} width={840}>
       <h2 className="text-[15px] font-bold text-[#1D1D1F]">{t('Gerenciar locais')}</h2>
       <p className="mt-0.5 text-[12px] text-[#6E6E73]">
         {t(
-          'Cada local é uma rede de cliente (casa, loja, escritório), com seus roteadores, aparelhos e agente. Arquivar só esconde o local; nada é apagado.',
+          'Cada local é uma rede de cliente (casa, loja, escritório), com seus roteadores, aparelhos e agente. Arquivar só esconde o local; excluir apaga tudo de vez.',
         )}
       </p>
       {loadErr && <p className="mt-3 text-[12px] text-[#D70015]">{t('Não consegui carregar os locais.')}</p>}
@@ -494,11 +498,18 @@ export function SitesDialog({
                 {when(imported.exported_at, pt)}.
               </p>
             )}
+            {deleted && !err && (
+              <p role="status" className="mt-3 text-[12px] text-[#248A3D]">
+                {t('Rede excluída: ')}
+                {deleted.name} ({deleted.devices}
+                {deleted.devices === 1 ? t(' aparelho') : t(' aparelhos')}).
+              </p>
+            )}
             {err && <p className="mt-3 text-[12px] text-[#D70015]">{err}</p>}
             {info && !err && <p className="mt-3 text-[12px] text-[#248A3D]">{info}</p>}
 
-            <div className="mt-4 flex items-center justify-between gap-2">
-              <div className="flex gap-2">
+            <div className="mt-4 flex items-start justify-between gap-2 whitespace-nowrap">
+              <div className="flex flex-wrap gap-2">
                 {isAdmin && (
                   <button
                     type="button"
@@ -521,6 +532,19 @@ export function SitesDialog({
                     }}
                   >
                     {t('Exportar rede…')}
+                  </button>
+                )}
+                {canCreate && (
+                  <button
+                    type="button"
+                    className={btn}
+                    disabled={busy}
+                    title={t('Apaga esta rede e tudo o que há nela. Não dá para desfazer.')}
+                    onClick={async () => {
+                      if (await save()) setDeleting(true);
+                    }}
+                  >
+                    {t('Excluir rede…')}
                   </button>
                 )}
                 {!site.archived && site.id !== currentId && (
@@ -548,6 +572,24 @@ export function SitesDialog({
           </div>
         )}
       </div>
+      {deleting && site && (
+        <DeleteSiteDialog
+          api={api}
+          site={site}
+          onExport={() => {
+            setDeleting(false);
+            setTransfer('export');
+          }}
+          onDeleted={async (r) => {
+            setDeleting(false);
+            setErr('');
+            await load();
+            onChanged();
+            setDeleted(r);
+          }}
+          onClose={() => setDeleting(false)}
+        />
+      )}
       {transfer === 'export' && site && <ExportSiteDialog api={api} site={site} onClose={() => setTransfer(null)} />}
       {transfer === 'import' && (
         <ImportSiteDialog

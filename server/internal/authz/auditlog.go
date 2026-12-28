@@ -145,12 +145,13 @@ func (s *Service) AuditLog(ctx context.Context, viewer *Principal, f AuditFilter
 	limit = min(limit, AuditMaxLimit)
 	args = append(args, limit)
 	rows, err := s.db.QueryContext(ctx, `SELECT l.id, l.created_at, COALESCE(l.actor_user_id,''), COALESCE(u.username,''),
-			COALESCE(l.actor_agent_id,''), COALESCE(a.hostname,''), COALESCE(l.network_id,''), COALESCE(n.name,''), l.action,
+			COALESCE(l.actor_agent_id,''), COALESCE(a.hostname,''), COALESCE(l.network_id,''), COALESCE(n.name, x.name, ''), l.action,
 			COALESCE(l.target_type,''), COALESCE(l.target_id,''), COALESCE(l.source_ip,''), COALESCE(l.detail_json,'')
 		FROM audit_log l
 		LEFT JOIN users u ON u.id = l.actor_user_id
 		LEFT JOIN agents a ON a.id = l.actor_agent_id
 		LEFT JOIN networks n ON n.id = l.network_id
+		LEFT JOIN deleted_networks x ON x.network_id = l.network_id
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY l.id DESC LIMIT ?`, args...)
 	if err != nil {
@@ -217,7 +218,8 @@ func (s *Service) AuditFacets(ctx context.Context, viewer *Principal) (AuditFace
 	}); err != nil {
 		return out, err
 	}
-	err = q(`SELECT DISTINCT n.id, n.name FROM audit_log l JOIN networks n ON n.id = l.network_id WHERE `+scope+`
+	err = q(`SELECT DISTINCT n.id, n.name FROM audit_log l
+		JOIN (SELECT id, name FROM networks UNION ALL SELECT network_id, name FROM deleted_networks) n ON n.id = l.network_id WHERE `+scope+`
 		ORDER BY n.name COLLATE NOCASE`, func(r *sql.Rows) error {
 		var n NetworkName
 		err := r.Scan(&n.ID, &n.Name)

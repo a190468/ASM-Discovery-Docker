@@ -43,7 +43,7 @@ const summary: Summary = {
 };
 
 /** Servidor falso: 401 até o login dar certo. */
-function server(opts: { needsAdmin?: boolean; logged?: boolean; me?: Me } = {}) {
+function server(opts: { needsAdmin?: boolean; logged?: boolean; me?: Me; here?: string; slow?: Promise<void>; noAgent?: boolean } = {}) {
   const me = opts.me ?? meDefault;
   let logged = !!opts.logged;
   let readAll = false;
@@ -58,8 +58,17 @@ function server(opts: { needsAdmin?: boolean; logged?: boolean; me?: Me } = {}) 
       logged = true;
       return json(me);
     }
+    if (url === '/api/sites') {
+      const sites = me.networks.map((n, i) => ({ ...n, contact: '', address: '', notes: '', archived: false, color: i, routers: 1, devices: 1, agents: 0, agents_online: 0, agent_here: n.id === opts.here }));
+      return json({ sites, can_create: true });
+    }
+    if (opts.slow && url === '/api/networks/net_tata/devices') {
+      await opts.slow;
+      return json({ devices: [device({ id: 'dt', ip: '10.0.0.9', name: 'Só da Tata', type: 'Roteador' })] });
+    }
     if (url.endsWith('/devices')) return json({ devices });
     if (url.endsWith('/summary')) return json(summary);
+    if (url.endsWith('/agents') && opts.noAgent) return json({ agents: [] });
     if (url.endsWith('/agents')) return json({ agents: [{ id: 'agt_1', status: 'online', connected: true, buffered: 0 }] });
     if (url.endsWith('/scan')) return json({ error: 'no_agent' }, 409);
     if (url === '/api/me/prefs') return json({ prefs: {} });
@@ -92,7 +101,10 @@ function server(opts: { needsAdmin?: boolean; logged?: boolean; me?: Me } = {}) 
   });
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
 
 describe('App', () => {
   it('mostra o primeiro acesso quando não há administrador', async () => {
@@ -227,5 +239,58 @@ describe('App', () => {
       '/api/me/prefs',
       expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: 'ui.network', value: 'net_casa' }) }),
     );
+  });
+
+  const saved = (fetchFn: ReturnType<typeof server>) =>
+    fetchFn.mock.calls.filter(([url, init]) => url === '/api/me/prefs' && init?.method === 'PUT').map(([, init]) => (JSON.parse(String(init!.body)) as { value: string }).value);
+
+  it('pergunta se quer mudar para a rede em que o agente está, e muda', async () => {
+    const fetchFn = server({ logged: true, me: { ...twoNetworks, last_network: 'net_tata' }, here: 'net_casa' });
+    render(<App fetchFn={fetchFn} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Mudar de rede' }));
+    expect(await screen.findByRole('button', { name: 'Rede: Rede a190468' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(saved(fetchFn)).toEqual(['net_casa']);
+  });
+
+  it('se a resposta é não, guarda a rede que estava vendo e não pergunta ao recarregar', async () => {
+    const opts = { logged: true, me: twoNetworks, here: 'net_casa' };
+    const fetchFn = server(opts);
+    const first = render(<App fetchFn={fetchFn} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Continuar nesta' }));
+    expect(screen.getByRole('button', { name: 'Rede: Rede Tata' })).toBeInTheDocument();
+    expect(saved(fetchFn)).toEqual(['net_tata']);
+    first.unmount();
+
+    render(<App fetchFn={server(opts)} />);
+    await screen.findByRole('region', { name: 'Rede' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('não pergunta quando já está na rede do agente', async () => {
+    render(<App fetchFn={server({ logged: true, me: twoNetworks, here: 'net_tata' })} />);
+    await screen.findByRole('region', { name: 'Rede' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('resposta atrasada de uma rede não aparece na outra', async () => {
+    let release = () => {};
+    const slow = new Promise<void>((r) => (release = r));
+    render(<App fetchFn={server({ logged: true, me: twoNetworks, slow })} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Rede: Rede Tata' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Rede a190468' }));
+    expect(await screen.findByText('Roteador Sala')).toBeInTheDocument();
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText('Só da Tata')).not.toBeInTheDocument();
+    expect(screen.getByText('Roteador Sala')).toBeInTheDocument();
+  });
+
+  it('rede sem agente é só consulta: avisa e não deixa varrer', async () => {
+    render(<App fetchFn={server({ logged: true, noAgent: true })} />);
+    expect(await screen.findByText('Rede só para consulta')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Só consulta' })).toBeDisabled();
+    expect(screen.getByRole('switch')).toBeDisabled();
+    expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   });
 });

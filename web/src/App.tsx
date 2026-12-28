@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api as makeApi,
   ApiError,
@@ -8,6 +8,7 @@ import {
   type Device,
   type LiveEvent,
   type Me,
+  type NetworkRole,
   type SessionLog as SessionLogData,
   type ServerParams,
   type Site,
@@ -25,12 +26,14 @@ import { ExportDialog } from './components/ExportDialog';
 import { VendorsDialog } from './components/VendorsDialog';
 import { AISettingsDialog } from './components/AISettingsDialog';
 import { IdleWarning, minutesText, ParamsDialog, type SettingsTab } from './components/ParamsDialog';
+import { hereAnswered, hereNetwork, setHereAnswered } from './here';
 import { useIdleLogout } from './idle';
 import { UsageDialog } from './components/UsageDialog';
 import { ActiveScanDialog } from './components/ActiveScanDialog';
 import { AnalysisDialog } from './components/AnalysisDialog';
 import { ProbeDialog } from './components/ProbeDialog';
 import { AgentsDialog, AgentUpdateBanner } from './components/AgentsDialog';
+import { HereDialog, ReadOnlyBanner } from './components/HereDialog';
 import { SitesDialog } from './components/SitesDialog';
 import { NewRouterBanner, NewRouterDialog } from './components/NewRouterDialog';
 import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
@@ -96,7 +99,16 @@ function Root({ fetchFn }: { fetchFn?: typeof fetch }) {
     case 'setup':
       return <SetupNeeded />;
     case 'login':
-      return <Login api={api} notice={auth.notice} onLogin={(me) => setAuth({ kind: 'in', me })} />;
+      return (
+        <Login
+          api={api}
+          notice={auth.notice}
+          onLogin={(me) => {
+            setHereAnswered('');
+            setAuth({ kind: 'in', me });
+          }}
+        />
+      );
     case 'error':
       return (
         <p role="alert" className="p-8 text-[14px] text-[#D70015]">
@@ -131,8 +143,19 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     () => (me.networks.find((n) => n.id === me.last_network) ?? me.networks[0])?.id ?? '',
   );
   const network = networks.find((n) => n.id === networkId);
+  // Rede na tela agora: resposta de outra rede que chega depois da troca é ignorada.
+  const shown = useRef(networkId);
+  shown.current = networkId;
   // Troca pedida pelo usuário: fica gravada no servidor para a próxima vez.
   const openNetwork = (id: string) => {
+    if (id !== networkId) {
+      setDevices([]);
+      setSummary(null);
+      setAgents([]);
+      setRouters([]);
+    }
+    // Quem escolhe a rede já decidiu: recarregar não pergunta de novo.
+    setHereAnswered(sites.find((s) => s.agent_here)?.id ?? '');
     setNetworkId(id);
     setProbeRunning(false);
     setSelected(null);
@@ -149,6 +172,16 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
       .catch(() => undefined);
   }, [api]);
   useEffect(loadSites, [loadSites]);
+  // Ao entrar com outra rede aberta, pergunta uma vez se quer ir para a rede em
+  // que o agente está.
+  const [here, setHere] = useState<NetworkRole | null>(null);
+  const hereChecked = useRef(false);
+  useEffect(() => {
+    if (hereChecked.current || sites.length === 0) return;
+    hereChecked.current = true;
+    const n = hereNetwork(sites, networks, networkId);
+    if (n && hereAnswered() !== n.id) setHere(n);
+  }, [sites, networks, networkId]);
   // Gerenciar locais mudou algo: relê as redes da sessão (nome, local novo,
   // arquivado) e, se o local aberto foi arquivado, abre o primeiro que sobrou.
   const sitesChanged = useCallback(() => {
@@ -168,8 +201,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     if (!networkId) return;
     api
       .siteRouters(networkId)
-      .then(setRouters)
-      .catch(() => setRouters([]));
+      .then((r) => shown.current === networkId && setRouters(r))
+      .catch(() => shown.current === networkId && setRouters([]));
   }, [api, networkId]);
   useEffect(loadRouters, [loadRouters]);
   const pendingRouters = routers.filter((r) => r.pending);
@@ -177,6 +210,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
   const [devices, setDevices] = useState<Device[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [agents, setAgents] = useState<AgentView[]>([]);
+  // Rede visitada ou importada: sem agente, só consulta.
+  const noAgent = summary !== null && agents.length === 0;
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [selected, setSelected] = useState<string | null>(null);
@@ -294,7 +329,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     api
       .guide(networkId)
       .then((g) =>
-        setGuideBadge(
+        shown.current === networkId && setGuideBadge(
           g.badge === 'ok' && g.last
             ? { kind: g.last.ok_count >= g.last.total ? 'ok' : 'pending', text: `${g.last.ok_count}/${g.last.total}` }
             : g.badge === 'expired'
@@ -302,13 +337,14 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
               : null,
         ),
       )
-      .catch(() => setGuideBadge(null));
+      .catch(() => shown.current === networkId && setGuideBadge(null));
   }, [api, networkId]);
 
   const load = useCallback(async () => {
     if (!networkId) return;
     try {
       const [d, s, a] = await Promise.all([api.devices(networkId), api.summary(networkId), api.agents(networkId)]);
+      if (shown.current !== networkId) return;
       setDevices(d);
       setSummary(s);
       setAgents(a);
@@ -317,20 +353,20 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
       // Selo de Aparelhos autorizados; falha aqui não derruba a lista.
       api
         .approvals(networkId)
-        .then((ap) => setApprovalBadge(ap.counts.pending + ap.counts.unrecognized))
-        .catch(() => setApprovalBadge(0));
+        .then((ap) => shown.current === networkId && setApprovalBadge(ap.counts.pending + ap.counts.unrecognized))
+        .catch(() => shown.current === networkId && setApprovalBadge(0));
       // Selo do Guia do técnico; idem.
       loadGuideBadge();
       // Número de eventos não lidos sobre o sino; idem.
       api
         .events(networkId, '24h')
-        .then((ev) => setEventCount(ev.unread))
-        .catch(() => setEventCount(0));
+        .then((ev) => shown.current === networkId && setEventCount(ev.unread))
+        .catch(() => shown.current === networkId && setEventCount(0));
       // Log da sessão no rodapé; idem.
       api
         .sessionLog(networkId)
-        .then(setSessionLog)
-        .catch(() => setSessionLog(null));
+        .then((l) => shown.current === networkId && setSessionLog(l))
+        .catch(() => shown.current === networkId && setSessionLog(null));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onLogout();
     }
@@ -579,10 +615,11 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
             onManageSites={() => setSitesOpen(true)}
             networkId={networkId}
             onNetwork={openNetwork}
-            canScan={network.can.includes('scan.run')}
+            canScan={network.can.includes('scan.run') && !noAgent}
+            noAgent={noAgent}
             scanning={scanning}
             onScan={() => void scan()}
-            autoScan={autoScan}
+            autoScan={noAgent ? false : autoScan}
             scanIntervalMinutes={params?.scan_interval_minutes}
             onAutoScan={(on) => void toggleAutoScan(on)}
             query={query}
@@ -617,6 +654,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
         {network && (
           <AgentUpdateBanner agents={agents} canManage={network.can.includes('network.manage')} onOpen={() => setAgentsOpen(true)} />
         )}
+        {noAgent && <ReadOnlyBanner lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at} />}
         {pendingRouters[0] && network && (
           <NewRouterBanner
             router={pendingRouters[0]}
@@ -649,6 +687,20 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
               const r = await api.renameNetwork(network.id, name);
               setNetworks((list) => list.map((n) => (n.id === r.id ? { ...n, name: r.name } : n)));
               setRenaming(false);
+            }}
+          />
+        )}
+        {here && network && (
+          <HereDialog
+            here={networkLabel(here, lang)}
+            current={networkLabel(network, lang)}
+            onSwitch={() => {
+              setHere(null);
+              openNetwork(here.id);
+            }}
+            onStay={() => {
+              setHere(null);
+              openNetwork(networkId);
             }}
           />
         )}

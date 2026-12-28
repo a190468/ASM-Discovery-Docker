@@ -213,6 +213,8 @@ export interface Site {
   last_scan_at?: string;
   agents: number;
   agents_online: number;
+  /** Um agente online está nesta rede agora (pela última varredura dele). */
+  agent_here?: boolean;
 }
 
 /** Roteador de um local (Gerenciar locais). */

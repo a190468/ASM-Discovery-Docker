@@ -80,11 +80,16 @@ máquina antes de aceitar: depois de juntar, não dá para separar.
 Clique no seletor de rede para:
 
 - trocar de local (a bolinha mostra se o agente dali está online). O ASM guarda a sua escolha
-  e abre nela da próxima vez, também em outro navegador;
+  e abre nela da próxima vez, também em outro navegador. Se ao entrar o agente estiver em
+  outra rede já cadastrada, a tela pergunta se você quer mudar para ela; **Continuar nesta**
+  mantém a que você estava vendo;
 - **Gerenciar locais…**: criar, arquivar, ver os roteadores de cada local e mover um
   roteador de local;
 - **Renomear esta rede…** e **Agentes deste local…** (só administrador do local). O passo a
   passo do agente adicional está no [Guia de instalação](instalacao.md#4-agente-adicional-em-outro-computador).
+
+Uma rede **sem agente** (visitada ou importada) aparece como **Rede só para consulta**: o ASM não
+varre ali, mas histórico, riscos e relatórios continuam disponíveis.
 
 Quando um agente encontra um roteador que o servidor ainda não conhece, aparece o aviso
 **Roteador novo neste local**: confirme ou mova para o local certo.

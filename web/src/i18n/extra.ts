@@ -1032,5 +1032,18 @@ export const extra: Record<string, string> = {
   ' aparelho': ' device',
   ', como estavam em ': ', as they were on ',
   'Exportou a rede inteira num arquivo': 'Exported the whole network to a file',
+  'Mudar de rede?': 'Switch network?',
+  'O agente está agora em ': 'The agent is now on ',
+  ', que é a rede sendo varrida. A tela está mostrando ': ', which is the network being scanned. The screen is showing ',
+  'Mudar só troca o que você vê. Nenhum aparelho passa de uma rede para a outra.':
+    'Switching only changes what you see. No device moves from one network to the other.',
+  'Continuar nesta': 'Stay on this one',
+  'Mudar de rede': 'Switch network',
+  'Mudar para ': 'Switch to ',
+  'Rede só para consulta': 'View-only network',
+  ': nenhum agente está ligado a ela, então o ASM não varre aqui.': ': no agent is connected to it, so ASM does not scan here.',
+  'Os dados são da última varredura, ': 'The data is from the last scan, ',
+  'Histórico e relatórios continuam disponíveis.': 'History and reports are still available.',
+  'Nenhum agente está ligado a esta rede.': 'No agent is connected to this network.',
   'Importou uma rede de outro servidor': 'Imported a network from another server',
 };

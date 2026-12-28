@@ -31,6 +31,8 @@ interface Props {
   /** Abre "Gerenciar locais". */
   onManageSites: () => void;
   canScan: boolean;
+  /** Nenhum agente atende a rede: a barra mostra "Só consulta". */
+  noAgent?: boolean;
   scanning: boolean;
   onScan: () => void;
   /** Interruptor "Repetir a cada N min"; null enquanto carrega. */
@@ -95,6 +97,7 @@ export function TopBar(p: Props) {
     { key: 'sobre', icon: icSobre, tip: t('Sobre o ASM - Discovery') },
     { key: 'bug', icon: icBug, tip: t('Relatar um problema') },
   ];
+  const denied = p.noAgent ? t('Nenhum agente está ligado a esta rede.') : t('Seu papel nesta rede não permite varrer.');
   return (
     <header className="flex min-h-14 items-center gap-4 *:shrink-0 border-b border-[#DCDCE1] bg-[#FBFBFD] px-[22px] py-[13px]">
       <h1 className="text-[17px] font-bold text-[#1D1D1F]">{p.title}</h1>
@@ -110,7 +113,7 @@ export function TopBar(p: Props) {
             ? t('Varredura em andamento')
             : p.canScan
               ? t('Procurar aparelhos na rede agora')
-              : t('Seu papel nesta rede não permite varrer.')
+              : denied
         }
         className={`flex h-[30px] min-w-[132px] items-center gap-2 rounded-lg px-[11px] text-[12.5px] font-bold ${
           p.scanning
@@ -125,7 +128,7 @@ export function TopBar(p: Props) {
         ) : (
           p.canScan && <img src={icVarrer} alt="" width={18} height={18} className="h-[18px] w-[18px]" />
         )}
-        {p.scanning ? t('Varrendo…') : p.canScan ? t('Varrer agora') : t('Modo leitura')}
+        {p.scanning ? t('Varrendo…') : p.canScan ? t('Varrer agora') : p.noAgent ? t('Só consulta') : t('Modo leitura')}
       </button>
 
       <button
@@ -139,7 +142,7 @@ export function TopBar(p: Props) {
         title={
           p.canScan
             ? `${t('Liga ou desliga a varredura automática a cada ')}${every}${t('. O intervalo muda em Ajustes > Parâmetros.')}`
-            : t('Seu papel nesta rede não permite varrer.')
+            : denied
         }
         className="group flex h-[30px] items-center gap-2 rounded-lg pr-1 text-[12.5px] disabled:cursor-default"
       >

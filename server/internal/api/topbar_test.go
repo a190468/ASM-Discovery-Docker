@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -210,5 +211,22 @@ func TestMeLastNetwork(t *testing.T) {
 	}
 	if got := last(c); got != "" {
 		t.Fatalf("rede arquivada: %q", got)
+	}
+}
+
+// Toda preferência que a interface grava (web/src/App.tsx) é aceita e volta.
+func TestPrefsUsedByUI(t *testing.T) {
+	env := newAPI(t, true)
+	c := env.login("admin", adminPass)
+	want := map[string]string{"ui.font": "inter", "ui.zoom": "g", "ui.events_help": "1", "ui.router_help": "1", "ui.indicators_help": "1",
+		"ui.guest_help": "1", "ui.network": "net_default", "ui.csv_format": "standard", "ui.guide_step": "4", "ui.guide_help": "1"}
+	for k, v := range want {
+		if rec := env.do(http.MethodPut, "/api/me/prefs", `{"key":"`+k+`","value":"`+v+`"}`, withCookie(c)); rec.Code != http.StatusNoContent {
+			t.Errorf("gravar %s: %d %s", k, rec.Code, rec.Body.String())
+		}
+	}
+	got := decode[struct{ Prefs map[string]string }](t, env.do(http.MethodGet, "/api/me/prefs", "", withCookie(c)))
+	if !maps.Equal(got.Prefs, want) {
+		t.Fatalf("prefs = %v, quer %v", got.Prefs, want)
 	}
 }

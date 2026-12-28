@@ -84,3 +84,56 @@ func TestTargetsCoverAllCurrentScopes(t *testing.T) {
 	}
 	eq(t, ips, []string{"10.0.0.20", "192.168.0.10"})
 }
+
+// AgentHere segue a rede da última varredura do agente online: não vale para o
+// roteador movido onde ele já esteve, nem com o agente offline.
+func TestSitesAgentHere(t *testing.T) {
+	te := newTest(t)
+	other, err := te.e.CreateSite(ctx, "Outro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := te.db.ExecContext(ctx, `INSERT INTO users (id, username, password_hash, created_at) VALUES ('usr_x', 'x', 'x', 'agora')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := te.db.ExecContext(ctx, `INSERT INTO role_bindings (user_id, network_id, role, granted_at)
+		SELECT 'usr_x', id, 'admin', 'agora' FROM networks WHERE id IN (?, ?)`, DefaultNetwork, other); err != nil {
+		t.Fatal(err)
+	}
+	check := func(step string, want ...string) {
+		t.Helper()
+		sites, err := te.e.Sites(ctx, "usr_x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, s := range sites {
+			if s.AgentHere {
+				got = append(got, s.ID)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: agente em %v, quer %v", step, got, want)
+		}
+	}
+	home := func() { te.scanNet("192.168.0", gwMAC, dev("192.168.0.10", "aa:00:00:00:00:01")) }
+	away := func() { te.scanNet("10.0.0", newGwMAC, dev("10.0.0.20", "bb:00:00:00:00:01")) }
+
+	check("antes de varrer", DefaultNetwork)
+	home()
+	away()
+	for _, r := range te.routers(DefaultNetwork) {
+		if r.GatewayMAC == newGwMAC {
+			if _, err := te.e.MoveRouter(ctx, DefaultNetwork, r.ID, other); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check("na outra rede", other)
+	home()
+	check("de volta", DefaultNetwork)
+	if _, err := te.db.ExecContext(ctx, `UPDATE agents SET status = 'offline'`); err != nil {
+		t.Fatal(err)
+	}
+	check("agente offline")
+}

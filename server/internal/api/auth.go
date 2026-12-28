@@ -227,6 +227,8 @@ type NetworkRole struct {
 type MeResponse struct {
 	User     authz.User    `json:"user"`
 	Networks []NetworkRole `json:"networks"`
+	// LastNetwork: última rede escolhida pelo usuário, se ele ainda a vê.
+	LastNetwork string `json:"last_network,omitempty"`
 }
 
 func (a *app) me(w http.ResponseWriter, r *http.Request) {
@@ -237,6 +239,11 @@ func (a *app) writeMe(w http.ResponseWriter, r *http.Request, p *authz.Principal
 	nets, err := a.o.Inventory.Networks(r.Context(), p.NetworkIDs())
 	if err != nil {
 		a.internal(w, "listar redes", err)
+		return
+	}
+	prefs, err := a.o.Auth.Prefs(r.Context(), p.ID)
+	if err != nil {
+		a.internal(w, "ler preferências", err)
 		return
 	}
 	resp := MeResponse{User: p.User, Networks: []NetworkRole{}}
@@ -250,6 +257,9 @@ func (a *app) writeMe(w http.ResponseWriter, r *http.Request, p *authz.Principal
 			}
 		}
 		resp.Networks = append(resp.Networks, nr)
+		if n.ID == prefs[lastNetworkPref] {
+			resp.LastNetwork = n.ID
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

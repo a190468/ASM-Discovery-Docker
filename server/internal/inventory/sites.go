@@ -34,6 +34,8 @@ type Site struct {
 	LastScanAt   string `json:"last_scan_at,omitempty"`
 	Agents       int    `json:"agents"`
 	AgentsOnline int    `json:"agents_online"`
+	// AgentHere: um agente online está nesta rede agora (última varredura dele).
+	AgentHere bool `json:"agent_here,omitempty"`
 }
 
 // SiteRouter é um roteador do local (lista de Gerenciar locais).
@@ -76,6 +78,13 @@ type SiteDetails struct {
 const servingAgent = `(a.network_id = n.id OR a.id IN (SELECT s.agent_id FROM agent_scopes s JOIN routers r2 ON r2.id = s.router_id
 	WHERE r2.network_id = n.id))`
 
+// agentHere: o agente a viu um roteador do local n na última varredura dele, ou
+// está pareado em n e ainda não varreu. Diferente de servingAgent, não vale para
+// uma rede onde o computador do agente já esteve e não está mais.
+const agentHere = `(EXISTS (SELECT 1 FROM agent_scopes s JOIN routers r3 ON r3.id = s.router_id WHERE s.agent_id = a.id AND r3.network_id = n.id
+		AND s.last_scan_at IS (SELECT MAX(m.last_scan_at) FROM agent_scopes m WHERE m.agent_id = a.id))
+	OR (a.network_id = n.id AND NOT EXISTS (SELECT 1 FROM agent_scopes s WHERE s.agent_id = a.id)))`
+
 // ErrLastSite: arquivar deixaria o usuário sem nenhum local ativo.
 var ErrLastSite = errors.New("último local ativo")
 
@@ -89,7 +98,8 @@ func (e *Engine) Sites(ctx context.Context, userID string) ([]Site, error) {
 			(SELECT COUNT(*) FROM devices d JOIN routers r ON r.id = d.router_id WHERE r.network_id = n.id AND d.merged_into IS NULL),
 			COALESCE((SELECT MAX(r.last_scan_at) FROM routers r WHERE r.network_id = n.id), ''),
 			(SELECT COUNT(*) FROM agents a WHERE a.revoked_at IS NULL AND `+servingAgent+`),
-			(SELECT COUNT(*) FROM agents a WHERE a.revoked_at IS NULL AND a.status = 'online' AND `+servingAgent+`)
+			(SELECT COUNT(*) FROM agents a WHERE a.revoked_at IS NULL AND a.status = 'online' AND `+servingAgent+`),
+			EXISTS (SELECT 1 FROM agents a WHERE a.revoked_at IS NULL AND a.status = 'online' AND `+agentHere+`)
 		FROM networks n
 		JOIN role_bindings b ON b.network_id = n.id AND b.user_id = ?
 		JOIN ordered o ON o.id = n.id
@@ -103,7 +113,7 @@ func (e *Engine) Sites(ctx context.Context, userID string) ([]Site, error) {
 	for rows.Next() {
 		var s Site
 		if err := rows.Scan(&s.ID, &s.Name, &s.Contact, &s.Address, &s.Notes, &s.Archived, &s.Color, &s.Role,
-			&s.Routers, &s.Devices, &s.LastScanAt, &s.Agents, &s.AgentsOnline); err != nil {
+			&s.Routers, &s.Devices, &s.LastScanAt, &s.Agents, &s.AgentsOnline, &s.AgentHere); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

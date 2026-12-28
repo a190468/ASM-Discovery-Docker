@@ -91,6 +91,8 @@ export interface NetworkRole {
 export interface Me {
   user: User;
   networks: NetworkRole[];
+  /** Última rede escolhida por este usuário; ausente se ele não escolheu ou perdeu o acesso. */
+  last_network?: string;
 }
 
 export type PresenceState = 'new' | 'online' | 'absent' | 'unknown';
@@ -211,6 +213,8 @@ export interface Site {
   last_scan_at?: string;
   agents: number;
   agents_online: number;
+  /** Um agente online está nesta rede agora (pela última varredura dele). */
+  agent_here?: boolean;
 }
 
 /** Roteador de um local (Gerenciar locais). */

@@ -172,3 +172,14 @@ func mustParse(s string) time.Time {
 	}
 	return v
 }
+
+// O container não tem onde gravar arquivo temporário (raiz só leitura, sem
+// /tmp): com temp_store em arquivo, excluir uma rede com histórico grande falha
+// com "disk I/O error (6410)".
+func TestTempStoreInMemory(t *testing.T) {
+	db := open(t)
+	var v int
+	if err := db.QueryRowContext(ctx, `PRAGMA temp_store`).Scan(&v); err != nil || v != 2 {
+		t.Fatalf("temp_store = %d (%v), quer 2 (MEMORY)", v, err)
+	}
+}

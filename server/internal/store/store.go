@@ -105,8 +105,11 @@ func Open(path string) (*DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("criar diretório do banco: %w", err)
 	}
+	// temp_store: o container roda com a raiz só leitura e sem /tmp. Um comando
+	// que mexe em muitas linhas pediria um arquivo temporário e falharia com
+	// "disk I/O error (6410)"; em memória, não depende do disco.
 	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)" +
-		"&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"
+		"&_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)&_pragma=temp_store(MEMORY)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

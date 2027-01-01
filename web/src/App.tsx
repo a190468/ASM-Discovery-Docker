@@ -37,7 +37,8 @@ import { AgentsDialog, AgentUpdateBanner } from './components/AgentsDialog';
 import { HereDialog, ReadOnlyBanner } from './components/HereDialog';
 import { SitesDialog } from './components/SitesDialog';
 import { NewRouterBanner, NewRouterDialog } from './components/NewRouterDialog';
-import { AboutDialog, BugDialog, FontDialog, RenameNetworkDialog } from './components/Dialogs';
+import { AboutDialog, BugDialog, RenameNetworkDialog } from './components/Dialogs';
+import { FontDialog } from './components/FontDialog';
 import { applyFont } from './fonts';
 import { DeviceList } from './components/DeviceList';
 import { EventsPanel } from './components/EventsPanel';
@@ -551,15 +552,17 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     setExporting(false);
   }
 
-  async function saveFont(family: string, size: string) {
-    setFont({ family, size });
+  async function saveFont(family: string, size: string): Promise<boolean> {
     applyFont(family, size);
-    setOpen(null);
     try {
       await api.setPref('ui.font', family);
       await api.setPref('ui.zoom', size === 'm' ? '' : size);
+      setFont({ family, size });
+      return true;
     } catch {
-      setNotice(t('Não consegui falar com o servidor.'));
+      // Não gravou: a tela volta ao que está salvo.
+      applyFont(font.family, font.size);
+      return false;
     }
   }
 
@@ -771,6 +774,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
         {open === 'ajustes' &&
           (settingsTab === 'params' ? (
             <ParamsDialog api={api} onClose={() => setOpen(null)} onChanged={setParams} onTab={setSettingsTab} />
+          ) : settingsTab === 'font' ? (
+            <FontDialog font={font.family} size={font.size} onSave={saveFont} onClose={() => setOpen(null)} onTab={setSettingsTab} />
           ) : (
             <AISettingsDialog api={api} onClose={() => setOpen(null)} onChanged={() => undefined} onTab={setSettingsTab} />
           ))}
@@ -827,9 +832,6 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
           />
         )}
         {usageOpen && <UsageDialog api={api} networks={networks} networkId={networkId} onClose={() => setUsageOpen(false)} />}
-        {open === 'fonte' && (
-          <FontDialog font={font.family} size={font.size} onSave={(f, z) => void saveFont(f, z)} onClose={() => setOpen(null)} />
-        )}
         {exporting && (
           <ExportDialog
             title={t('Exportar CSV')}

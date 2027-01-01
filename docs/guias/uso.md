@@ -56,8 +56,7 @@ quando está online, laranja com "offline desde HH:MM" quando parou de falar com
 | Busca | Filtra por qualquer palavra: nome, tipo, IP, MAC, fabricante, cômodo, responsável, criticidade |
 | Todos / Online / Offline | Filtra pelo estado, com a contagem de cada um |
 | Sino | Eventos das últimas 24 h ou 7 dias |
-| Aa | Fonte e tamanho do texto |
-| Engrenagem | Ajustes: parâmetros e análise com Claude |
+| Engrenagem | Ajustes: parâmetros, fonte e tamanho do texto e análise com Claude |
 | (i) e inseto | Sobre (versão) e Relatar um problema |
 | PT / EN | Troca o idioma na hora |
 | Porta vermelha | Sair |
@@ -368,6 +367,8 @@ abriu), com o **?** explicando cada tipo de evento.
 
 **Ajustes > Parâmetros** (só o dono do servidor muda): tempo de inatividade da página e intervalo da
 varredura automática. Valem para todos os usuários e todas as redes.
+
+**Ajustes > Fonte e tamanho** (qualquer usuário): muda a letra e o tamanho do texto só para você.
 
 ![Usuários e acesso](img/20-usuarios.jpg)
 

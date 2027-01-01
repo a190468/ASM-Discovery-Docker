@@ -3,7 +3,6 @@ import type { NetworkRole, Site } from '../api';
 import icAjustes from '../assets/topbar/ajustes.png';
 import icBug from '../assets/topbar/bug.png';
 import icEventos from '../assets/topbar/eventos.png';
-import icFonte from '../assets/topbar/fonte.png';
 import icSair from '../assets/topbar/sair.png';
 import icSobre from '../assets/topbar/sobre.png';
 import icVarrer from '../assets/topbar/varrer.png';
@@ -12,7 +11,7 @@ import { networkLabel, type Filter } from '../model';
 import { AGENT_DOT, siteAgentState, siteColor } from '../sites';
 import { minutesText } from './ParamsDialog';
 
-export type TopBarItem = 'eventos' | 'fonte' | 'ajustes' | 'sobre' | 'bug';
+export type TopBarItem = 'eventos' | 'ajustes' | 'sobre' | 'bug';
 
 interface Props {
   /** Título da tela aberta ("Aparelhos", "Histórico"…). */
@@ -55,7 +54,7 @@ interface Props {
 
 /**
  * Barra superior no desenho da TopBarView da v0.8.5: título, rede, Varrer
- * agora, busca, filtro e, à direita, o grupo Eventos / Fonte / Ajustes /
+ * agora, busca, filtro e, à direita, o grupo Eventos / Ajustes /
  * Sobre / Relatar problema, o idioma e o Encerrar.
  */
 export function TopBar(p: Props) {
@@ -88,11 +87,10 @@ export function TopBar(p: Props) {
       icon: icEventos,
       tip: p.eventCount > 0 ? `${p.eventCount}${t(' evento(s) não lido(s). Linha do tempo de eventos')}` : t('Linha do tempo de eventos'),
     },
-    { key: 'fonte', icon: icFonte, tip: t('Fonte e tamanho do texto') },
     {
       key: 'ajustes',
       icon: icAjustes,
-      tip: t('Ajustes: parâmetros e análise com Claude'),
+      tip: t('Ajustes: parâmetros, fonte e análise com Claude'),
     },
     { key: 'sobre', icon: icSobre, tip: t('Sobre o ASM - Discovery') },
     { key: 'bug', icon: icBug, tip: t('Relatar um problema') },

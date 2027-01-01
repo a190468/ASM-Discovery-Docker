@@ -13,7 +13,7 @@ test('parâmetros: tempo de inatividade e intervalo da varredura', async ({ page
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByTestId('auto-scan')).toHaveAccessibleName('Repetir a cada 10 min');
 
-  await page.getByRole('button', { name: 'Ajustes: parâmetros e análise com Claude' }).click();
+  await page.getByRole('button', { name: 'Ajustes: parâmetros, fonte e análise com Claude' }).click();
   await expect(page.getByRole('heading', { name: 'Parâmetros', level: 2 })).toBeVisible();
   const idle = page.getByLabel('Tempo de inatividade da página');
   const scan = page.getByLabel('Intervalo da próxima varredura');
@@ -29,7 +29,7 @@ test('parâmetros: tempo de inatividade e intervalo da varredura', async ({ page
   await expect(page.getByTestId('auto-scan')).toHaveAccessibleName('Repetir a cada 30 min');
 
   // Volta ao padrão para não afetar os outros testes.
-  await page.getByRole('button', { name: 'Ajustes: parâmetros e análise com Claude' }).click();
+  await page.getByRole('button', { name: 'Ajustes: parâmetros, fonte e análise com Claude' }).click();
   await page.getByLabel('Tempo de inatividade da página').fill('30');
   await page.getByLabel('Intervalo da próxima varredura').fill('10');
   await page.getByRole('button', { name: 'Salvar' }).click();

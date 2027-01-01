@@ -360,7 +360,7 @@ export const extra: Record<string, string> = {
   'Não guarda nada importante. Ex.: TV da recepção, lâmpada inteligente.': 'Stores nothing important. E.g. reception TV, smart bulb.',
   'Que dados: até 200 caracteres, em uma linha só.': 'What data: up to 200 characters, on one line.',
   'Escreva só que tipo de dado é. Não escreva senhas nem os próprios dados.': 'Write only what kind of data it is. Do not write passwords or the data itself.',
-  'CRITICIDADE ALTA': 'HIGH CRITICALITY',
+  'Impacto alto': 'High impact',
   'Este aparelho é muito importante para a empresa. ': 'This device is very important to the company. ',
   'Não quer dizer que ele está com problema.': 'It does not mean something is wrong with it.',
   'use Editar informações para responder.': 'use Edit information to answer.',

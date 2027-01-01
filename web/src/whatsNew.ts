@@ -27,8 +27,16 @@ export interface Release {
 export const RELEASES: Release[] = [
   {
     date: '2027-01-01',
-    summary: { pt: 'Criticidade e redes', en: 'Criticality and networks' },
+    summary: { pt: 'Autorização e criticidade', en: 'Authorization and criticality' },
     items: [
+      {
+        icon: 'shield',
+        title: { pt: 'Autorização antes de varrer', en: 'Authorization before scanning' },
+        text: {
+          pt: 'Uma rede nova só é varrida depois que alguém registra quem autorizou. A resposta fica em Autorizar varredura e na Auditoria.',
+          en: 'A new network is only scanned after someone records who authorized it. The answer is kept in Authorize scan and in the Audit log.',
+        },
+      },
       {
         icon: 'device',
         title: { pt: 'Criticidade do aparelho', en: 'Device criticality' },

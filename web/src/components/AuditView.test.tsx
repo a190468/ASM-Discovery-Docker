@@ -51,7 +51,7 @@ describe('AuditView', () => {
         <AuditView api={api} />
       </LangProvider>,
     );
-    expect((await screen.findByTestId('audit-3')).textContent).toContain('Moveu um roteador para outro local');
+    expect((await screen.findByTestId('audit-3')).textContent).toContain('Moveu um roteador para outra rede');
     expect(screen.getByTestId('audit-4').textContent).toContain('Tentativa de entrar com senha errada');
     expect(screen.getByTestId('audit-4').textContent).toContain('Sistema');
     expect(screen.getByTestId('audit-3').textContent).toContain('Filial');

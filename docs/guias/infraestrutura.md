@@ -92,7 +92,7 @@ sequenceDiagram
     participant S as asm-server
     participant A as asm-agent (local novo)
 
-    Adm->>UI: Agentes deste local > Adicionar agente
+    Adm->>UI: Agentes desta rede > Adicionar agente
     UI->>S: gerar convite (prazo 1 h, 24 h ou 7 dias)
     S-->>UI: .env.agent (URL, pin do servidor, convite de uso único)
     Adm->>A: copia o .env.agent e roda docker compose up

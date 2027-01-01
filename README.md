@@ -76,7 +76,7 @@ restringir essa política, nunca ampliar.
 
 **Agente com várias VLANs.** O agente varre todas as interfaces do host, inclusive VLANs
 802.1Q já configuradas (ex.: `eth0.20`), e cada sub-rede vira um roteador do local, com a
-interface e o ID da VLAN em *Gerenciar locais*. Para escolher só algumas, ou trocar a
+interface e o ID da VLAN em *Gerenciar redes*. Para escolher só algumas, ou trocar a
 sub-rede padrão de uma interface (a da interface, cortada em /24 quando maior que /22), use
 `ASM_AGENT_SCOPES`, com entradas separadas por vírgula: `eth0,eth0.20,eth0.30=10.0.30.0/23`.
 A política local continua mandando: uma sub-rede fora de `allowed_cidrs`, dentro de
@@ -210,7 +210,7 @@ clientes alcancem e ponha um agente em cada local.
    **sem proxy que termine o TLS**: os agentes usam mTLS e conferem o pin da chave
    do servidor. Atrás de um proxy reverso, use passagem TCP. O endereço que vai
    para os agentes é `wss://<1º ASM_TLS_SANS>:8443`; troque com `ASM_AGENT_PUBLIC_URL`.
-3. Na interface, abra o menu da rede > **Agentes deste local…** > **Adicionar
+3. Na interface, abra o menu da rede > **Agentes desta rede…** > **Adicionar
    agente**. A tela gera um convite de uso único (vence em 1 hora, 24 horas ou
    7 dias) já dentro do arquivo `.env.agent` e mostra os passos.
 4. No computador Linux do cliente: clone este repositório, salve o `.env.agent`

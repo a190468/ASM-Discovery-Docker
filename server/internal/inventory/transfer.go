@@ -55,6 +55,8 @@ const (
 var (
 	// ErrBadExport: não é um arquivo de rede, está cortado ou foi alterado.
 	ErrBadExport = errors.New("arquivo de rede inválido")
+	// ErrNoRouters: nenhum dos roteadores escolhidos está no arquivo.
+	ErrNoRouters = errors.New("nenhum roteador do arquivo foi escolhido")
 	// ErrNewerExport: o arquivo veio de uma versão mais nova do servidor.
 	ErrNewerExport = errors.New("arquivo de rede de uma versão mais nova")
 )
@@ -326,7 +328,9 @@ type importer struct {
 	// defined e needed conferem as chaves estrangeiras antes do commit.
 	defined, needed map[string]bool
 	analyses        map[int64]int64
-	res             ImportResult
+	// only: ids (do arquivo) dos roteadores escolhidos; nil = todos.
+	only map[string]bool
+	res  ImportResult
 }
 
 func (im *importer) id(old string) string {
@@ -343,37 +347,128 @@ func badExport(format string, a ...any) error {
 	return fmt.Errorf("%w: %s", ErrBadExport, fmt.Sprintf(format, a...))
 }
 
+// openExport lê e confere o cabeçalho; lines segue na primeira tabela.
+func openExport(r io.Reader) (ExportHeader, *lineReader, error) {
+	var h ExportHeader
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return h, nil, badExport("não é gzip")
+	}
+	lines := &lineReader{r: bufio.NewReaderSize(io.LimitReader(zr, maxImportPlain), 64<<10)}
+	raw, err := lines.next()
+	if err != nil {
+		return h, nil, err
+	}
+	if json.Unmarshal(raw, &h) != nil || h.Format != ExportFormat || h.Version < 1 {
+		return h, nil, badExport("cabeçalho")
+	}
+	if h.Version > ExportVersion || h.Schema > store.Latest() {
+		return h, nil, ErrNewerExport
+	}
+	if _, err := time.Parse(time.RFC3339, h.ExportedAt); err != nil || h.Origin == "" || strings.TrimSpace(h.Network.Name) == "" {
+		return h, nil, badExport("cabeçalho")
+	}
+	return h, lines, nil
+}
+
+// ExportPreview é o que Importar rede mostra antes de gravar.
+type ExportPreview struct {
+	Name       string          `json:"name"`
+	ExportedAt string          `json:"exported_at"`
+	Routers    []PreviewRouter `json:"routers"`
+}
+
+// PreviewRouter é uma faixa do arquivo. ID é o do arquivo, para escolher o que entra.
+type PreviewRouter struct {
+	ID         string `json:"id"`
+	Nickname   string `json:"nickname,omitempty"`
+	Subnet     string `json:"subnet,omitempty"`
+	GatewayMAC string `json:"gateway_mac,omitempty"`
+	GatewayIP  string `json:"gateway_ip,omitempty"`
+	LastScanAt string `json:"last_scan_at,omitempty"`
+	Devices    int    `json:"devices"`
+}
+
+// PreviewImport lista as faixas do arquivo, com quantos aparelhos cada uma tem.
+// Não grava nada; a conferência completa do arquivo é a de ImportNetwork.
+func PreviewImport(r io.Reader) (ExportPreview, error) {
+	h, lines, err := openExport(r)
+	if err != nil {
+		return ExportPreview{}, err
+	}
+	out := ExportPreview{Name: h.Network.Name, ExportedAt: h.ExportedAt, Routers: []PreviewRouter{}}
+	var cur exportTable
+	for {
+		raw, err := lines.next()
+		if err != nil {
+			return out, err
+		}
+		if raw[0] != '[' {
+			var line struct {
+				exportTable
+				exportEnd
+			}
+			if json.Unmarshal(raw, &line) != nil {
+				return out, badExport("linha ilegível")
+			}
+			if line.End {
+				return out, nil
+			}
+			cur = line.exportTable
+			continue
+		}
+		if cur.Table != "routers" && cur.Table != "devices" {
+			continue
+		}
+		var vals []any
+		if json.Unmarshal(raw, &vals) != nil || len(vals) != len(cur.Cols) {
+			return out, badExport("registro de %s", cur.Table)
+		}
+		col := func(name string) string {
+			i := slices.Index(cur.Cols, name)
+			if i < 0 {
+				return ""
+			}
+			s, _ := vals[i].(string)
+			return s
+		}
+		if cur.Table == "routers" {
+			out.Routers = append(out.Routers, PreviewRouter{ID: col("id"), Nickname: col("nickname"), Subnet: col("subnet_cidr"),
+				GatewayMAC: col("gateway_mac"), GatewayIP: col("gateway_ip"), LastScanAt: col("last_scan_at")})
+			continue
+		}
+		if col("merged_into") == "" {
+			if i := slices.IndexFunc(out.Routers, func(x PreviewRouter) bool { return x.ID == col("router_id") }); i >= 0 {
+				out.Routers[i].Devices++
+			}
+		}
+	}
+}
+
 // ImportNetwork cria um local novo com o conteúdo do arquivo. Nada é misturado
 // a um local que já existe. name vazio usa o nome da origem. Com duplicate
 // falso, a rede que já está aqui devolve AlreadyImportedError. Os aparelhos que
 // estavam online entram como "unknown": ninguém os vê a partir daqui.
 //
+// only escolhe as faixas que entram, pelos ids de PreviewImport; vazio = todas.
+//
 // Os agentes entram como removidos, só para o histórico dizer quem viu o quê.
 // Um agente pareado depois neste local reconhece o roteador pela mesma chave e
 // continua o histórico importado (ensureRouter).
-func (e *Engine) ImportNetwork(ctx context.Context, r io.Reader, name string, duplicate bool) (ImportResult, error) {
-	zr, err := gzip.NewReader(r)
-	if err != nil {
-		return ImportResult{}, badExport("não é gzip")
-	}
-	lines := &lineReader{r: bufio.NewReaderSize(io.LimitReader(zr, maxImportPlain), 64<<10)}
-	raw, err := lines.next()
+func (e *Engine) ImportNetwork(ctx context.Context, r io.Reader, name string, duplicate bool, only ...string) (ImportResult, error) {
+	h, lines, err := openExport(r)
 	if err != nil {
 		return ImportResult{}, err
-	}
-	var h ExportHeader
-	if json.Unmarshal(raw, &h) != nil || h.Format != ExportFormat || h.Version < 1 {
-		return ImportResult{}, badExport("cabeçalho")
-	}
-	if h.Version > ExportVersion || h.Schema > store.Latest() {
-		return ImportResult{}, ErrNewerExport
-	}
-	if _, err := time.Parse(time.RFC3339, h.ExportedAt); err != nil || h.Origin == "" || strings.TrimSpace(h.Network.Name) == "" {
-		return ImportResult{}, badExport("cabeçalho")
 	}
 	im := &importer{netID: proto.NewID("net"), now: e.nowStr(), ids: map[string]string{}, defined: map[string]bool{},
 		needed: map[string]bool{}, analyses: map[int64]int64{}}
 	im.res = ImportResult{ID: im.netID, ExportedAt: h.ExportedAt}
+	if len(only) > 0 {
+		im.only = map[string]bool{}
+		for _, id := range only {
+			im.only[id] = true
+		}
+	}
 	err = e.db.Tx(ctx, func(tx *sql.Tx) error {
 		if !duplicate {
 			if err := findImported(ctx, tx, h.Origin); err != nil {
@@ -403,6 +498,9 @@ func (e *Engine) ImportNetwork(ctx context.Context, r io.Reader, name string, du
 				return badExport("%s citado e ausente", id)
 			}
 		}
+		if err := im.dropRouters(ctx, tx); err != nil {
+			return err
+		}
 		origin, err := json.Marshal(importOrigin{Origin: h.Origin, ExportedAt: h.ExportedAt, ImportedAt: im.now})
 		if err != nil {
 			return err
@@ -411,6 +509,58 @@ func (e *Engine) ImportNetwork(ctx context.Context, r io.Reader, name string, du
 		return err
 	})
 	return im.res, err
+}
+
+// dropRouters tira as faixas que não foram escolhidas. Elas entram e saem na
+// mesma transação: assim as referências do arquivo são conferidas inteiras, e a
+// faixa sai pelo mesmo caminho de "Remover esta faixa".
+func (im *importer) dropRouters(ctx context.Context, tx *sql.Tx) error {
+	if im.only == nil {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM routers WHERE network_id = ?`, im.netID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	keep := map[string]bool{}
+	for id := range im.only {
+		if n, ok := im.ids[id]; ok {
+			keep[n] = true
+		}
+	}
+	var drop []string
+	kept := 0
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		if keep[id] {
+			kept++
+		} else {
+			drop = append(drop, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	_ = rows.Close()
+	if kept == 0 {
+		return ErrNoRouters
+	}
+	for _, id := range drop {
+		devices, events, err := deleteRouterTx(ctx, tx, im.netID, id, im.now)
+		if err != nil {
+			return err
+		}
+		im.res.Routers--
+		im.res.Devices -= devices
+		im.res.Events -= int(events)
+	}
+	// Quem escolheu as faixas já respondeu o aviso "Roteador novo" da origem.
+	_, err = tx.ExecContext(ctx, `UPDATE routers SET confirmed_at = ? WHERE network_id = ? AND confirmed_at IS NULL`, im.now, im.netID)
+	return err
 }
 
 // findImported procura a rede entre os locais ativos: importada antes, ou a
@@ -587,6 +737,15 @@ func (ti *tableInsert) insert(ctx context.Context, im *importer, raw []byte) err
 	var vals []any
 	if err := dec.Decode(&vals); err != nil || len(vals) != len(ti.cols) {
 		return badExport("registro de %s", ti.t.name)
+	}
+	if ti.t.name == "network_events" && im.only != nil {
+		// Evento de uma faixa que não vai ficar. Não dá para apagar depois:
+		// network_events é só de acréscimo.
+		if i := slices.Index(ti.cols, "router_id"); i >= 0 {
+			if id, _ := vals[i].(string); id != "" && !im.only[id] {
+				return nil
+			}
+		}
 	}
 	args := make([]any, 0, len(vals)+3)
 	var analysis int64

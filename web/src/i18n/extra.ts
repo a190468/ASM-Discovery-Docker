@@ -3,6 +3,9 @@
  * períodos do histórico). Chave = texto em PT-BR, como no dicionário do original.
  */
 export const extra: Record<string, string> = {
+  'Versão atual': 'Current version',
+  Versões: 'Versions',
+  Versão: 'Version',
   'MESMO MAC': 'SAME MAC',
   'Este aparelho tem mais de uma placa de rede. Outros IPs: ': 'This device has more than one network card. Other IPs: ',
   'Aparelho novo avisa no sino e entra em Riscos da rede como "aparelho fora da lista aprovada" (médio). Só dá para juntar registros que nunca estiveram online ao mesmo tempo, ou placas da mesma máquina.':
@@ -361,6 +364,11 @@ export const extra: Record<string, string> = {
   'Que dados: até 200 caracteres, em uma linha só.': 'What data: up to 200 characters, on one line.',
   'Escreva só que tipo de dado é. Não escreva senhas nem os próprios dados.': 'Write only what kind of data it is. Do not write passwords or the data itself.',
   'CRITICIDADE ALTA': 'HIGH CRITICALITY',
+  'Favorito': 'Favorite',
+  'Marcar como favorito. ': 'Mark as favorite. ',
+  'Favorito. Clique para desmarcar. ': 'Favorite. Click to unmark. ',
+  'É só uma marca para achar o aparelho mais rápido, e vale para todos que veem esta rede. Não é a criticidade.': 'It is just a mark to find the device faster, shared by everyone who sees this network. It is not the criticality.',
+  'Não consegui mudar o favorito. Tente de novo.': 'I could not change the favorite. Try again.',
   'Este aparelho é muito importante para a empresa. ': 'This device is very important to the company. ',
   'Não quer dizer que ele está com problema.': 'It does not mean something is wrong with it.',
   'use Editar informações para responder.': 'use Edit information to answer.',

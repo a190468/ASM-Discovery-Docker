@@ -3,6 +3,7 @@ import type { NetworkRole, Site } from '../api';
 import icAjustes from '../assets/topbar/ajustes.png';
 import icBug from '../assets/topbar/bug.png';
 import icEventos from '../assets/topbar/eventos.png';
+import icNovidades from '../assets/topbar/novidades.svg';
 import icSair from '../assets/topbar/sair.png';
 import icSobre from '../assets/topbar/sobre.png';
 import icVarrer from '../assets/topbar/varrer.png';
@@ -11,7 +12,7 @@ import { networkLabel, type Filter } from '../model';
 import { AGENT_DOT, siteAgentState, siteColor } from '../sites';
 import { minutesText } from './ParamsDialog';
 
-export type TopBarItem = 'eventos' | 'ajustes' | 'sobre' | 'bug';
+export type TopBarItem = 'eventos' | 'ajustes' | 'novidades' | 'sobre' | 'bug';
 
 interface Props {
   /** Título da tela aberta ("Aparelhos", "Histórico"…). */
@@ -55,7 +56,7 @@ interface Props {
 /**
  * Barra superior no desenho da TopBarView da v0.8.5: título, rede, Varrer
  * agora, busca, filtro e, à direita, o grupo Eventos / Ajustes /
- * Sobre / Relatar problema, o idioma e o Encerrar.
+ * Novidades / Sobre / Relatar problema, o idioma e o Encerrar.
  */
 export function TopBar(p: Props) {
   const { t, lang, setLang } = useLang();
@@ -92,6 +93,7 @@ export function TopBar(p: Props) {
       icon: icAjustes,
       tip: t('Ajustes: parâmetros, fonte e análise com Claude'),
     },
+    { key: 'novidades', icon: icNovidades, tip: t('Novidades') },
     { key: 'sobre', icon: icSobre, tip: t('Sobre o ASM - Discovery') },
     { key: 'bug', icon: icBug, tip: t('Relatar um problema') },
   ];

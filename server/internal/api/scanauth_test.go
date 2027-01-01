@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/a190468/asm-discovery-docker/proto"
+	"github.com/a190468/asm-discovery-docker/server/internal/agents"
 	"github.com/a190468/asm-discovery-docker/server/internal/devseed"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
 )
@@ -43,7 +44,7 @@ func TestScanAuthAPI(t *testing.T) {
 			t.Fatalf("%s: %d %s", body, rec.Code, rec.Body.String())
 		}
 	}
-	ok := `{"keys":["k1"],"allow":true,"declared":true,"basis":"written","authorized_by":"Ana, gerente","reference":"e-mail 3/1","ai_allowed":false}`
+	ok := `{"keys":["k1"],"allow":true,"declared":true,"basis":"written","authorized_by":"Ana, gerente","reference":"e-mail 3/1","ai_allowed":false,"place":{"network_id":"net_default"}}`
 	l := decode[scanAuthResp](t, env.do(http.MethodPut, url, ok, withCookie(c)))
 	if s := l.Networks[0]; s.Status != "authorized" || s.DecidedBy != "admin" || s.Reference != "e-mail 3/1" {
 		t.Fatalf("gravada = %+v", s)
@@ -64,6 +65,73 @@ func TestScanAuthAPI(t *testing.T) {
 		if rec := env.do(http.MethodPut, url, ok, withCookie(uc)); rec.Code != u.want {
 			t.Fatalf("%s respondendo: %d %s", u.name, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+type fixedAgents []agents.AgentInfo
+
+func (f fixedAgents) List() []agents.AgentInfo { return f }
+
+// "Que rede é esta?": o técnico separa a rede nova e continua a vê-la; trocar
+// roteador ou mexer em rede alheia é do admin. Com a rede visitada na tela, a
+// próxima pergunta também aparece, e a rede de origem avisa que está parada.
+func TestScanPlaceAPI(t *testing.T) {
+	ctx := context.Background()
+	at := func(key string) proto.LocalNetwork {
+		return proto.LocalNetwork{Key: key, Interface: "eth0", Subnet: "10.0.0.0/24", GatewayIP: "10.0.0.1", GatewayMAC: key}
+	}
+	hub := fixedAgents{{ID: devseed.AgentID, Connected: true, ScanAuth: true, Networks: []proto.LocalNetwork{at("k1")}}}
+	env := newAPI(t, true, func(o *Options) { o.Agents = hub })
+	see := func(key string) {
+		t.Helper()
+		hub[0].Networks[0] = at(key)
+		if _, err := env.inv.NetworksSeen(ctx, devseed.AgentID, hub[0].Networks); err != nil {
+			t.Fatal(err)
+		}
+	}
+	see("k1")
+	const home = "/api/networks/net_default/scan-auth"
+	tec, dono := addUser(t, env, "tecnico", "technician"), env.login("admin", adminPass)
+	l := decode[ScanAuthResponse](t, env.do(http.MethodGet, home, "", withCookie(tec)))
+	if !l.Elsewhere || len(l.Networks) != 1 || !l.Networks[0].Here || !l.Networks[0].AskPlace {
+		t.Fatalf("antes = %+v", l)
+	}
+	put := func(c *http.Cookie, key, place string, want int, code string) ScanAuthResponse {
+		t.Helper()
+		body := `{"keys":["` + key + `"],"allow":true,"declared":true,"basis":"own","authorized_by":"Ana","ai_allowed":true` + place + `}`
+		rec := env.do(http.MethodPut, home, body, withCookie(c))
+		if rec.Code != want || code != "" && decode[map[string]string](t, rec)["error"] != code {
+			t.Fatalf("%s: %d %s", place, rec.Code, rec.Body.String())
+		}
+		return decode[ScanAuthResponse](t, rec)
+	}
+	other, err := env.inv.CreateSite(ctx, "Outra")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rs, err := env.inv.SiteRouters(ctx, "net_default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(tec, "k1", ``, http.StatusConflict, "place_required")
+	put(tec, "k1", `,"place":{"new_name":"  "}`, http.StatusBadRequest, "bad_name")
+	put(tec, "k1", `,"place":{"network_id":"net_default","replaces":"`+rs[0].ID+`"}`, http.StatusForbidden, "forbidden")
+	put(tec, "k1", `,"place":{"network_id":"`+other+`"}`, http.StatusNotFound, "not_found")
+	tata := put(tec, "k1", `,"place":{"new_name":" Rede Tata "}`, http.StatusOK, "").PlacedIn
+	me := decode[MeResponse](t, env.do(http.MethodGet, "/api/me", "", withCookie(tec)))
+	if i := slices.IndexFunc(me.Networks, func(n NetworkRole) bool { return n.ID == tata }); i < 0 || me.Networks[i].Name != "Rede Tata" || me.Networks[i].Role != "technician" {
+		t.Fatalf("redes do técnico = %+v", me.Networks)
+	}
+	if l := decode[ScanAuthResponse](t, env.do(http.MethodGet, "/api/networks/"+tata+"/scan-auth", "", withCookie(tec))); l.Elsewhere || len(l.Networks) != 1 {
+		t.Fatalf("na rede nova = %+v", l)
+	}
+	see("k2")
+	l = decode[ScanAuthResponse](t, env.do(http.MethodGet, "/api/networks/"+tata+"/scan-auth", "", withCookie(tec)))
+	if !l.Elsewhere || len(l.Networks) != 2 || l.Networks[0].Key != "k2" || !l.Networks[0].Here || l.Networks[0].NetworkID != "net_default" {
+		t.Fatalf("pergunta vista da rede visitada = %+v", l)
+	}
+	if l := put(dono, "k2", `,"place":{"network_id":"net_default","replaces":"`+rs[0].ID+`"}`, http.StatusOK, ""); l.PlacedIn != "net_default" || l.Elsewhere {
+		t.Fatalf("roteador trocado = %+v", l)
 	}
 }
 

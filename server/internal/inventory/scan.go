@@ -235,28 +235,12 @@ func (e *Engine) ensureRouter(ctx context.Context, tx *sql.Tx, agentID string, s
 	if err := tx.QueryRowContext(ctx, `SELECT network_id FROM agents WHERE id = ?`, agentID).Scan(&netID); err != nil {
 		return "", "", err
 	}
-	var id string
-	var last sql.NullString
-	// Só roteador do local do agente, ou movido dele para outro local por um
-	// admin (router_sources), que tem preferência: a chave é informada pelo
-	// agente e pode se repetir entre clientes.
-	err := tx.QueryRowContext(ctx, `SELECT r.id, r.last_scan_at FROM routers r
-		LEFT JOIN router_sources o ON o.router_id = r.id AND o.network_id = ?
-		WHERE r.router_key = ? AND (r.network_id = ? OR o.router_id IS NOT NULL)
-		ORDER BY o.router_id IS NULL, r.last_scan_at DESC, r.id LIMIT 1`, netID, key, netID).Scan(&id, &last)
-	if err == nil {
-		return id, last.String, nil
+	id, last, err := findRouter(ctx, tx, netID, key)
+	if err != nil || id != "" {
+		return id, last, err
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return "", "", err
-	}
-	id = proto.NewID("rtr")
 	now := e.nowStr()
-	// Modelo central (Marco 2): o roteador novo entra na rede do agente e já
-	// aparece nas telas. Se o local já tinha outro roteador, fica sem
-	// confirmed_at e a interface pergunta ao admin se é um roteador novo ou se
-	// substituiu outro (ReplaceRouter). Os roteadores da primeira rodada do
-	// local entram confirmados.
+	// Os roteadores da primeira rodada do local entram juntos e confirmados.
 	var others int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM routers WHERE network_id = ?`, netID).Scan(&others); err != nil {
 		return "", "", err
@@ -264,22 +248,70 @@ func (e *Engine) ensureRouter(ctx context.Context, tx *sql.Tx, agentID string, s
 	if others == 0 {
 		fresh[netID] = true
 	}
+	n := newRouter{network: netID, key: key, mac: sc.GatewayMAC, ip: sc.GatewayIP, subnet: sc.Subnet, agentID: agentID, confirmed: fresh[netID]}
+	// A resposta da autorização já diz de que rede é o roteador e o cria
+	// (placeRouter). Sem isso (a faixa ou a rede dele foi excluída depois), ele
+	// vira uma rede separada: nunca entra sozinho na rede de outro lugar.
+	if e.requireScanAuth && !fresh[netID] {
+		if n.network, err = createNetworkTx(ctx, tx, "Rede nova "+sc.Subnet, now); err != nil {
+			return "", "", err
+		}
+		n.confirmed = true
+	}
+	id, err = insertRouter(ctx, tx, n, now, observed)
+	if err == nil && n.network != netID {
+		err = linkRouter(ctx, tx, id, netID)
+	}
+	return id, "", err
+}
+
+// findRouter acha o roteador que os agentes do local netID alimentam com esta
+// chave: o do próprio local, ou o de outro local a que um usuário o ligou
+// (router_sources), que tem preferência. A chave é informada pelo agente e pode
+// se repetir entre clientes, por isso os demais locais não contam. id vazio:
+// não há.
+func findRouter(ctx context.Context, tx *sql.Tx, netID, key string) (id, lastScan string, err error) {
+	var last sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT r.id, r.last_scan_at FROM routers r
+		LEFT JOIN router_sources o ON o.router_id = r.id AND o.network_id = ?
+		WHERE r.router_key = ? AND (r.network_id = ? OR o.router_id IS NOT NULL)
+		ORDER BY o.router_id IS NULL, r.last_scan_at DESC, r.id LIMIT 1`, netID, key, netID).Scan(&id, &last)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return id, last.String, err
+}
+
+// linkRouter deixa os agentes do local netID alimentarem um roteador de outro local.
+func linkRouter(ctx context.Context, tx *sql.Tx, routerID, netID string) error {
+	_, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO router_sources (router_id, network_id) VALUES (?, ?)`, routerID, netID)
+	return err
+}
+
+// newRouter é um roteador a criar. Sem confirmed, a interface pergunta se ele é
+// novo ou se substituiu outro (ReplaceRouter).
+type newRouter struct {
+	network, key, mac, ip, subnet, agentID string
+	confirmed                              bool
+}
+
+func insertRouter(ctx context.Context, tx *sql.Tx, n newRouter, now, observed string) (string, error) {
+	id := proto.NewID("rtr")
 	var confirmed any
-	if fresh[netID] {
+	if n.confirmed {
 		confirmed = now
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO routers (id, network_id, router_key, gateway_mac, gateway_ip, subnet_cidr, created_at, confirmed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, netID, key, nullStr(strings.ToLower(sc.GatewayMAC)), nullStr(sc.GatewayIP), sc.Subnet, now,
-		confirmed); err != nil {
-		return "", "", err
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, n.network, n.key, nullStr(strings.ToLower(n.mac)), nullStr(n.ip), n.subnet, now, confirmed); err != nil {
+		return "", err
 	}
-	if err := insertNetEvent(ctx, tx, netID, agentID, id, now, observed, NetEventRouterNew, key); err != nil {
-		return "", "", err
+	if err := insertNetEvent(ctx, tx, n.network, n.agentID, id, now, observed, NetEventRouterNew, n.key); err != nil {
+		return "", err
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO audit_log (created_at, actor_agent_id, network_id, action, target_type, target_id, detail_json)
+	_, err := tx.ExecContext(ctx, `INSERT INTO audit_log (created_at, actor_agent_id, network_id, action, target_type, target_id, detail_json)
 		VALUES (?, ?, ?, 'router.auto_created', 'router', ?, json_object('router_key', ?, 'subnet', ?))`,
-		now, agentID, netID, id, key, sc.Subnet)
-	return id, "", err
+		now, nullStr(n.agentID), n.network, id, n.key, n.subnet)
+	return id, err
 }
 
 // findDevice segue o FindAsset do original, menos quando o MAC tem vários IPs ou

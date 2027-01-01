@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { api as makeApi, type ScanAuth } from '../api';
+import { api as makeApi, type ScanAuth, type Site } from '../api';
 import { LangProvider } from '../i18n/i18n';
 import { ScanAuthBanner, ScanAuthDialog, waitingNetworks } from './ScanAuthDialog';
 
@@ -14,12 +14,29 @@ const net = (over: Partial<ScanAuth> = {}): ScanAuth => ({
   ...over,
 });
 
-function setup(ask: ScanAuth[], list: ScanAuth[] = ask, canAnswer = true) {
+const site = (id: string, name: string, role: Site['role']): Site => ({
+  id,
+  name,
+  role,
+  contact: '',
+  address: '',
+  notes: '',
+  archived: false,
+  color: 0,
+  routers: 1,
+  devices: 1,
+  agents: 1,
+  agents_online: 1,
+});
+
+function setup(ask: ScanAuth[], list: ScanAuth[] = ask, canAnswer = true, sites: Site[] = []) {
   const puts: Record<string, unknown>[] = [];
   const closed: string[] = [];
-  const fn = async (_url: string, init?: RequestInit) => {
+  const placed: (string | undefined)[] = [];
+  const fn = async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/routers')) return new Response(JSON.stringify({ routers: [{ id: 'rtr_1', subnet: '192.168.0.0/24', devices: 3, created_at: '' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     if (init?.method === 'PUT') puts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
-    return new Response(JSON.stringify({ networks: list }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ networks: list, placed_in: init?.method === 'PUT' ? 'net_tata' : undefined }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   };
   render(
     <LangProvider>
@@ -27,13 +44,14 @@ function setup(ask: ScanAuth[], list: ScanAuth[] = ask, canAnswer = true) {
         api={makeApi(fn as unknown as typeof fetch)}
         networkId="net_default"
         ask={ask}
+        sites={sites}
         canAnswer={canAnswer}
-        onChanged={() => undefined}
+        onChanged={(_, p) => placed.push(p)}
         onClose={() => closed.push('x')}
       />
     </LangProvider>,
   );
-  return { puts, closed };
+  return { puts, closed, placed };
 }
 
 describe('ScanAuthDialog', () => {
@@ -60,6 +78,51 @@ describe('ScanAuthDialog', () => {
         ai_allowed: false,
       },
     ]);
+  });
+
+  const fillRest = () => {
+    fireEvent.click(screen.getByLabelText('A rede é minha'));
+    fireEvent.change(screen.getByLabelText('Nome e cargo de quem autorizou'), { target: { value: 'André' } });
+    fireEvent.click(screen.getByLabelText('Sim, isso também foi autorizado'));
+    fireEvent.click(screen.getByLabelText('Declaro que tenho autorização para varrer esta rede'));
+  };
+  const two = [site('net_default', 'Casa', 'admin'), site('net_tata', 'Tata', 'admin'), site('net_x', 'Alheia', 'technician')];
+
+  it('roteador desconhecido: outro lugar vira uma rede separada', async () => {
+    const { puts, placed } = setup([net({ ask_place: true })], undefined, true, two);
+    fillRest();
+    const ok = screen.getByRole('button', { name: 'Autorizar e varrer' });
+    expect(ok).toBeDisabled();
+    fireEvent.click(screen.getByLabelText('É outro lugar. Criar uma rede separada'));
+    expect(ok).toBeDisabled(); // falta o nome
+    fireEvent.change(screen.getByLabelText('Nome da rede'), { target: { value: ' Loja ' } });
+    fireEvent.click(ok);
+    await waitFor(() => expect(placed).toEqual(['net_tata']));
+    expect(puts[0]!.place).toEqual({ new_name: 'Loja' });
+  });
+
+  it('roteador trocado numa rede já cadastrada', async () => {
+    const { puts } = setup([net({ ask_place: true })], undefined, true, two);
+    fillRest();
+    fireEvent.click(screen.getByLabelText('É uma rede que eu já tenho'));
+    // Só a rede do agente e as que o usuário administra.
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Casa', 'Tata']);
+    await waitFor(() => expect(screen.getByLabelText('O roteador foi trocado por este')).toBeEnabled());
+    fireEvent.click(screen.getByLabelText('O roteador foi trocado por este'));
+    fireEvent.click(screen.getByRole('button', { name: 'Autorizar e varrer' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.place).toEqual({ network_id: 'net_default', replaces: 'rtr_1' });
+  });
+
+  it('sugere a rede que já tem o roteador, sem marcar sozinho', async () => {
+    const { puts } = setup([net({ ask_place: true, known_in: [{ id: 'net_tata', name: 'Rede Tata' }] })], undefined, true, two);
+    fillRest();
+    const it = screen.getByLabelText('Parece ser: Rede Tata');
+    expect(it).not.toBeChecked();
+    fireEvent.click(it);
+    fireEvent.click(screen.getByRole('button', { name: 'Autorizar e varrer' }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]!.place).toEqual({ network_id: 'net_tata' });
   });
 
   it('sem autorização, nega todas as redes perguntadas', async () => {

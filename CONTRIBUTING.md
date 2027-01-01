@@ -71,5 +71,8 @@ cd server && go run ./cmd/server
   em inglês.
 - Commits no formato `tipo: descrição` (`feat`, `fix`, `docs`, `test`, `ci`, `chore`,
   `refactor`).
+- Mudança que o técnico percebe na tela entra também em `web/src/whatsNew.ts` (janela
+  *Novidades*), em PT e EN. Ao criar a tag de uma versão (`v0.2.0`), ponha o mesmo número
+  no bloco do topo.
 - Sem dependência nova sem motivo no PR. O servidor e o agente compilam com
   `CGO_ENABLED=0` (SQLite via `modernc.org/sqlite`, conforme ADR-001).

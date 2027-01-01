@@ -244,8 +244,8 @@ Você pode apagar o `.env.agent` depois que o agente aparecer conectado.
 - Abre a pergunta **Você tem autorização para varrer esta rede?**. Nada é varrido até você
   responder ([Guia de uso](uso.md#antes-da-primeira-varredura)).
 - Poucos minutos depois de autorizar, a primeira varredura chega e a lista de aparelhos enche.
-- Se o agente achar um roteador que o servidor não conhece, aparece o aviso **Roteador novo
-  nesta rede**: confirme a rede certa ou mova o roteador.
+- Se o agente achar um roteador que o servidor não conhece, a mesma janela pergunta **Que rede é
+  esta?**: outro lugar vira uma rede separada.
 
 Se não conectar, veja [Agente não conecta](tecnico.md#agente-não-conecta) no Guia técnico.
 

@@ -3,6 +3,9 @@
  * períodos do histórico). Chave = texto em PT-BR, como no dicionário do original.
  */
 export const extra: Record<string, string> = {
+  'Versão atual': 'Current version',
+  Versões: 'Versions',
+  Versão: 'Version',
   'MESMO MAC': 'SAME MAC',
   'Este aparelho tem mais de uma placa de rede. Outros IPs: ': 'This device has more than one network card. Other IPs: ',
   'Aparelho novo avisa no sino e entra em Riscos da rede como "aparelho fora da lista aprovada" (médio). Só dá para juntar registros que nunca estiveram online ao mesmo tempo, ou placas da mesma máquina.':
@@ -1232,4 +1235,20 @@ export const extra: Record<string, string> = {
   'Escolha pelo menos uma faixa.': 'Choose at least one range.',
   'Lendo o arquivo…': 'Reading the file…',
   'Removeu uma faixa de uma rede': 'Removed a range from a network',
+  'Esta rede não está sendo varrida': 'This network is not being scanned',
+  ': o agente dela está ligado em outra rede agora.': ': its agent is connected to another network right now.',
+  'Enquanto isso, a rede que está na tela não é varrida. Se o roteador dela foi trocado, diga isso na resposta.': 'Meanwhile, the network on screen is not being scanned. If its router was replaced, say so in the answer.',
+  'Que rede é esta?': 'Which network is this?',
+  'O ASM não conhece este roteador. A sua resposta evita misturar os aparelhos de lugares diferentes.': 'ASM does not know this router. Your answer keeps devices from different places from getting mixed up.',
+  'Parece ser: ': 'It looks like: ',
+  'Ela já tem um roteador com este mesmo MAC. A varredura continua o histórico dela.': 'It already has a router with this same MAC. Scanning continues its history.',
+  'É outro lugar. Criar uma rede separada': 'It is another place. Create a separate network',
+  'Ex.: Escritório da Maria': 'E.g.: Maria\'s office',
+  'É uma rede que eu já tenho': 'It is a network I already have',
+  'Rede já cadastrada': 'Existing network',
+  'O roteador foi trocado por este': 'The router was replaced by this one',
+  'Só o admin da rede pode dizer que o roteador foi trocado, porque isso junta os históricos.': 'Only the network admin can say the router was replaced, because that merges the histories.',
+  'O histórico continua e os aparelhos são reconhecidos pelo MAC. Não dá para desfazer.': 'The history continues and devices are recognized by MAC. This cannot be undone.',
+  'Escolha o roteador antigo…': 'Choose the old router…',
+  'É um roteador a mais, no mesmo lugar': 'It is an additional router, in the same place',
 };

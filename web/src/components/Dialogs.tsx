@@ -8,7 +8,20 @@ import { useFocusTrap } from '../focusTrap';
 import { useLang } from '../i18n/i18n';
 
 /** Fundo escurecido e cartão centralizado; Esc ou clique fora fecham, e o Tab não sai da janela. */
-export function Modal({ label, onClose, children, width = 440 }: { label: string; onClose: () => void; children: ReactNode; width?: number }) {
+export function Modal({
+  label,
+  onClose,
+  children,
+  width = 440,
+  flush = false,
+}: {
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+  width?: number;
+  /** Sem margem interna: o conteúdo encosta nas bordas e cuida da própria rolagem. */
+  flush?: boolean;
+}) {
   const box = useFocusTrap<HTMLDivElement>();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -29,7 +42,7 @@ export function Modal({ label, onClose, children, width = 440 }: { label: string
         aria-modal="true"
         aria-label={label}
         style={{ width }}
-        className="max-h-[calc(100vh-32px)] max-w-[calc(100vw-32px)] overflow-y-auto rounded-2xl bg-[#F5F5F7] p-6 shadow-2xl outline-none"
+        className={`max-h-[calc(100vh-32px)] max-w-[calc(100vw-32px)] rounded-2xl bg-[#F5F5F7] shadow-2xl outline-none ${flush ? 'overflow-hidden' : 'overflow-y-auto p-6'}`}
       >
         {children}
       </div>

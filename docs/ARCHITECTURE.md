@@ -841,11 +841,8 @@ flowchart LR
 | 2.59 | 2026-12-28 | A interface abre na última rede escolhida pelo usuário: preferência `ui.network`, devolvida como `last_network` em `GET /api/me` e no login enquanto ele tem acesso à rede. `GET /api/sites` ganha `agent_here` (rede da última varredura de um agente online), e ao entrar com outra rede aberta a tela pergunta se quer mudar. Rede sem agente aparece como *só para consulta*, sem *Varrer agora*. Sem migration. |
 | 2.58 | 2026-12-25 | *Exportar rede* e *Importar rede* em *Gerenciar locais* (§3.3): arquivo `.asmrede` para levar um local a outra instalação. Sem migration. |
 | 2.55 | 2026-12-22 | §3.1: conflito de IP passageiro deixa de bloquear a sugestão de juntar placas da mesma máquina. |
-<<<<<<< HEAD
-| 2.66 | 2027-01-01 | Janela *Novidades* na barra superior (§3.3), no desenho do app Vigia e pedida pelo André: textos em `web/src/whatsNew.ts`, em PT e EN, com o número da versão a partir da 0.1.0 (tag `v0.1.0`) e a data nos blocos anteriores. Sem migration. |
-=======
+| 2.67 | 2027-01-01 | Janela *Novidades* na barra superior (§3.3), no desenho do app Vigia e pedida pelo André: textos em `web/src/whatsNew.ts`, em PT e EN, com o número da versão a partir da 0.1.0 (tag `v0.1.0`) e a data nos blocos anteriores. Sem migration. |
 | 2.66 | 2027-01-01 | §3.3: a estrela da lista marca e desmarca o favorito (`favorite` em `PUT /api/devices/{id}`). Sem migration. |
->>>>>>> origin/main
 | 2.41 | 2026-12-20 | Ajustes > Parâmetros: *Tempo de inatividade da página* (padrão 30 min; antes 12 h fixas) e *Intervalo da próxima varredura* (padrão 10 min), §3.1 e §3.2; interruptor da barra mostra "Repetir a cada N min". |
 | 2.40 | 2026-12-20 | Marco 2, PR 1 (agentes remotos): §6.7 descreve `docker-compose.server.yml`, `docker-compose.agent.yml` e o `.env.agent` gerado em *Agentes deste local*; o pareamento entrega a chave de comando (campo opcional `command_pub_pem` no `EnrollResponse`, compatível com o v1); tokens no banco (migration `0013_agentes_remotos`: `pairing_tokens`, `agents.revoked_at`), remoção de agente com 403 no WebSocket; auditoria `agent.token_issued`, `agent.token_cancelled`, `agent.revoked`; §8 marca o item. Decisão do André: modelo central (todos os locais ao vivo, sem modo só leitura). |
 | 2.39 | 2026-12-20 | README ganha *Acesso à internet (firewall)*: destinos de saída do servidor e do agente, para quê, quando saem, trava e o que é enviado; §2 aponta para lá. Sem mudança de código. |

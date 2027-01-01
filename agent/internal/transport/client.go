@@ -50,7 +50,9 @@ type Options struct {
 	Logger       *slog.Logger
 	// Status, se não for nil, entra em cada HEARTBEAT (atividade e próxima
 	// varredura do scheduler local).
-	Status     func() (activity string, nextScanAt time.Time, interval time.Duration, paused bool)
+	Status func() (activity string, nextScanAt time.Time, interval time.Duration, paused bool)
+	// Networks, se não for nil, diz em que redes o host está (HEARTBEAT).
+	Networks   func() []proto.LocalNetwork
 	BackoffMin time.Duration
 	BackoffMax time.Duration
 	Now        func() time.Time
@@ -242,6 +244,9 @@ func (c *Client) heartbeatPayload() proto.Heartbeat {
 		}
 		hb.ScanIntervalSeconds = int(iv / time.Second)
 	}
+	if c.o.Networks != nil {
+		hb.Networks = c.o.Networks()
+	}
 	return hb
 }
 
@@ -258,6 +263,7 @@ func (c *Client) handshake(ctx context.Context, conn *websocket.Conn) (*proto.He
 		ProtoMax:          proto.VersionMax,
 		ActiveScanEnabled: c.o.Guard.Effective().ActiveScanEnabled,
 		Buffered:          c.o.Buffer.Len(),
+		ScanAuth:          c.o.Networks != nil,
 	})
 	if err != nil {
 		return nil, err

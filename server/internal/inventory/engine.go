@@ -89,6 +89,8 @@ type Engine struct {
 	loc     *time.Location
 	version string
 	vendors VendorLookup
+	// requireScanAuth: ver Options.RequireScanAuth.
+	requireScanAuth bool
 	// kev devolve a data de entrada da CVE no catálogo KEV guardado (vazio =
 	// não está ou catálogo ainda não baixado). nil = sem catálogo.
 	kev atomic.Pointer[func(string) string]
@@ -122,7 +124,14 @@ type Options struct {
 	Version string
 	// Vendors é a base de fabricantes do servidor. nil = só a do agente.
 	Vendors VendorLookup
+	// RequireScanAuth liga a autorização da varredura: nenhuma rede nova entra
+	// no inventário sem alguém autorizar. O asm-server sempre liga; desligado
+	// só no gerador da rede de demonstração e em testes da ingestão.
+	RequireScanAuth bool
 }
+
+// RequireScanAuth diz se a autorização da varredura está ligada.
+func (e *Engine) RequireScanAuth() bool { return e.requireScanAuth }
 
 // New cria o Engine sobre um banco já migrado.
 func New(db *store.DB, o Options) *Engine {
@@ -138,7 +147,8 @@ func New(db *store.DB, o Options) *Engine {
 	if o.Version == "" {
 		o.Version = buildinfo.Version
 	}
-	return &Engine{db: db, log: o.Logger, now: o.Now, loc: o.Location, version: o.Version, vendors: o.Vendors}
+	return &Engine{db: db, log: o.Logger, now: o.Now, loc: o.Location, version: o.Version, vendors: o.Vendors,
+		requireScanAuth: o.RequireScanAuth}
 }
 
 func (e *Engine) nowStr() string { return store.FormatTime(e.now()) }
@@ -171,6 +181,9 @@ func (e *Engine) Ingest(ctx context.Context, agentID string, r *proto.Result) (d
 			if err := json.Unmarshal(r.Data, &sr); err != nil {
 				e.log.Warn("SCAN_RESULT ilegível; registrado sem aplicar", "result_id", r.ResultID, "err", err)
 				return nil
+			}
+			if err := e.dropUnauthorized(ctx, tx, agentID, r.ResultID, observed, &sr); err != nil {
+				return err
 			}
 			return e.applyScan(ctx, tx, agentID, r.ResultID, observed, &sr)
 		case proto.KindProbe:

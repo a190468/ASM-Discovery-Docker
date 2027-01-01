@@ -18,6 +18,26 @@ passou. Se foi o administrador quem criou seu usuário, o ASM pede para trocar a
 primeiro acesso. Se a página ficar sem uso pelo
 tempo definido em Ajustes (padrão 30 min), o ASM avisa um minuto antes e depois sai sozinho.
 
+### Antes da primeira varredura
+
+Quando o agente chega a uma rede que o ASM não conhece, ele para e pergunta **Você tem
+autorização para varrer esta rede?**. Até alguém responder, nada é varrido.
+
+1. Diga quem autorizou: a rede é sua, a empresa autorizou por escrito ou só de boca. Prefira
+   sempre por escrito: um e-mail já serve.
+2. Escreva o nome e o cargo de quem autorizou e onde está o documento.
+3. Diga se os dados podem ser enviados à Anthropic. Se responder **não**, a varredura funciona
+   e só a análise com IA fica bloqueada nessa rede.
+4. Marque a declaração e clique em **Autorizar e varrer**.
+
+A resposta fica em **Autorizar varredura** (barra lateral), com o seu usuário, a data e a
+hora, e também na **Auditoria**. Ali você retira a autorização quando o trabalho acabar.
+
+- **Trocou o roteador?** Para o ASM é uma rede nova: o monitoramento dela para até alguém
+  responder de novo.
+- **Redes que já eram varridas antes desta versão** continuam, marcadas como *sem registro de
+  quem autorizou*. Clique em **Registrar quem autorizou…** para completar.
+
 ## 2. A tela principal: Aparelhos
 
 ![Lista de aparelhos](img/02-aparelhos.jpg)
@@ -367,7 +387,7 @@ administra.
 ## 15. Roteiro de um atendimento típico
 
 1. Escolha a rede no seletor de rede e confira que o agente está **online**.
-2. **Varrer agora** e espere a sondagem terminar (log da sessão).
+2. Responda à pergunta de autorização, se for a primeira vez nesta rede. Depois, **Varrer agora** e espere a sondagem terminar (log da sessão).
 3. **Comparar com DHCP** com a lista do roteador.
 4. Dê nome e responsável aos aparelhos importantes (duplo clique > Editar informações).
 5. Olhe **Riscos da rede** e **Roteador**; corrija os altos primeiro e clique em

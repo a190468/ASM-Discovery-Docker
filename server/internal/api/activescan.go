@@ -45,7 +45,8 @@ func (a *app) findDevice(w http.ResponseWriter, r *http.Request, net, id string)
 type ActiveScanState struct {
 	// Blocker: por que não dá para começar agora ("" = pode). Um de:
 	// not_private (sem IP local), is_agent (o próprio computador do agente),
-	// ai_off, no_agent (nenhum agente conectado cobre o IP), kill_switch.
+	// ai_off, no_agent (nenhum agente conectado cobre o IP), kill_switch,
+	// ai_not_authorized (quem autorizou a varredura não autorizou a IA).
 	Blocker string               `json:"blocker"`
 	IP      string               `json:"ip"`
 	Agent   *control.ActiveAgent `json:"agent,omitempty"`
@@ -90,6 +91,13 @@ func (a *app) activeState(r *http.Request, net string, d *inventory.Device) (Act
 	}
 	if st.Blocker == "" && !st.AIReady {
 		st.Blocker = "ai_off"
+	}
+	allowed, err := a.o.Inventory.AIAllowed(r.Context(), d.ID)
+	if err != nil {
+		return st, err
+	}
+	if !allowed {
+		st.Blocker = "ai_not_authorized"
 	}
 	return st, nil
 }

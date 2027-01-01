@@ -43,6 +43,7 @@ const layout: string[] = [
   'I|roteador|Roteador',
   'I|isolamento|Rede de visitantes',
   'I|guia|Guia do técnico',
+  'I|autorizacao|Autorizar varredura',
   'S|CONSUMO|',
   'I|consumo|Consumo API',
 ];
@@ -70,8 +71,8 @@ const enabled = new Set<string>([
   'auditoria',
 ]);
 /** Itens que abrem uma janela em vez de trocar a tela. */
-export type SidebarAction = 'exportar' | 'oui' | 'consumo' | 'analisar' | 'probe' | 'scan';
-const actions = new Set<string>(['exportar', 'oui', 'consumo', 'analisar', 'probe', 'scan']);
+export type SidebarAction = 'exportar' | 'oui' | 'consumo' | 'analisar' | 'probe' | 'scan' | 'autorizacao';
+const actions = new Set<string>(['exportar', 'oui', 'consumo', 'analisar', 'probe', 'scan', 'autorizacao']);
 
 /** Ícones da SidebarView.IconData do original (PNG 2x, desenhados a 18 px). */
 const icons: Record<string, string> = {
@@ -89,6 +90,7 @@ const icons: Record<string, string> = {
   roteador: ic_roteador,
   isolamento: ic_isolamento,
   guia: ic_guia,
+  autorizacao: ic_autorizados,
   consumo: ic_consumo,
   usuarios: ic_usuarios,
   auditoria: ic_historico,

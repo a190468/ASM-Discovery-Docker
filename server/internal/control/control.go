@@ -104,8 +104,15 @@ func (c *Control) RunScan(ctx context.Context, networkID string) ([]ScanRequest,
 		return nil, err
 	}
 	var out []ScanRequest
+	waiting := false
 	for _, a := range list {
 		if !connected[a.ID] {
+			continue
+		}
+		if ok, err := c.canScan(ctx, a.ID); err != nil {
+			return nil, err
+		} else if !ok {
+			waiting = true
 			continue
 		}
 		req := ScanRequest{AgentID: a.ID, ScanID: proto.NewID("scan"), CIDRs: []string{}}
@@ -120,6 +127,9 @@ func (c *Control) RunScan(ctx context.Context, networkID string) ([]ScanRequest,
 		c.broker.Publish(Event{Type: EventScanStarted, NetworkID: networkID, AgentID: a.ID, ScanID: req.ScanID})
 	}
 	if len(out) == 0 {
+		if waiting {
+			return nil, ErrNotAuthorized
+		}
 		return nil, ErrNoAgent
 	}
 	return out, nil
@@ -248,6 +258,7 @@ func (c *Control) Ingest(ctx context.Context, agentID string, r *proto.Result) (
 		c.publishAll(nets, Event{Type: EventProbeFinished, AgentID: agentID, ProbeID: ids.ProbeID})
 		return false, nil
 	}
+	c.afterOldAgentScan(ctx, agentID)
 	c.publishAll(nets, Event{Type: EventScanFinished, AgentID: agentID, ScanID: ids.ScanID})
 	// Sondagem depois da varredura pedida pela UI e também da automática do
 	// scheduler do agente (como a v0.8.5: aparelho novo ou com IP novo na hora,
@@ -480,16 +491,35 @@ func (c *Control) SetBasePolicy(p proto.Policy) {
 // AgentPolicy monta a política de um agente: a padrão com a pausa da
 // varredura automática da rede dele (agents.Options.PolicyFor).
 func (c *Control) AgentPolicy(ctx context.Context, agentID string, base proto.Policy) proto.Policy {
+	if c.engine.RequireScanAuth() {
+		// Na dúvida (erro de leitura), nenhuma rede liberada.
+		base.ScanAuth = &proto.ScanAuth{Networks: []string{}}
+	}
 	netID, err := c.engine.AgentNetwork(ctx, agentID)
 	if err != nil {
 		return base
+	}
+	waiting := false
+	if base.ScanAuth != nil {
+		keys, err := c.engine.AllowedScanKeys(ctx, netID)
+		if err != nil {
+			c.log.Error("ler redes autorizadas", "network_id", netID, "err", err)
+			return base
+		}
+		base.ScanAuth.Networks = keys
+		// Agente antigo não conhece ScanAuth: o que dá para fazer é desligar a
+		// varredura automática enquanto nada foi liberado.
+		if waiting, err = c.oldAgentWaiting(ctx, agentID, netID, keys); err != nil {
+			c.log.Error("ler autorizações pendentes", "network_id", netID, "err", err)
+			waiting = true
+		}
 	}
 	on, err := c.engine.AutoScan(ctx, netID)
 	if err != nil {
 		c.log.Error("ler varredura automática", "network_id", netID, "err", err)
 		return base
 	}
-	base.AutoScanPaused = !on
+	base.AutoScanPaused = !on || waiting
 	c.mu.Lock()
 	if c.base.ScanIntervalSeconds > 0 {
 		base.ScanIntervalSeconds = c.base.ScanIntervalSeconds
@@ -528,6 +558,11 @@ func (c *Control) SetAutoScan(ctx context.Context, networkID string, on bool) er
 	if err := c.engine.SetAutoScan(ctx, networkID, on); err != nil {
 		return err
 	}
+	return c.resendPolicy(ctx, networkID)
+}
+
+// resendPolicy reenvia a POLICY aos agentes conectados do local e avisa a UI.
+func (c *Control) resendPolicy(ctx context.Context, networkID string) error {
 	h := c.sender()
 	if h != nil {
 		connected := map[string]bool{}
@@ -538,18 +573,21 @@ func (c *Control) SetAutoScan(ctx context.Context, networkID string, on bool) er
 		if err != nil {
 			return err
 		}
-		c.mu.Lock()
-		base := c.base
-		c.mu.Unlock()
 		for _, a := range list {
-			if !connected[a.ID] {
-				continue
-			}
-			if _, err := h.Send(ctx, a.ID, proto.TypePolicy, c.AgentPolicy(ctx, a.ID, base)); err != nil {
-				c.log.Warn("POLICY não reenviada", "agent_id", a.ID, "err", err)
+			if connected[a.ID] {
+				c.sendPolicy(ctx, h, a.ID)
 			}
 		}
 	}
 	c.broker.Publish(Event{Type: EventAgentStatus, NetworkID: networkID})
 	return nil
+}
+
+func (c *Control) sendPolicy(ctx context.Context, h Sender, agentID string) {
+	c.mu.Lock()
+	base := c.base
+	c.mu.Unlock()
+	if _, err := h.Send(ctx, agentID, proto.TypePolicy, c.AgentPolicy(ctx, agentID, base)); err != nil {
+		c.log.Warn("POLICY não reenviada", "agent_id", agentID, "err", err)
+	}
 }

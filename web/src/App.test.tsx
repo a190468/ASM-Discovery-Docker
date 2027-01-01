@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Device, Me, Summary } from './api';
+import type { Device, Me, ScanAuth, Summary } from './api';
 import { App } from './App';
 import { device } from './test/fixtures';
 
@@ -43,7 +43,7 @@ const summary: Summary = {
 };
 
 /** Servidor falso: 401 até o login dar certo. */
-function server(opts: { needsAdmin?: boolean; logged?: boolean; me?: Me; here?: string; slow?: Promise<void>; noAgent?: boolean } = {}) {
+function server(opts: { needsAdmin?: boolean; logged?: boolean; me?: Me; here?: string; slow?: Promise<void>; noAgent?: boolean; scanAuth?: ScanAuth[] } = {}) {
   const me = opts.me ?? meDefault;
   let logged = !!opts.logged;
   let readAll = false;
@@ -70,6 +70,7 @@ function server(opts: { needsAdmin?: boolean; logged?: boolean; me?: Me; here?: 
     if (url.endsWith('/summary')) return json(summary);
     if (url.endsWith('/agents') && opts.noAgent) return json({ agents: [] });
     if (url.endsWith('/agents')) return json({ agents: [{ id: 'agt_1', status: 'online', connected: true, buffered: 0 }] });
+    if (opts.scanAuth && url.endsWith('/scan-auth')) return json({ networks: opts.scanAuth });
     if (url.endsWith('/scan')) return json({ error: 'no_agent' }, 409);
     if (url === '/api/me/prefs') return json({ prefs: {} });
     if (url === '/api/networks/net_default' && init?.method === 'PUT') {
@@ -154,6 +155,17 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Idioma: Português' }));
     expect(screen.getByRole('button', { name: 'Scan now' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Network' })).toBeInTheDocument();
+  });
+
+  it('rede nova: a pergunta abre sozinha uma vez e depois fica só a faixa', async () => {
+    const me: Me = { ...meDefault, networks: [{ ...meDefault.networks[0]!, can: ['network.view', 'scan.run', 'scan.authorize'] }] };
+    const pending: ScanAuth = { key: 'k', status: 'pending', subnet: '192.168.50.0/24', ai_allowed: null, here: true };
+    render(<App fetchFn={server({ logged: true, me, scanAuth: [pending] })} />);
+    const ask = await screen.findByRole('dialog', { name: 'Você tem autorização para varrer esta rede?' });
+    fireEvent.click(within(ask).getByRole('button', { name: 'Responder depois' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Responder…' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('192.168.50.0/24');
   });
 
   it('avisa quando não há agente para varrer', async () => {

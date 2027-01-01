@@ -36,6 +36,11 @@ describe('cartão de Monitoramento (UpdateSidebarStatus do v0.8.5)', () => {
     expect(monitorState([agent({ activity: 'scanning' })], false, now, 'pt', false).title).toBe('Varrendo…');
   });
 
+  it('rede sem autorização: avisa que nada é varrido, mesmo com a repetição ligada', () => {
+    const s = monitorState([agent({ activity: 'idle', waiting_auth: true })], false, now, 'pt');
+    expect([s.title, s.detail, s.dot]).toEqual(['Aguardando autorização', 'Nada está sendo varrido', 'orange']);
+  });
+
   it('etapa atual: varrendo e sondando portas', () => {
     expect(monitorState([agent({ activity: 'scanning' })], false, now, 'en').title).toBe('Scanning…');
     expect(monitorState([agent({ activity: 'idle' })], true, now, 'pt').title).toBe('Varrendo…');

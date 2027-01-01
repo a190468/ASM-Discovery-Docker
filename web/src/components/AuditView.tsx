@@ -44,6 +44,8 @@ export const auditActionName: Record<string, string> = {
   'router.check_requested': 'Pediu a verificação do roteador',
   'router.vulns_lookup': 'Buscou falhas conhecidas do firmware',
   'scan.requested': 'Pediu uma varredura',
+  'scan.authorized': 'Autorizou a varredura de uma rede',
+  'scan.denied': 'Negou ou retirou a autorização da varredura',
   'probe.requested': 'Pediu a sondagem de portas',
   'risk.check_requested': 'Pediu a verificação de riscos',
   'risk.internet_consent': 'Autorizou consulta na internet',

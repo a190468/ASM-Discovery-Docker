@@ -230,10 +230,7 @@ func msTime(ms int64) any {
 // sub-rede quando não há gateway com MAC). Devolve id e last_scan_at.
 func (e *Engine) ensureRouter(ctx context.Context, tx *sql.Tx, agentID string, sc *proto.ScanScope, observed string,
 	fresh map[string]bool) (string, string, error) {
-	key := strings.ToLower(sc.GatewayMAC)
-	if key == "" {
-		key = "subnet:" + sc.Subnet
-	}
+	key := proto.NetworkKey(sc.GatewayMAC, sc.Subnet)
 	var netID string
 	if err := tx.QueryRowContext(ctx, `SELECT network_id FROM agents WHERE id = ?`, agentID).Scan(&netID); err != nil {
 		return "", "", err

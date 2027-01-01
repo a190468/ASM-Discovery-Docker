@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -52,6 +53,18 @@ type Options struct {
 	// HostAddrs lista os endereços do host para um RUN_SCAN sem alvos.
 	// Padrão: HostAddrs.
 	HostAddrs func() ([]netip.Prefix, error)
+	// Gate confere se alguém autorizou varrer a rede onde cada alvo está.
+	// nil = sem conferência (testes de protocolo).
+	Gate Gate
+	// OnPolicy recebe cada POLICY aceita antes de o próximo comando ser
+	// conferido: um RUN_SCAN logo atrás já vale com a autorização nova.
+	OnPolicy func(*proto.Policy)
+}
+
+// Gate separa os alvos em redes autorizadas dos demais (scanauth.Gate).
+type Gate interface {
+	// Filter devolve só os alvos (IPs ou CIDRs) em rede autorizada.
+	Filter(targets []string) []string
 }
 
 // Guard valida comandos. É seguro para uso concorrente.
@@ -71,6 +84,8 @@ type Guard struct {
 	local     Effective
 	effective Effective
 	hostAddrs func() ([]netip.Prefix, error)
+	gate      Gate
+	onPolicy  func(*proto.Policy)
 }
 
 // New cria um Guard. Até SetProto ser chamado, todo comando é recusado.
@@ -92,6 +107,8 @@ func New(o Options) (*Guard, error) {
 	}
 	return &Guard{
 		hostAddrs: o.HostAddrs,
+		gate:      o.Gate,
+		onPolicy:  o.OnPolicy,
 		keys:      o.Keys,
 		agentID:   o.AgentID,
 		skew:      o.ClockSkew,
@@ -134,6 +151,69 @@ func (g *Guard) Check(e *proto.Envelope) (any, error) {
 	}
 
 	// A partir daqui o comando veio, de fato, de quem tem a chave de comando.
+	cmd, err := g.check(e)
+	if err != nil {
+		return nil, err
+	}
+	// Fora do lock: reconhecer a rede pode levar um instante (ARP ao gateway).
+	return g.checkNetwork(cmd)
+}
+
+// checkNetwork tira do comando os alvos em rede sem autorização e recusa o
+// comando se não sobrar nenhum.
+func (g *Guard) checkNetwork(cmd any) (any, error) {
+	if p, ok := cmd.(*proto.Policy); ok && g.onPolicy != nil {
+		g.onPolicy(p)
+	}
+	if g.gate == nil {
+		return cmd, nil
+	}
+	denied := reject(proto.RejectNotAuthorized, "a varredura desta rede ainda não foi autorizada")
+	one := func(ip string) bool { return len(g.gate.Filter([]string{ip})) == 1 }
+	switch c := cmd.(type) {
+	case *proto.RunScan:
+		if c.CIDRs = g.gate.Filter(c.CIDRs); len(c.CIDRs) == 0 {
+			return nil, denied
+		}
+	case *proto.ProbePorts:
+		if c.Targets = g.gate.Filter(c.Targets); len(c.Targets) == 0 {
+			return nil, denied
+		}
+	case *proto.ActiveCheck:
+		if !one(c.Target) {
+			return nil, denied
+		}
+	case *proto.RouterCheck:
+		if !one(c.GatewayIP) {
+			return nil, denied
+		}
+	case *proto.RiskCheck:
+		ips := make([]string, 0, len(c.Tasks))
+		for _, t := range c.Tasks {
+			ips = append(ips, t.IP)
+		}
+		ok := g.gate.Filter(ips)
+		had := len(c.Tasks) > 0
+		c.Tasks = slices.DeleteFunc(c.Tasks, func(t proto.RiskTask) bool { return !slices.Contains(ok, t.IP) })
+		if had && len(c.Tasks) == 0 {
+			return nil, denied
+		}
+	case *proto.IsolationTest:
+		ips := make([]string, 0, len(c.Targets))
+		for _, t := range c.Targets {
+			ips = append(ips, t.IP)
+		}
+		ok := g.gate.Filter(ips)
+		had := len(c.Targets) > 0
+		c.Targets = slices.DeleteFunc(c.Targets, func(t proto.IsolationTarget) bool { return !slices.Contains(ok, t.IP) })
+		if had && len(c.Targets) == 0 {
+			return nil, denied
+		}
+	}
+	return cmd, nil
+}
+
+func (g *Guard) check(e *proto.Envelope) (any, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 

@@ -69,6 +69,7 @@ var siteDeletes = []string{
 	`DELETE FROM guide_runs WHERE network_id = ?1`,
 	`DELETE FROM baselines WHERE network_id = ?1`,
 	`DELETE FROM pairing_tokens WHERE network_id = ?1`,
+	`DELETE FROM scan_authorizations WHERE network_id = ?1`,
 	`DELETE FROM agents WHERE network_id = ?1`,
 	`DELETE FROM role_bindings WHERE network_id = ?1`,
 	`DELETE FROM user_prefs WHERE key = 'events.read_until.' || ?1 OR (key = 'ui.network' AND value = ?1)`,

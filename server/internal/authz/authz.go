@@ -71,6 +71,9 @@ const (
 	// ActionActiveScan: Scan ativo com Claude (o agente conecta no aparelho).
 	// Admin e técnico da rede (Marco 5).
 	ActionActiveScan Action = "active_scan.run"
+	// ActionAuthorizeScan: declarar quem autorizou varrer uma rede nova, ou
+	// retirar a autorização. Admin e técnico: é quem está no local.
+	ActionAuthorizeScan Action = "scan.authorize"
 )
 
 // Allows diz se o papel permite a ação.
@@ -78,7 +81,7 @@ func (r Role) Allows(a Action) bool {
 	switch a {
 	case ActionViewNetwork:
 		return r.Valid()
-	case ActionRunScan, ActionGuide, ActionAnalyze, ActionActiveScan:
+	case ActionRunScan, ActionGuide, ActionAnalyze, ActionActiveScan, ActionAuthorizeScan:
 		return r == RoleAdmin || r == RoleTechnician
 	case ActionApproveDevices, ActionManageNetwork, ActionInternetConsent:
 		return r == RoleAdmin

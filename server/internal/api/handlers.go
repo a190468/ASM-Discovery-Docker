@@ -83,6 +83,8 @@ type AgentView struct {
 	ScanIntervalSeconds int        `json:"scan_interval_seconds,omitempty"`
 	// AutoScanPaused: o agente confirmou a pausa da varredura automática.
 	AutoScanPaused bool `json:"auto_scan_paused,omitempty"`
+	// WaitingAuth: parado até alguém autorizar a varredura da rede.
+	WaitingAuth bool `json:"waiting_auth,omitempty"`
 	// VersionStatus: current | outdated | unknown, comparando com a versão
 	// do servidor (e o protocolo, se o agente conectou numa versão antiga).
 	VersionStatus string `json:"version_status"`
@@ -117,6 +119,12 @@ func (a *app) networkAgents(w http.ResponseWriter, r *http.Request) {
 			if l.Connected {
 				v.Activity, v.NextScanAt, v.ScanIntervalSeconds = l.Activity, l.NextScanAt, l.ScanIntervalSeconds
 				v.AutoScanPaused = l.AutoScanPaused
+				if a.o.Control != nil {
+					if v.WaitingAuth, err = a.o.Control.WaitingAuth(r.Context(), ag.ID); err != nil {
+						a.internal(w, "autorização da rede do agente", err)
+						return
+					}
+				}
 				if l.Version != "" {
 					v.Version = l.Version
 				}
@@ -142,6 +150,10 @@ func (a *app) runScan(w http.ResponseWriter, r *http.Request) {
 	reqs, err := a.o.Control.RunScan(r.Context(), netID)
 	if errors.Is(err, control.ErrNoAgent) {
 		writeError(w, http.StatusConflict, "no_agent")
+		return
+	}
+	if errors.Is(err, control.ErrNotAuthorized) {
+		writeError(w, http.StatusConflict, "not_authorized")
 		return
 	}
 	if err != nil {

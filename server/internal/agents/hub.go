@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -100,6 +101,12 @@ type ActivitySink interface {
 	AgentActivity(ctx context.Context, agentID string)
 }
 
+// NetworkSink, se o Sink também o implementar, recebe as redes em que o agente
+// está (HEARTBEAT), ao conectar e quando mudam.
+type NetworkSink interface {
+	AgentNetworksSeen(ctx context.Context, agentID string, nets []proto.LocalNetwork) error
+}
+
 // AgentInfo é o estado de um agente exposto pela API.
 type AgentInfo struct {
 	ID                string     `json:"id"`
@@ -120,6 +127,10 @@ type AgentInfo struct {
 	ScanIntervalSeconds int        `json:"scan_interval_seconds,omitempty"`
 	// AutoScanPaused: o agente aplicou a pausa da varredura automática.
 	AutoScanPaused bool `json:"auto_scan_paused,omitempty"`
+	// ScanAuth: o agente só varre rede autorizada. Networks são as redes em que
+	// ele está agora.
+	ScanAuth bool                 `json:"scan_auth,omitempty"`
+	Networks []proto.LocalNetwork `json:"networks,omitempty"`
 }
 
 type agentState struct {
@@ -391,6 +402,7 @@ func (h *Hub) register(id string, conn *websocket.Conn, v int, hello *proto.Hell
 		ID: id, Connected: true, Proto: v, Version: hello.AgentVersion,
 		ConnectedAt: &now, LastSeen: &now, LastPingOK: st.info.LastPingOK,
 		ActiveScanEnabled: hello.ActiveScanEnabled, Buffered: hello.Buffered,
+		ScanAuth: hello.ScanAuth,
 	}
 	h.mu.Unlock()
 	if old != nil {
@@ -429,7 +441,7 @@ func (h *Hub) handle(ctx context.Context, conn *websocket.Conn, id string, e *pr
 				t := time.UnixMilli(hb.NextScanAt).UTC()
 				next = &t
 			}
-			changed := false
+			changed, moved := false, false
 			h.mu.Lock()
 			if st, ok := h.agents[id]; ok {
 				st.info.Buffered, st.info.Dropped = hb.Buffered, hb.Dropped
@@ -437,8 +449,22 @@ func (h *Hub) handle(ctx context.Context, conn *websocket.Conn, id string, e *pr
 					st.info.ScanIntervalSeconds != hb.ScanIntervalSeconds || st.info.AutoScanPaused != hb.AutoScanPaused
 				st.info.Activity, st.info.NextScanAt, st.info.ScanIntervalSeconds = hb.Activity, next, hb.ScanIntervalSeconds
 				st.info.AutoScanPaused = hb.AutoScanPaused
+				moved = !slices.Equal(st.info.Networks, hb.Networks)
+				st.info.Networks = hb.Networks
 			}
 			h.mu.Unlock()
+			if ns, ok := h.o.Sink.(NetworkSink); ok && moved && len(hb.Networks) > 0 {
+				if err := ns.AgentNetworksSeen(ctx, id, hb.Networks); err != nil {
+					log.Error("gravar as redes do agente", "err", err)
+					// Tenta de novo no próximo heartbeat.
+					h.mu.Lock()
+					if st, ok := h.agents[id]; ok {
+						st.info.Networks = nil
+					}
+					h.mu.Unlock()
+				}
+				changed = true
+			}
 			if as, ok := h.o.Sink.(ActivitySink); ok && changed {
 				as.AgentActivity(ctx, id)
 			}

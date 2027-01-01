@@ -1066,4 +1066,96 @@ export const extra: Record<string, string> = {
   'Para confirmar, digite o nome da rede: ': 'To confirm, type the network name: ',
   'Excluindo…': 'Deleting…',
   'Excluir para sempre': 'Delete forever',
+  'I|autorizacao|Autorizar varredura':
+    'I|autorizacao|Authorize scan',
+  'Autorização da varredura':
+    'Scan authorization',
+  'A rede é minha':
+    'The network is mine',
+  'A empresa autorizou por escrito':
+    'The company authorized it in writing',
+  'A empresa autorizou só de boca':
+    'The company only authorized it verbally',
+  'Rede nova esperando autorização':
+    'New network waiting for authorization',
+  'Ela só será varrida depois que você disser quem autorizou.':
+    'It will only be scanned after you say who authorized it.',
+  'Ela só será varrida depois que um técnico ou o admin do local disser quem autorizou.':
+    'It will only be scanned after a technician or the site admin says who authorized it.',
+  'Você tem autorização para varrer esta rede?':
+    'Are you authorized to scan this network?',
+  'Varrer é perguntar a cada endereço da rede quem está ali e quais portas estão abertas. Em rede de outra pessoa ou empresa, isso só pode ser feito com autorização. A sua resposta fica guardada com o seu usuário, a data e a hora.':
+    'Scanning means asking every address on the network who is there and which ports are open. On a network that belongs to another person or company, this may only be done with authorization. Your answer is stored with your user name, the date and the time.',
+  'Nada foi varrido até agora.':
+    'Nothing has been scanned so far.',
+  'O agente encontrou mais de uma rede. Desmarque as que não foram autorizadas:':
+    'The agent found more than one network. Clear the ones that were not authorized:',
+  'O agente não conseguiu identificar o roteador, só a faixa de endereços. Outra rede com a mesma faixa seria tratada como esta. Se levar o agente para outro lugar, retire esta autorização antes.':
+    'The agent could not identify the router, only the address range. Another network with the same range would be treated as this one. If you take the agent somewhere else, withdraw this authorization first.',
+  'Quem autorizou?':
+    'Who authorized it?',
+  'Peça um e-mail confirmando antes de continuar. Se houver um problema depois, a autorização de boca é difícil de provar.':
+    'Ask for a confirmation e-mail before you continue. If there is a problem later, a verbal authorization is hard to prove.',
+  'Nome e cargo de quem autorizou':
+    'Name and role of who authorized it',
+  'Onde está o documento (opcional)':
+    'Where the document is (optional)',
+  'Ex.: contrato 12/2027, e-mail de 03/01':
+    'E.g. contract 12/2027, e-mail of Jan 3',
+  'Pode enviar dados desta rede à Anthropic?':
+    'May data from this network be sent to Anthropic?',
+  'Só acontece quando você usa Analisar aparelho ou Scan ativo: modelo, portas abertas e serviços do aparelho vão para a IA Claude, fora da empresa. A varredura funciona sem isso.':
+    'This only happens when you use Analyze device or Active scan: the model, open ports and services of the device go to the Claude AI, outside the company. Scanning works without it.',
+  'Sim, isso também foi autorizado':
+    'Yes, that was authorized too',
+  'Não, ou não sei. Bloquear a IA nesta rede':
+    'No, or I do not know. Block AI on this network',
+  'Declaro que tenho autorização para varrer esta rede':
+    'I declare that I am authorized to scan this network',
+  'Não tenho autorização':
+    'I am not authorized',
+  'Responder depois':
+    'Answer later',
+  'Autorizar e varrer':
+    'Authorize and scan',
+  'O seu papel nesta rede não permite responder.':
+    'Your role on this network does not allow you to answer.',
+  'Sem resposta: não é varrida':
+    'No answer: not scanned',
+  'Autorizada':
+    'Authorized',
+  'Não autorizada: não é varrida':
+    'Not authorized: not scanned',
+  'Varrida desde antes desta pergunta, sem registro de quem autorizou':
+    'Scanned since before this question existed, with no record of who authorized it',
+  'Cada rede que o agente encontrou neste local e quem autorizou a varredura. As respostas anteriores continuam na Auditoria.':
+    'Each network the agent found at this site and who authorized the scan. Earlier answers remain in the Audit log.',
+  'Nenhuma rede encontrada pelo agente ainda.':
+    'No network found by the agent yet.',
+  'Envio de dados à Anthropic: ':
+    'Sending data to Anthropic: ',
+  'autorizado':
+    'authorized',
+  'Registrado por ':
+    'Recorded by ',
+  'O ASM para de varrer esta rede e de enviar dados dela à IA. O que já foi encontrado continua guardado.':
+    'ASM stops scanning this network and sending its data to the AI. What was already found is kept.',
+  'Parar de varrer':
+    'Stop scanning',
+  'Registrar quem autorizou…':
+    'Record who authorized it…',
+  'Retirar autorização…':
+    'Withdraw authorization…',
+  'Aguardando autorização':
+    'Waiting for authorization',
+  'Nada está sendo varrido':
+    'Nothing is being scanned',
+  'Autorizou a varredura de uma rede':
+    'Authorized scanning a network',
+  'Negou ou retirou a autorização da varredura':
+    'Denied or withdrew the scan authorization',
+  'Quem autorizou a varredura desta rede não autorizou enviar dados à Anthropic. Para mudar, abra Autorizar varredura no menu.':
+    'Whoever authorized scanning this network did not authorize sending data to Anthropic. To change this, open Authorize scan in the menu.',
+  'Ninguém autorizou ainda a varredura da rede em que o agente está. Responda em Autorizar varredura, no menu.':
+    'Nobody has authorized scanning the network the agent is on yet. Answer in Authorize scan, in the menu.',
 };

@@ -1,6 +1,9 @@
 package proto
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // Hello é a primeira mensagem do agente após abrir o WebSocket.
 type Hello struct {
@@ -11,6 +14,9 @@ type Hello struct {
 	ActiveScanEnabled bool `json:"active_scan_enabled"`
 	// Buffered é quantos resultados aguardam ACK no buffer local.
 	Buffered int `json:"buffered"`
+	// ScanAuth: o agente só varre rede autorizada (Policy.ScanAuth). false =
+	// agente antigo, que varre sem perguntar.
+	ScanAuth bool `json:"scan_auth,omitempty"`
 }
 
 // HelloAck confirma a sessão e a versão negociada.
@@ -45,6 +51,29 @@ type Heartbeat struct {
 	// AutoScanPaused: a varredura automática está desligada pela política do
 	// servidor (interruptor "Repetir a cada 10 min" da UI).
 	AutoScanPaused bool `json:"auto_scan_paused,omitempty"`
+	// Networks são as redes em que o host do agente está agora, reconhecidas
+	// sem varrer (só o MAC do gateway). O servidor pergunta pela autorização
+	// das que ainda não têm resposta.
+	Networks []LocalNetwork `json:"networks,omitempty"`
+}
+
+// LocalNetwork é uma rede em que o host do agente está.
+type LocalNetwork struct {
+	Key        string `json:"key"` // NetworkKey
+	Interface  string `json:"interface"`
+	VLANID     int    `json:"vlan_id,omitempty"`
+	Subnet     string `json:"subnet"`
+	GatewayIP  string `json:"gateway_ip,omitempty"`
+	GatewayMAC string `json:"gateway_mac,omitempty"`
+}
+
+// NetworkKey identifica a rede: o MAC do gateway ou, sem ele, a sub-rede. É a
+// mesma chave dos roteadores no servidor.
+func NetworkKey(gatewayMAC, subnet string) string {
+	if gatewayMAC != "" {
+		return strings.ToLower(gatewayMAC)
+	}
+	return "subnet:" + subnet
 }
 
 // Atividades do agente (Heartbeat.Activity).
@@ -109,6 +138,8 @@ const (
 	RejectBadPayload    = "bad_payload"
 	RejectPolicyDenied  = "policy_denied"
 	RejectKillSwitch    = "kill_switch"
+	// RejectNotAuthorized: ninguém autorizou a varredura desta rede.
+	RejectNotAuthorized = "not_authorized"
 )
 
 // Policy é a política do site publicada pelo servidor. O agente aplica a
@@ -124,6 +155,14 @@ type Policy struct {
 	// interruptor de repetição da v0.8.5). Só restringe: "Varrer agora"
 	// continua valendo.
 	AutoScanPaused bool `json:"auto_scan_paused,omitempty"`
+	// ScanAuth são as redes com varredura autorizada. nil = servidor antigo,
+	// que não pergunta: o agente varre como antes.
+	ScanAuth *ScanAuth `json:"scan_auth,omitempty"`
+}
+
+// ScanAuth lista as redes (NetworkKey) que o agente pode varrer.
+type ScanAuth struct {
+	Networks []string `json:"networks"`
 }
 
 // Ping pede um RESULT kind=pong. Serve para provar o caminho assinado de ponta a ponta.
@@ -256,6 +295,9 @@ type ScanResult struct {
 	// começou (1, 2, 3…): o "Varredura N desta sessão" do log da sessão.
 	// 0 = agente antigo, sem contagem.
 	SessionSeq int `json:"session_seq,omitempty"`
+	// AuthChecked: o agente conferiu a autorização de cada rede antes de
+	// varrer. false = agente antigo; o servidor confere ao receber.
+	AuthChecked bool `json:"auth_checked,omitempty"`
 }
 
 // ScanStats são os números de diagnóstico de um escopo, mostrados no log da

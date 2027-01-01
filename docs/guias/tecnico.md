@@ -166,7 +166,7 @@ Os agentes reconectam sozinhos, porque a CA e a chave são as mesmas.
 - **Ligar o Scan ativo num local:** `active_scan_enabled: true` na política daquele agente.
   Só com autorização escrita do cliente: o Scan ativo conversa com os serviços dos aparelhos.
 - **Agente não varre ("Aguardando autorização"):** a rede em que ele está é nova, ou o roteador
-  foi trocado. Responda em **Autorizar varredura**. Um agente de versão anterior não conhece
+  foi trocado. Responda na faixa amarela ou em **Autorizar varredura**. Um agente de versão anterior não conhece
   essa pergunta e ainda varre uma vez ao ligar (o servidor descarta o resultado): atualize os
   agentes antes de levá-los a uma rede nova.
 - **Agente desatualizado:** quando um agente está numa versão anterior à do servidor, aparece

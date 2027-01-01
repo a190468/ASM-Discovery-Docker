@@ -40,6 +40,8 @@ func ValidBasis(b string) bool { return b == BasisOwn || b == BasisWritten || b 
 
 // ScanAuthorization é a autorização de uma rede.
 type ScanAuthorization struct {
+	// NetworkID é o local do agente, onde a resposta é gravada.
+	NetworkID  string `json:"network_id"`
 	Key        string `json:"key"`
 	Status     string `json:"status"`
 	Subnet     string `json:"subnet,omitempty"`
@@ -58,16 +60,35 @@ type ScanAuthorization struct {
 	CreatedAt    string `json:"created_at"`
 	DecidedAt    string `json:"decided_at,omitempty"`
 	DecidedBy    string `json:"decided_by,omitempty"`
+	// AskPlace: falta dizer de que rede é este roteador (ScanPlace).
+	AskPlace bool `json:"ask_place,omitempty"`
 }
 
 // ScanAuthorizations lista as redes do local, as pendentes primeiro.
 func (e *Engine) ScanAuthorizations(ctx context.Context, networkID string) ([]ScanAuthorization, error) {
-	rows, err := e.db.QueryContext(ctx, `SELECT z.router_key, z.status, COALESCE(z.subnet_cidr,''), COALESCE(z.gateway_ip,''),
+	return e.scanAuths(ctx, `z.network_id = ?`, networkID)
+}
+
+// ShownScanAuthorizations é a lista que o usuário vê no local: as dos agentes
+// dele, as dos roteadores dele varridos por agente de outro local e, se o
+// usuário tem papel no local desse agente, as que esperam resposta lá. Assim a
+// pergunta aparece também com a rede visitada na tela.
+func (e *Engine) ShownScanAuthorizations(ctx context.Context, userID, networkID string) ([]ScanAuthorization, error) {
+	return e.scanAuths(ctx, `z.network_id = ?1
+		OR EXISTS (SELECT 1 FROM routers r JOIN router_sources o ON o.router_id = r.id AND o.network_id = z.network_id
+			WHERE r.network_id = ?1 AND r.router_key = z.router_key)
+		OR (z.status = 'pending' AND z.network_id IN (SELECT b.network_id FROM role_bindings b WHERE b.user_id = ?2)
+			AND z.network_id IN (SELECT o.network_id FROM router_sources o JOIN routers r ON r.id = o.router_id WHERE r.network_id = ?1))`,
+		networkID, userID)
+}
+
+func (e *Engine) scanAuths(ctx context.Context, where string, args ...any) ([]ScanAuthorization, error) {
+	rows, err := e.db.QueryContext(ctx, `SELECT z.network_id, `+askPlace+`, z.router_key, z.status, COALESCE(z.subnet_cidr,''), COALESCE(z.gateway_ip,''),
 		COALESCE(z.gateway_mac,''), COALESCE(z.interface,''), COALESCE(z.vlan_id,0), COALESCE(z.agent_id,''), COALESCE(a.hostname,''),
 		COALESCE(z.basis,''), COALESCE(z.authorized_by,''), COALESCE(z.reference,''), z.ai_allowed, z.created_at,
 		COALESCE(z.decided_at,''), COALESCE(z.decided_by,'')
-		FROM scan_authorizations z LEFT JOIN agents a ON a.id = z.agent_id WHERE z.network_id = ?
-		ORDER BY z.status <> 'pending', z.created_at, z.router_key`, networkID)
+		FROM scan_authorizations z LEFT JOIN agents a ON a.id = z.agent_id WHERE `+where+`
+		ORDER BY z.status <> 'pending', z.created_at, z.router_key`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +97,7 @@ func (e *Engine) ScanAuthorizations(ctx context.Context, networkID string) ([]Sc
 	for rows.Next() {
 		var s ScanAuthorization
 		var aiOK sql.NullBool
-		if err := rows.Scan(&s.Key, &s.Status, &s.Subnet, &s.GatewayIP, &s.GatewayMAC, &s.Interface, &s.VLANID, &s.AgentID, &s.AgentName,
+		if err := rows.Scan(&s.NetworkID, &s.AskPlace, &s.Key, &s.Status, &s.Subnet, &s.GatewayIP, &s.GatewayMAC, &s.Interface, &s.VLANID, &s.AgentID, &s.AgentName,
 			&s.Basis, &s.AuthorizedBy, &s.Reference, &aiOK, &s.CreatedAt, &s.DecidedAt, &s.DecidedBy); err != nil {
 			return nil, err
 		}
@@ -153,15 +174,20 @@ type ScanDecision struct {
 	AuthorizedBy string
 	Reference    string
 	AIAllowed    bool
+	// Place diz de que rede são os roteadores ainda desconhecidos.
+	Place *ScanPlace
 
 	UserID, Username, SourceIP string
 }
 
 // DecideScan grava a resposta e a entrada na auditoria na mesma transação: não
 // há rede liberada sem registro. ErrNotFound se alguma chave não é do local.
-func (e *Engine) DecideScan(ctx context.Context, networkID string, d ScanDecision) error {
-	return e.db.Tx(ctx, func(tx *sql.Tx) error {
+// Devolve o local em que ficaram os roteadores novos ("" = nenhum novo).
+func (e *Engine) DecideScan(ctx context.Context, networkID string, d ScanDecision) (string, error) {
+	var placed string
+	err := e.db.Tx(ctx, func(tx *sql.Tx) error {
 		now := e.nowStr()
+		p := placer{e: e, home: networkID, d: d, now: now}
 		for _, key := range d.Keys {
 			var before, subnet string
 			err := tx.QueryRowContext(ctx, `SELECT status, COALESCE(subnet_cidr,'') FROM scan_authorizations WHERE network_id = ? AND router_key = ?`,
@@ -176,6 +202,9 @@ func (e *Engine) DecideScan(ctx context.Context, networkID string, d ScanDecisio
 			detail := map[string]any{"router_key": key, "subnet": subnet, "before": before}
 			if d.Allow {
 				action = "scan.authorized"
+				if err := p.place(ctx, tx, key); err != nil {
+					return err
+				}
 				detail["basis"], detail["authorized_by"], detail["reference"], detail["ai_allowed"] = d.Basis, d.AuthorizedBy, d.Reference, d.AIAllowed
 				_, err = tx.ExecContext(ctx, `UPDATE scan_authorizations SET status = 'authorized', basis = ?, authorized_by = ?, reference = ?,
 					ai_allowed = ?, decided_at = ?, decided_by = ?, actor_user_id = ? WHERE network_id = ? AND router_key = ?`,
@@ -198,8 +227,10 @@ func (e *Engine) DecideScan(ctx context.Context, networkID string, d ScanDecisio
 				return err
 			}
 		}
+		placed = p.dest
 		return nil
 	})
+	return placed, err
 }
 
 // AIAllowed diz se os dados do aparelho podem ir à Anthropic: não, se quem

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/a190468/asm-discovery-docker/server/internal/authz"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
 )
 
@@ -13,42 +14,120 @@ type ScanAuthView struct {
 	// Here: um agente conectado está nesta rede agora. De agente antigo, que
 	// não diz onde está, vale a última rede que ele trouxe.
 	Here bool `json:"here"`
+	// KnownIn: redes do usuário que já têm este roteador. É só sugestão.
+	KnownIn []inventory.NetworkRef `json:"known_in,omitempty"`
+}
+
+// ScanAuthResponse é o corpo de GET e PUT /api/networks/{id}/scan-auth.
+type ScanAuthResponse struct {
+	Networks []ScanAuthView `json:"networks"`
+	// Elsewhere: os agentes desta rede estão ligados, mas em outra rede: nada
+	// aqui está sendo varrido.
+	Elsewhere bool `json:"elsewhere"`
+	// PlacedIn é a rede em que ficou o roteador novo desta resposta.
+	PlacedIn string `json:"placed_in,omitempty"`
 }
 
 // GET /api/networks/{id}/scan-auth: redes que os agentes do local já viram e a
 // autorização de cada uma.
-func (a *app) scanAuth(w http.ResponseWriter, r *http.Request) {
-	netID := r.PathValue("id")
-	list, err := a.o.Inventory.ScanAuthorizations(r.Context(), netID)
+func (a *app) scanAuth(w http.ResponseWriter, r *http.Request) { a.writeScanAuth(w, r, "") }
+
+func (a *app) writeScanAuth(w http.ResponseWriter, r *http.Request, placed string) {
+	netID, userID := r.PathValue("id"), principalFrom(r.Context()).ID
+	list, err := a.o.Inventory.ShownScanAuthorizations(r.Context(), userID, netID)
 	if err != nil {
 		a.internal(w, "autorizações de varredura", err)
 		return
 	}
-	mine, err := a.o.Inventory.NetworkAgents(r.Context(), netID)
+	// Onde está cada agente conectado: (local do agente, chave).
+	type seen struct{ home, key string }
+	here, oldAgent, homes := map[seen]bool{}, map[string]bool{}, map[string]string{}
+	serving, err := a.o.Inventory.ServingAgents(r.Context(), netID)
 	if err != nil {
 		a.internal(w, "agentes da rede", err)
 		return
 	}
-	here, oldAgent := map[string]bool{}, map[string]bool{}
+	for _, ag := range serving {
+		homes[ag.ID] = ag.NetworkID
+	}
+	known, inNet := false, false
 	if a.o.Agents != nil {
-		ids := map[string]bool{}
-		for _, ag := range mine {
-			ids[ag.ID] = true
-		}
 		for _, ag := range a.o.Agents.List() {
-			if ag.Connected && ids[ag.ID] {
-				oldAgent[ag.ID] = !ag.ScanAuth
-				for _, n := range ag.Networks {
-					here[n.Key] = true
-				}
+			home, ok := homes[ag.ID]
+			if !ag.Connected || !ok {
+				continue
+			}
+			oldAgent[ag.ID] = !ag.ScanAuth
+			fed, err := a.o.Inventory.FedKeys(r.Context(), netID, home)
+			if err != nil {
+				a.internal(w, "roteadores da rede", err)
+				return
+			}
+			known = known || len(ag.Networks) > 0 && len(fed) > 0
+			inNet = inNet || len(ag.Networks) == 0
+			for _, n := range ag.Networks {
+				here[seen{home, n.Key}] = true
+				inNet = inNet || fed[n.Key]
 			}
 		}
 	}
-	out := make([]ScanAuthView, 0, len(list))
+	out := ScanAuthResponse{Networks: make([]ScanAuthView, 0, len(list)), Elsewhere: known && !inNet, PlacedIn: placed}
 	for _, s := range list {
-		out = append(out, ScanAuthView{ScanAuthorization: s, Here: here[s.Key] || oldAgent[s.AgentID]})
+		v := ScanAuthView{ScanAuthorization: s, Here: here[seen{s.NetworkID, s.Key}] || oldAgent[s.AgentID]}
+		if s.Status == inventory.AuthPending || s.AskPlace {
+			if v.KnownIn, err = a.o.Inventory.KnownNetworks(r.Context(), userID, s.NetworkID, s.Key); err != nil {
+				a.internal(w, "redes com o mesmo roteador", err)
+				return
+			}
+			v.AskPlace = v.AskPlace || len(v.KnownIn) > 0
+		}
+		out.Networks = append(out.Networks, v)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"networks": out})
+	writeJSON(w, http.StatusOK, out)
+}
+
+// placeReq é a resposta a "Que rede é esta?".
+type placeReq struct {
+	NewName   string `json:"new_name"`
+	NetworkID string `json:"network_id"`
+	Replaces  string `json:"replaces"`
+}
+
+// scanPlace confere a resposta. Criar a rede separada ou somar um roteador à
+// rede do agente cabe a quem autoriza; mexer em outra rede, ou trocar um
+// roteador (junta o histórico, sem volta), só ao admin da rede de destino.
+func (a *app) scanPlace(w http.ResponseWriter, r *http.Request, req *placeReq, keys int) (*inventory.ScanPlace, bool) {
+	if req == nil {
+		return nil, true
+	}
+	if req.NetworkID == "" {
+		name, ok := validSiteName(req.NewName)
+		if !ok || req.Replaces != "" {
+			writeError(w, http.StatusBadRequest, "bad_name")
+			return nil, false
+		}
+		return &inventory.ScanPlace{NewName: name}, true
+	}
+	if req.NewName != "" || req.Replaces != "" && keys != 1 {
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return nil, false
+	}
+	if req.NetworkID != r.PathValue("id") || req.Replaces != "" {
+		role, err := a.o.Inventory.SiteRole(r.Context(), principalFrom(r.Context()).ID, req.NetworkID)
+		if err != nil {
+			a.internal(w, "papel na rede de destino", err)
+			return nil, false
+		}
+		if role == "" {
+			writeError(w, http.StatusNotFound, "not_found")
+			return nil, false
+		}
+		if !authz.Role(role).Allows(authz.ActionManageNetwork) {
+			writeError(w, http.StatusForbidden, "forbidden")
+			return nil, false
+		}
+	}
+	return &inventory.ScanPlace{NetworkID: req.NetworkID, ReplacesID: req.Replaces}, true
 }
 
 // PUT /api/networks/{id}/scan-auth: autoriza, nega ou retira a autorização. Para
@@ -63,6 +142,8 @@ func (a *app) setScanAuth(w http.ResponseWriter, r *http.Request) {
 		AuthorizedBy string   `json:"authorized_by"`
 		Reference    string   `json:"reference"`
 		AIAllowed    *bool    `json:"ai_allowed"`
+		// Place: de que rede é o roteador novo (ask_place na lista).
+		Place *placeReq `json:"place"`
 	}
 	if !readBody(w, r, &req) {
 		return
@@ -85,23 +166,34 @@ func (a *app) setScanAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	netID := r.PathValue("id")
 	p := principalFrom(r.Context())
-	d := inventory.ScanDecision{Keys: req.Keys, Allow: *req.Allow, Basis: req.Basis, AuthorizedBy: by, Reference: ref,
-		AIAllowed: req.AIAllowed != nil && *req.AIAllowed, UserID: p.ID, Username: p.Username, SourceIP: a.clientIP(r)}
-	var err error
-	if a.o.Control != nil {
-		err = a.o.Control.DecideScan(r.Context(), netID, d)
-	} else {
-		err = a.o.Inventory.DecideScan(r.Context(), netID, d)
-	}
-	if errors.Is(err, inventory.ErrNotFound) {
-		writeError(w, http.StatusNotFound, "not_found")
+	place, ok := a.scanPlace(w, r, req.Place, len(req.Keys))
+	if !ok {
 		return
 	}
-	if err != nil {
+	d := inventory.ScanDecision{Keys: req.Keys, Allow: *req.Allow, Basis: req.Basis, AuthorizedBy: by, Reference: ref,
+		AIAllowed: req.AIAllowed != nil && *req.AIAllowed, Place: place, UserID: p.ID, Username: p.Username, SourceIP: a.clientIP(r)}
+	var placed string
+	var err error
+	if a.o.Control != nil {
+		placed, err = a.o.Control.DecideScan(r.Context(), netID, d)
+	} else {
+		placed, err = a.o.Inventory.DecideScan(r.Context(), netID, d)
+	}
+	switch {
+	case errors.Is(err, inventory.ErrNotFound), errors.Is(err, inventory.ErrRouterNotFound):
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	case errors.Is(err, inventory.ErrPlaceRequired):
+		writeError(w, http.StatusConflict, "place_required")
+		return
+	case errors.Is(err, inventory.ErrRouterExists):
+		writeError(w, http.StatusConflict, "router_exists")
+		return
+	case err != nil:
 		a.internal(w, "gravar autorização de varredura", err)
 		return
 	}
-	a.scanAuth(w, r)
+	a.writeScanAuth(w, r, placed)
 }
 
 // aiAllowed responde 409 ai_not_authorized se quem autorizou a varredura não

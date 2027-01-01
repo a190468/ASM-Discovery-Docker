@@ -85,7 +85,7 @@ func TestNewNetworkWaitsForAuthorization(t *testing.T) {
 	}
 
 	d := inventory.ScanDecision{Keys: []string{netKey}, Allow: true, Basis: inventory.BasisOwn, AuthorizedBy: "André"}
-	if err := c.DecideScan(ctx, "net_default", d); err != nil {
+	if _, err := c.DecideScan(ctx, "net_default", d); err != nil {
 		t.Fatal(err)
 	}
 	if got := hub.types(); !slices.Equal(got, []string{proto.TypePolicy}) {
@@ -97,7 +97,7 @@ func TestNewNetworkWaitsForAuthorization(t *testing.T) {
 	if err := e.SetAutoScan(ctx, "net_default", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.DecideScan(ctx, "net_default", d); err != nil {
+	if _, err := c.DecideScan(ctx, "net_default", d); err != nil {
 		t.Fatal(err)
 	}
 	if got := hub.types(); !slices.Equal(got, []string{proto.TypePolicy, proto.TypeRunScan}) {
@@ -131,7 +131,7 @@ func TestOldAgentIsPausedUntilAuthorized(t *testing.T) {
 	if len(hub.sent) != 1 || hub.sent[0].typ != proto.TypePolicy || !hub.sent[0].payload.(proto.Policy).AutoScanPaused {
 		t.Fatalf("enviado = %+v", hub.sent)
 	}
-	if err := c.DecideScan(ctx, "net_default", inventory.ScanDecision{Keys: []string{netKey}, Allow: true, Basis: inventory.BasisOwn, AuthorizedBy: "x"}); err != nil {
+	if _, err := c.DecideScan(ctx, "net_default", inventory.ScanDecision{Keys: []string{netKey}, Allow: true, Basis: inventory.BasisOwn, AuthorizedBy: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	if last := hub.sent[len(hub.sent)-1]; last.typ != proto.TypePolicy || last.payload.(proto.Policy).AutoScanPaused {

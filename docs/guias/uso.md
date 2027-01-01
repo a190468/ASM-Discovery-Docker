@@ -23,18 +23,27 @@ tempo definido em Ajustes (padrão 30 min), o ASM avisa um minuto antes e depois
 Quando o agente chega a uma rede que o ASM não conhece, ele para e pergunta **Você tem
 autorização para varrer esta rede?**. Até alguém responder, nada é varrido.
 
-1. Diga quem autorizou: a rede é sua, a empresa autorizou por escrito ou só de boca. Prefira
+1. Se o ASM não conhece o roteador, responda **Que rede é esta?**:
+   - **É outro lugar:** dê um nome. Os aparelhos ficam em uma rede separada, sem se misturar
+     com os que você já tem.
+   - **É uma rede que eu já tenho:** escolha qual e diga se o roteador foi trocado (o histórico
+     continua) ou se é um roteador a mais no mesmo lugar.
+   - **Parece ser: (nome):** aparece quando uma rede sua, também importada, já tem este mesmo
+     roteador. Confirme só se for ela; a varredura continua o histórico.
+2. Diga quem autorizou: a rede é sua, a empresa autorizou por escrito ou só de boca. Prefira
    sempre por escrito: um e-mail já serve.
-2. Escreva o nome e o cargo de quem autorizou e onde está o documento.
-3. Diga se os dados podem ser enviados à Anthropic. Se responder **não**, a varredura funciona
+3. Escreva o nome e o cargo de quem autorizou e onde está o documento.
+4. Diga se os dados podem ser enviados à Anthropic. Se responder **não**, a varredura funciona
    e só a análise com IA fica bloqueada nessa rede.
-4. Marque a declaração e clique em **Autorizar e varrer**.
+5. Marque a declaração e clique em **Autorizar e varrer**.
 
 A resposta fica em **Autorizar varredura** (barra lateral), com o seu usuário, a data e a
 hora, e também na **Auditoria**. Ali você retira a autorização quando o trabalho acabar.
 
-- **Trocou o roteador?** Para o ASM é uma rede nova: o monitoramento dela para até alguém
-  responder de novo.
+- **Trocou o roteador?** O monitoramento da rede para até alguém responder. Escolha **É uma rede
+  que eu já tenho** e **O roteador foi trocado por este** (só o administrador da rede).
+- **O agente foi levado para outro lugar?** A rede anterior mostra **Esta rede não está sendo
+  varrida** até ele voltar.
 - **Redes que já eram varridas antes desta versão** continuam, marcadas como *sem registro de
   quem autorizou*. Clique em **Registrar quem autorizou…** para completar.
 
@@ -116,8 +125,9 @@ Clique no seletor de rede para:
 Uma rede **sem agente** (visitada ou importada) aparece como **Rede só para consulta**: o ASM não
 varre ali, mas histórico, riscos e relatórios continuam disponíveis.
 
-Quando um agente encontra um roteador que o servidor ainda não conhece, aparece o aviso
-**Roteador novo nesta rede**: confirme ou mova para a rede certa.
+Quando um agente encontra um roteador que o servidor ainda não conhece, o ASM pergunta
+[que rede é](#antes-da-primeira-varredura) antes de varrer. O aviso **Roteador novo nesta rede**
+só aparece para roteadores encontrados por versões anteriores.
 
 ### Levar uma rede de um servidor para outro
 

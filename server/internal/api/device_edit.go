@@ -32,6 +32,7 @@ type editDeviceRequest struct {
 	Impact      *string `json:"impact"`
 	Leak        *string `json:"leak"` // mesmos níveis de Criticality
 	LeakData    *string `json:"leak_data"`
+	Favorite    *bool   `json:"favorite"`
 }
 
 // normPurchase aceita AAAA-MM ou MM/AAAA e devolve AAAA-MM.
@@ -109,7 +110,7 @@ func (a *app) editDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	changes, err := a.o.Inventory.EditDevice(r.Context(), id, inventory.EditInput{
 		Name: req.Name, Type: req.Type, Room: req.Room, Owner: req.Owner, Purchase: req.Purchase, Notes: req.Notes,
-		Criticality: req.Criticality, Impact: req.Impact, Leak: req.Leak, LeakData: req.LeakData})
+		Criticality: req.Criticality, Impact: req.Impact, Leak: req.Leak, LeakData: req.LeakData, Favorite: req.Favorite})
 	switch {
 	case errors.Is(err, inventory.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found")

@@ -1300,6 +1300,8 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
       ),
     editDevice: (device: string, body: DeviceEdit) =>
       call<{ changed: number }>(fetchFn, 'PUT', `/api/devices/${encodeURIComponent(device)}`, body),
+    setFavorite: (device: string, favorite: boolean) =>
+      call<{ changed: number }>(fetchFn, 'PUT', `/api/devices/${encodeURIComponent(device)}`, { favorite }),
     renameNetwork: (net: string, name: string) =>
       call<{ id: string; name: string }>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}`, { name }),
     autoScan: (net: string) =>

@@ -41,8 +41,10 @@ const (
 
 // Item é uma linha da fila: um aparelho e uma CVE.
 type Item struct {
-	Position    int    `json:"position"`
-	Class       Class  `json:"class"`
+	Position int   `json:"position"`
+	Class    Class `json:"class"`
+	// CISAClass: classe da tabela da CISA, só quando o piso subiu o item.
+	CISAClass   Class  `json:"cisa_class,omitempty"`
 	CVE         string `json:"cve"`
 	DeviceID    string `json:"device_id,omitempty"`
 	DeviceName  string `json:"device_name"`
@@ -392,9 +394,9 @@ func (s *Service) decide(p pair, f Facts, d *inventory.Device) *Item {
 		it.Automatable, it.TotalImpact, it.ImpactBasis = true, true, BasisAssumed
 	}
 	it.Importance, it.ImportanceAssumed = Importance(d.Criticality, d.Leak)
-	it.Class = Decide(it.Exploitation, it.Automatable, it.TotalImpact, it.Importance)
+	it.Class, it.CISAClass = Decide(it.Exploitation, it.Automatable, it.TotalImpact, it.Importance)
 	if it.ImportanceAssumed {
-		if c := Decide(it.Exploitation, it.Automatable, it.TotalImpact, High); c != it.Class {
+		if c, _ := Decide(it.Exploitation, it.Automatable, it.TotalImpact, High); c != it.Class {
 			it.ClassIfHigh = c
 		}
 	}

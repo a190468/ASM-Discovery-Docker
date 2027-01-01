@@ -39,6 +39,14 @@ test('prioridades: confirma o que sai, ordena a fila e marca o aparelho na lista
   await expect(detail).toContainText('o item sobe para "Corrigir agora"');
   if (shots) await page.screenshot({ path: `${shots}/prioridades-detalhe.png` });
 
+  // O roteador ficaria em "Manutenção normal" na tabela da CISA; a regra sobe.
+  const router = view.getByTestId('priority-item').filter({ hasText: 'CVE-2024-4242' });
+  await expect(router).toContainText('Corrigir em breve');
+  await router.getByRole('button').first().click();
+  await expect(router.getByTestId('priority-detail')).toContainText('Pela tabela da CISA seria "Manutenção normal"');
+  if (shots) await page.screenshot({ path: `${shots}/prioridades-subiu.png` });
+  await mac.getByRole('button').first().click();
+
   // Informar que a empresa para sem ele muda a posição.
   await detail.getByRole('button', { name: 'Abrir aparelho e informar a importância' }).click();
   await page.getByTestId('device-summary').getByRole('button', { name: 'Editar informações' }).click();

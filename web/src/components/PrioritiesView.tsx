@@ -136,7 +136,7 @@ export function PrioritiesView({ api, networkId, data, failed, canRefresh, onRel
           {when && `${t('Dados das falhas consultados em ')}${when}. `}
           {t('Fontes: registros CVE com a avaliação da CISA, lista KEV da CISA e EPSS da FIRST (first.org/epss). Regra versão ')}
           {data.rule_version}
-          {t(', baseada na árvore SSVC da CISA.')}
+          {t(', baseada na árvore SSVC da CISA, com duas adaptações: a importância informada aqui e, para falha já usada em ataques, no mínimo "Corrigir em breve".')}
         </p>
       </div>
 
@@ -239,6 +239,11 @@ function Row({ it, open, onToggle, onDevice }: { it: PriorityItem; open: boolean
               ))}
             </dl>
           </div>
+          {it.cisa_class && (
+            <p>
+              {t('Pela tabela da CISA seria "') + t(priorityLabel[it.cisa_class]) + t('". Subimos porque a falha já é usada em ataques.')}
+            </p>
+          )}
           {it.class_if_high && (
             <p className="text-[#8A4B00]">
               {t('Se este aparelho for muito importante para a empresa, o item sobe para "') + t(priorityLabel[it.class_if_high]) + '".'}

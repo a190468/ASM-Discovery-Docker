@@ -1,9 +1,10 @@
 // Package priority monta a fila de prioridades: para cada par aparelho + CVE,
 // uma regra fixa, sem IA, diz o que corrigir primeiro (ARCHITECTURE.md §3.3).
 //
-// A base é a árvore de decisão SSVC da CISA (CISA Coordinator 2.0.3), com uma
-// adaptação: a importância do aparelho, respondida pelo técnico, entra no
-// lugar de "missão e bem-estar". A IA só participa antes, no Analisar
+// A base é a árvore de decisão SSVC da CISA (CISA Coordinator 2.0.3), com duas
+// adaptações: a importância do aparelho, respondida pelo técnico, entra no
+// lugar de "missão e bem-estar"; e falha já usada em ataques fica no mínimo em
+// Attend (decisão do André, 2027-01-01). A IA só participa antes, no Analisar
 // aparelho, que diz quais CVEs se aplicam; ela não muda a ordem.
 package priority
 
@@ -71,8 +72,21 @@ var tree = map[string][2][2][3]Class{
 	},
 }
 
-// Decide aplica a árvore.
-func Decide(exploitation string, automatable, totalImpact bool, importance string) Class {
+// Decide é a classe da fila: a da árvore, com o piso Attend para falha já usada
+// em ataques. O piso muda 3 das 36 linhas, todas sem ataque em massa: controle
+// parcial com importância baixa ou média, e controle total com importância
+// baixa. cisa é a classe da tabela publicada quando o piso subiu o item; vazia
+// quando não mudou nada.
+func Decide(exploitation string, automatable, totalImpact bool, importance string) (class, cisa Class) {
+	c := treeClass(exploitation, automatable, totalImpact, importance)
+	if exploitation == ExploitActive && c.rank() > Attend.rank() {
+		return Attend, c
+	}
+	return c, ""
+}
+
+// treeClass aplica a árvore publicada, sem adaptação.
+func treeClass(exploitation string, automatable, totalImpact bool, importance string) Class {
 	return tree[exploitation][b2i(automatable)][b2i(totalImpact)][level(importance)]
 }
 

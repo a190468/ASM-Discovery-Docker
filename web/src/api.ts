@@ -805,6 +805,8 @@ type Level = 'high' | 'medium' | 'low';
 export interface PriorityItem {
   position: number;
   class: PriorityClass;
+  /** Classe da tabela da CISA, só quando a nossa regra subiu o item. */
+  cisa_class?: PriorityClass;
   cve: string;
   device_id?: string;
   device_name: string;

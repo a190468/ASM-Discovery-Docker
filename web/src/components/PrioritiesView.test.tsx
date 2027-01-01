@@ -89,6 +89,12 @@ describe('PrioritiesView', () => {
     expect(screen.getByTestId('priority-detail')).toHaveTextContent('o item sobe para "Corrigir agora"');
   });
 
+  it('diz quando a regra subiu o item acima da tabela da CISA', () => {
+    show(data({ items: [item({ class: 'attend', cisa_class: 'track' })] }));
+    fireEvent.click(within(screen.getByTestId('priority-item')).getAllByRole('button')[0]!);
+    expect(screen.getByTestId('priority-detail')).toHaveTextContent('Pela tabela da CISA seria "Manutenção normal". Subimos porque');
+  });
+
   it('só busca na internet depois da confirmação', async () => {
     const due = { ...data({}).due, cves: ['CVE-2024-3400'], epss: true };
     const { refreshPriorities, onReload } = show(data({ due }));

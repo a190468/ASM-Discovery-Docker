@@ -274,7 +274,8 @@ rede liga, e o agente também precisa permitir na política local.
 
 **Prioridades**, na barra lateral, junta as falhas conhecidas (CVE) de todos os aparelhos numa
 fila só. Comece pelo topo. A ordem vem de uma **regra fixa, sem IA**, baseada na árvore que a CISA
-(agência de cibersegurança dos EUA) publica:
+(agência de cibersegurança dos EUA) publica. Falha **já usada em ataques** fica no mínimo em *Corrigir
+em breve*, mesmo quando a tabela da CISA daria menos; nesse caso, o detalhe do item avisa:
 
 | Urgência | O que fazer |
 | :--- | :--- |

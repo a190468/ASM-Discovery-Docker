@@ -24,9 +24,36 @@ func TestTreeMatchesCISA(t *testing.T) {
 		t.Fatalf("linhas = %d", len(rows))
 	}
 	for _, r := range rows[1:] {
-		if got := Decide(exploit[r[1]], r[2] == "yes", r[3] == "total", r[4]); got != class[r[5]] {
+		if got := treeClass(exploit[r[1]], r[2] == "yes", r[3] == "total", r[4]); got != class[r[5]] {
 			t.Errorf("%v: %s", r, got)
 		}
+	}
+}
+
+// Falha já usada em ataques fica no mínimo em Attend; o resto é a árvore.
+func TestDecideFloor(t *testing.T) {
+	raised := 0
+	for _, e := range []string{ExploitNone, ExploitPoC, ExploitActive} {
+		for _, auto := range []bool{false, true} {
+			for _, total := range []bool{false, true} {
+				for _, imp := range []string{Low, Medium, High} {
+					tree := treeClass(e, auto, total, imp)
+					got, cisa := Decide(e, auto, total, imp)
+					switch {
+					case e == ExploitActive && tree == Track:
+						raised++
+						if got != Attend || cisa != Track {
+							t.Errorf("%s %v %v %s = %s (%s)", e, auto, total, imp, got, cisa)
+						}
+					case got != tree || cisa != "":
+						t.Errorf("%s %v %v %s = %s (%s), árvore %s", e, auto, total, imp, got, cisa, tree)
+					}
+				}
+			}
+		}
+	}
+	if raised != 3 {
+		t.Errorf("linhas alteradas = %d, quero 3", raised)
 	}
 }
 

@@ -222,7 +222,7 @@ sabe, deixe **Não informada** e pergunte a quem usa o aparelho.
 Em **O que para?** e **Que dados?**, escreva em poucas palavras, como "as vendas no caixa" ou
 "cadastro dos clientes". Nunca escreva senhas nem os próprios dados.
 
-Basta uma resposta Alta para o aparelho ganhar o selo **CRITICIDADE ALTA** na lista. O selo não
+Basta uma resposta Alta para o aparelho ganhar a etiqueta **Impacto alto** na lista. Ela não
 quer dizer que ele está com problema: os problemas ficam em Riscos da rede. Para achar os que
 ainda têm pergunta sem resposta, digite `criticidade não informada` na busca.
 

@@ -58,6 +58,8 @@ describe('busca e filtro', () => {
     expect(matchesSearch({ ...d, criticality: 'high', impact: 'caixa' }, 'criticidade alta caixa', 'pt')).toBe(true);
     // Uma pergunta respondida e a outra não: aparece nas duas buscas.
     expect(matchesSearch({ ...d, leak: 'high' }, 'criticidade alta', 'pt')).toBe(true);
+    expect(matchesSearch({ ...d, leak: 'high' }, 'impacto alto', 'pt')).toBe(true); // texto da etiqueta
+    expect(matchesSearch({ ...d, leak: 'medium' }, 'impacto alto', 'pt')).toBe(false);
     expect(matchesSearch({ ...d, leak: 'high' }, 'criticidade não informada', 'pt')).toBe(true);
     expect(matchesSearch({ ...d, criticality: 'low', leak: 'low' }, 'criticidade não informada', 'pt')).toBe(false);
   });

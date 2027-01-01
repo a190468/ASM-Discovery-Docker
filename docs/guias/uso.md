@@ -69,6 +69,9 @@ resposta, com a variação desde a varredura anterior e um minigráfico das últ
 conectada, Não identificados e, recolhido, Ausentes e só no roteador). Em cada linha:
 
 - **Bolinha:** verde = online agora; cinza = sem resposta ou estado desconhecido.
+- **Estrela:** marca o aparelho como favorito. Clique para marcar (fica laranja) e de novo para
+  desmarcar. É só uma marca para achar o aparelho mais rápido: vale para todos que veem a rede, não
+  muda a ordem da lista e não tem relação com a criticidade. Quem só consulta não consegue mudar.
 - **Etiquetas:** `GATEWAY` é o roteador; `AGENTE` é o computador onde o agente roda;
   `AUSENTE` sumiu há 2 varreduras seguidas.
 - **Fabricante:** vem do começo do MAC. "MAC privado" quer dizer que o aparelho (quase

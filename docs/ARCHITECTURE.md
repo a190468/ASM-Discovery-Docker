@@ -162,7 +162,7 @@ Container leve (`scratch`/`distroless`, multi-arch `linux/amd64` e `linux/arm64`
 ### 3.3 `asm-web` (React + TypeScript + Tailwind CSS)
 SPA responsiva com layout fiel às 5 áreas do aplicativo original:
 - **Barra Lateral:** Visão Geral (*Aparelhos*, *Indicadores*, *Histórico*, *Sondar portas*), Análise com IA (*Analisar aparelho*, *Scan ativo* `[intrusivo]`), Ferramentas (*Comparar com DHCP*, *Exportar CSV*, *Atualizar fabricantes*), Segurança (*Riscos da rede*, *Aparelhos autorizados*, *Roteador*, *Rede de visitantes*, *Guia do técnico*), Consumo (*Consumo API*) e card inferior de *Monitoramento* em tempo real (ou *Modo leitura* quando um site sem agente ativo está selecionado). Itens aparecem conforme o papel do usuário **naquela rede**.
-- **Barra Superior:** Seletor de Site (só as redes do usuário), *Varrer agora*, toggle *Repetir a cada 10 min*, busca instantânea, filtro *Todos / Online / Offline*, Sino de eventos, Fontes/Tamanho (`Aa`), Ajustes, Sobre/Novidades, Relatar problema, botão `PT / EN` com troca instantânea sem recarregar e Sair/Logout.
+- **Barra Superior:** Seletor de Site (só as redes do usuário), *Varrer agora*, toggle *Repetir a cada 10 min*, busca instantânea, filtro *Todos / Online / Offline*, Sino de eventos, Fontes/Tamanho (`Aa`), Ajustes, Novidades (o que mudou em cada versão, textos em `web/src/whatsNew.ts`), Sobre, Relatar problema, botão `PT / EN` com troca instantânea sem recarregar e Sair/Logout.
 - **Estado do Agente:** Indicador visível *Agente online / offline desde HH:MM / sincronizando N varreduras*. Com agente offline, a lista mostra aparelhos em cinza (*Desconhecido*) em vez de *Ausente*.
 - **Cartões de Resumo:** 4 KPIs com sparklines das últimas 12 varreduras (*Aparelhos online*, *Tipos de aparelho*, *Portas abertas*, *Tempo médio de resposta*).
 - **Lista Agrupada & Log de Sessão:** Agrupamento colapsável (*Rede*, *Celulares e tablets*, *Computadores*, *TV e casa conectada*, *Não identificados*, *Ausentes e só no roteador*), chips verdes (TCP) e azuis (`/udp`), badges (`GATEWAY`, `AGENTE`, `AUSENTE`, `SÓ NO ROTEADOR`), avisos empilhados e log inferior.
@@ -709,7 +709,7 @@ flowchart LR
 - [x] **Rede de Visitantes, 2ª interface:** teste de isolamento pela interface de visitantes do agente, achado `guest_leak` e tela com ajuda "?" (PR 6 do Marco 3).
 - [ ] **Rede de Visitantes, agente efêmero:** token de uso único e TTL curto (PR 7 do Marco 3).
 - [x] **Comparar com DHCP:** `.txt` ou tabela colada, meta 95% (PR 1 do Marco 4, pré-requisito do Guia).
-- [ ] **Ferramentas & Preferências:** Atualizar fabricantes, Fonte/Tamanho (`Aa`), Sobre/Novidades.
+- [x] **Ferramentas & Preferências:** Atualizar fabricantes, Fonte/Tamanho (`Aa`), Sobre/Novidades.
 
 ### Marco 4 — Guia do Técnico e Relatório
 - [x] **Tela do Guia do técnico:** 6 etapas, 10 critérios com o botão que corrige cada um, pular/retomar com motivo, concluir com técnico/cliente, selo na barra lateral e ajuda "?" (PR 3 do Marco 4).
@@ -835,6 +835,7 @@ flowchart LR
 | 2.59 | 2026-12-28 | A interface abre na última rede escolhida pelo usuário: preferência `ui.network`, devolvida como `last_network` em `GET /api/me` e no login enquanto ele tem acesso à rede. `GET /api/sites` ganha `agent_here` (rede da última varredura de um agente online), e ao entrar com outra rede aberta a tela pergunta se quer mudar. Rede sem agente aparece como *só para consulta*, sem *Varrer agora*. Sem migration. |
 | 2.58 | 2026-12-25 | *Exportar rede* e *Importar rede* em *Gerenciar locais* (§3.3): arquivo `.asmrede` para levar um local a outra instalação. Sem migration. |
 | 2.55 | 2026-12-22 | §3.1: conflito de IP passageiro deixa de bloquear a sugestão de juntar placas da mesma máquina. |
+| 2.66 | 2027-01-01 | Janela *Novidades* na barra superior (§3.3), no desenho do app Vigia e pedida pelo André: textos em `web/src/whatsNew.ts`, em PT e EN, um bloco por dia enquanto o projeto não tem número de versão. Sem migration. |
 | 2.41 | 2026-12-20 | Ajustes > Parâmetros: *Tempo de inatividade da página* (padrão 30 min; antes 12 h fixas) e *Intervalo da próxima varredura* (padrão 10 min), §3.1 e §3.2; interruptor da barra mostra "Repetir a cada N min". |
 | 2.40 | 2026-12-20 | Marco 2, PR 1 (agentes remotos): §6.7 descreve `docker-compose.server.yml`, `docker-compose.agent.yml` e o `.env.agent` gerado em *Agentes deste local*; o pareamento entrega a chave de comando (campo opcional `command_pub_pem` no `EnrollResponse`, compatível com o v1); tokens no banco (migration `0013_agentes_remotos`: `pairing_tokens`, `agents.revoked_at`), remoção de agente com 403 no WebSocket; auditoria `agent.token_issued`, `agent.token_cancelled`, `agent.revoked`; §8 marca o item. Decisão do André: modelo central (todos os locais ao vivo, sem modo só leitura). |
 | 2.39 | 2026-12-20 | README ganha *Acesso à internet (firewall)*: destinos de saída do servidor e do agente, para quê, quando saem, trava e o que é enviado; §2 aponta para lá. Sem mudança de código. |

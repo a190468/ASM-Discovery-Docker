@@ -3,6 +3,9 @@
  * períodos do histórico). Chave = texto em PT-BR, como no dicionário do original.
  */
 export const extra: Record<string, string> = {
+  'Versão atual': 'Current version',
+  Versões: 'Versions',
+  Versão: 'Version',
   'MESMO MAC': 'SAME MAC',
   'Este aparelho tem mais de uma placa de rede. Outros IPs: ': 'This device has more than one network card. Other IPs: ',
   'Aparelho novo avisa no sino e entra em Riscos da rede como "aparelho fora da lista aprovada" (médio). Só dá para juntar registros que nunca estiveram online ao mesmo tempo, ou placas da mesma máquina.':

@@ -58,6 +58,7 @@ quando está online, laranja com "offline desde HH:MM" quando parou de falar com
 | Sino | Eventos das últimas 24 h ou 7 dias |
 | Aa | Fonte e tamanho do texto |
 | Engrenagem | Ajustes: parâmetros e análise com Claude |
+| Estrelas | Novidades: o que mudou em cada versão |
 | (i) e inseto | Sobre (versão) e Relatar um problema |
 | PT / EN | Troca o idioma na hora |
 | Porta vermelha | Sair |

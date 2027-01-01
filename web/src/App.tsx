@@ -50,6 +50,7 @@ import { ScanAuthBanner, ScanAuthDialog, waitingNetworks } from './components/Sc
 import { AuditView } from './components/AuditView';
 import { Sidebar, type View } from './components/Sidebar';
 import { SummaryCards } from './components/SummaryCards';
+import { WhatsNewDialog } from './components/WhatsNewDialog';
 import { TopBar, type TopBarItem } from './components/TopBar';
 import { LangProvider, useLang } from './i18n/i18n';
 import { useLiveEvents } from './live';
@@ -872,6 +873,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
             }}
           />
         )}
+        {open === 'novidades' && <WhatsNewDialog onClose={() => setOpen(null)} />}
         {open === 'sobre' && <AboutDialog about={about} onClose={() => setOpen(null)} />}
         {open === 'bug' && <BugDialog about={about} onClose={() => setOpen(null)} />}
         <main className="flex-1 overflow-y-auto p-5">

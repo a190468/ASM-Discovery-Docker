@@ -7,7 +7,7 @@ import type { Lang } from './i18n/i18n';
  * não entra. O número existe a partir da 0.1.0 e é o mesmo da tag do git
  * (v0.1.0), que o Sobre mostra; os blocos sem número aparecem pela data.
  */
-export type NewsIcon = 'shield' | 'network' | 'device' | 'file' | 'trash' | 'clock' | 'people' | 'search' | 'chart' | 'check' | 'spark' | 'bell';
+export type NewsIcon = 'shield' | 'network' | 'device' | 'file' | 'trash' | 'clock' | 'people' | 'search' | 'chart' | 'check' | 'spark' | 'star' | 'bell';
 
 type Text = Record<Lang, string>;
 
@@ -47,6 +47,14 @@ export const RELEASES: Release[] = [
         text: {
           pt: 'Em Editar informações, diga o que acontece na empresa se o aparelho parar ou se os dados dele vazarem. A resposta aparece na lista, na busca e no CSV.',
           en: 'In Edit details, say what happens to the company if the device stops or if its data leaks. The answer shows in the list, the search and the CSV.',
+        },
+      },
+      {
+        icon: 'star',
+        title: { pt: 'Aparelho favorito', en: 'Favorite device' },
+        text: {
+          pt: 'Clique na estrela da lista para marcar ou desmarcar um aparelho. A marca vale para todos os usuários da rede.',
+          en: 'Click the star in the list to mark or unmark a device. The mark is shared by all users of the network.',
         },
       },
       {

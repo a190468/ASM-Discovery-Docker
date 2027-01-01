@@ -63,17 +63,17 @@ describe('NewRouterDialog', () => {
     expect(calls[0]).toMatchObject({ url: '/api/sites/net_default/routers/rtr_new/replace', body: JSON.stringify({ old_router_id: 'rtr_old' }) });
   });
 
-  it('é de outro local: move; sem destino a opção fica desligada', async () => {
+  it('é de outra rede: move; sem destino a opção fica desligada', async () => {
     const { api, calls } = setup();
     let done = '';
     const r = view(api, (m) => (done = m));
-    fireEvent.click(screen.getByLabelText(/É de outro local/));
+    fireEvent.click(screen.getByLabelText(/É de outra rede/));
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
     await waitFor(() => expect(done).toMatch(/Padaria/));
     expect(calls[0]).toMatchObject({ url: '/api/sites/net_default/routers/rtr_new/move', body: JSON.stringify({ network_id: 'net_b' }) });
     r.unmount();
     view(api, () => undefined, []);
-    expect((screen.getByLabelText(/É de outro local/) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/É de outra rede/) as HTMLInputElement).disabled).toBe(true);
   });
 
   it('erro mantém o diálogo aberto com aviso', async () => {
@@ -83,12 +83,12 @@ describe('NewRouterDialog', () => {
     expect(await screen.findByText(/Não consegui gravar/)).toBeTruthy();
   });
 
-  it('é de outro local que já tem um roteador igual: explica', async () => {
+  it('é de outra rede que já tem um roteador igual: explica', async () => {
     const { api } = setup('router_exists');
     view(api, () => undefined);
-    fireEvent.click(screen.getByLabelText(/outro local/));
+    fireEvent.click(screen.getByLabelText(/outra rede/));
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
-    expect(await screen.findByText(/já tem um roteador com esta identificação/)).toBeTruthy();
+    expect(await screen.findByText(/já tem este mesmo roteador/)).toBeTruthy();
   });
 });
 
@@ -106,6 +106,6 @@ describe('NewRouterBanner', () => {
       </LangProvider>,
     );
     expect(screen.queryByRole('button', { name: 'Responder…' })).toBeNull();
-    expect(screen.getByText(/O admin do local/)).toBeTruthy();
+    expect(screen.getByText(/O admin da rede/)).toBeTruthy();
   });
 });

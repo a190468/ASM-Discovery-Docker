@@ -20,12 +20,12 @@ test('a rede escolhida continua aberta depois de recarregar e de entrar de novo'
   // gravada, seria esta a rede aberta ao recarregar.
   const nova = '0 Rede nova E2E';
   await seletor.click();
-  await page.getByRole('menuitem', { name: 'Gerenciar locais…' }).click();
-  const sites = page.getByRole('dialog', { name: 'Gerenciar locais' });
+  await page.getByRole('menuitem', { name: 'Gerenciar redes…' }).click();
+  const sites = page.getByRole('dialog', { name: 'Redes' });
   await sites.getByRole('button', { name: '+ Nova rede' }).click();
   await sites.getByLabel('Nome da rede nova').fill(nova);
   await sites.getByRole('button', { name: 'Criar', exact: true }).click();
-  await expect(sites.getByLabel('Rede', { exact: true })).toHaveValue(nova);
+  await expect(sites.getByRole('heading', { name: nova })).toBeVisible();
   await sites.getByRole('button', { name: 'Abrir' }).click();
   await expect(seletor).toHaveAccessibleName(`Rede: ${nova}`);
 
@@ -46,10 +46,11 @@ test('a rede escolhida continua aberta depois de recarregar e de entrar de novo'
 
   // Arquiva a rede nova para não mudar o que os outros testes veem.
   await seletor.click();
-  await page.getByRole('menuitem', { name: 'Gerenciar locais…' }).click();
+  await page.getByRole('menuitem', { name: 'Gerenciar redes…' }).click();
   await sites.getByRole('option', { name: new RegExp(nova) }).click();
-  await sites.getByRole('button', { name: 'Arquivar rede' }).click();
-  await expect(sites.getByRole('button', { name: 'Desarquivar' })).toBeVisible();
+  await sites.getByRole('button', { name: 'Mais', exact: true }).click();
+  await sites.getByRole('menuitem', { name: 'Arquivar' }).click();
+  await expect(sites.getByRole('option', { name: new RegExp(nova) })).toContainText('arquivada');
 });
 
 test('ao entrar com outra rede aberta, pergunta se quer ir para a rede do agente', async ({ page }) => {

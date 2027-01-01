@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, type Api, type DeletedSite, type ImportedSite, type Site, type SiteDetails, type SiteRouter } from '../api';
 import { useLang } from '../i18n/i18n';
 import { networkLabel } from '../model';
 import { AGENT_DOT, siteAgentState, siteColor } from '../sites';
+import { DeleteRouterDialog } from './DeleteRouterDialog';
 import { DeleteSiteDialog } from './DeleteSiteDialog';
 import { btn, btnPrimary, Modal } from './Dialogs';
+import { Menu } from './Menu';
 import { NewRouterDialog, routerDetail, routerName, routerSeenBy } from './NewRouterDialog';
 import { ExportSiteDialog, ImportSiteDialog } from './TransferDialogs';
 
@@ -24,10 +26,10 @@ const field =
 const empty: SiteDetails = { name: '', contact: '', address: '', notes: '' };
 
 /**
- * Gerenciar locais (LocationsWindow da v0.8.5, Marco 2): locais à esquerda,
- * ficha (nome, contato, endereço, notas) e roteadores à direita, arquivar e
- * desarquivar. Só o owner cria locais; só o admin do local edita a ficha.
- * Diferente da v0.8.5, todos os locais ficam ao vivo (cada um com seu agente).
+ * Redes: a lista à esquerda; à direita, as faixas da rede escolhida e os dados
+ * dela (nome, contato, endereço, notas), recolhidos. O que se usa pouco
+ * (exportar, arquivar, excluir) fica no menu Mais. Só o owner cria, importa,
+ * exclui e remove faixa; só o admin da rede edita os dados.
  */
 export function SitesDialog({
   api,
@@ -38,7 +40,7 @@ export function SitesDialog({
 }: {
   api: Api;
   currentId: string;
-  /** Algo mudou (nome, local novo, arquivado): o App relê redes e locais. */
+  /** Algo mudou (nome, rede nova, arquivada): o App relê as redes. */
   onChanged: () => void;
   onOpen: (id: string) => void;
   onClose: () => void;
@@ -58,6 +60,9 @@ export function SitesDialog({
   const [answering, setAnswering] = useState<SiteRouter | null>(null);
   const [transfer, setTransfer] = useState<'export' | 'import' | null>(null);
   const [imported, setImported] = useState<ImportedSite | null>(null);
+  const [details, setDetails] = useState(false);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const [removing, setRemoving] = useState<SiteRouter | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleted, setDeleted] = useState<DeletedSite | null>(null);
   const [info, setInfo] = useState('');
@@ -83,10 +88,10 @@ export function SitesDialog({
 
   const site = sites?.find((s) => s.id === sel) ?? sites?.[0];
   const isAdmin = site?.role === 'admin';
-  // Para onde dá para mover um roteador: locais ativos em que o usuário é admin.
+  // Para onde dá para mover um roteador: redes ativas em que o usuário é admin.
   const destinations = (sites ?? []).filter((x) => !x.archived && x.role === 'admin' && x.id !== site?.id);
 
-  // Troca de local: carrega a ficha e os roteadores.
+  // Troca de rede: carrega os dados e os roteadores.
   useEffect(() => {
     if (!site) return;
     setForm({ name: site.name, contact: site.contact, address: site.address, notes: site.notes });
@@ -99,7 +104,7 @@ export function SitesDialog({
       .siteRouters(site.id)
       .then(setRouters)
       .catch(() => setRouters([]));
-    // Só ao trocar de local; o resto da lista não importa aqui.
+    // Só ao trocar de rede; o resto da lista não importa aqui.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, site?.id]);
 
@@ -120,7 +125,7 @@ export function SitesDialog({
       onChanged();
       return true;
     } catch {
-      if (!quiet) setErr(t('Não consegui salvar a ficha do local.'));
+      if (!quiet) setErr(t('Não consegui salvar os dados da rede.'));
       return false;
     } finally {
       setBusy(false);
@@ -165,8 +170,8 @@ export function SitesDialog({
     } catch (e) {
       setErr(
         e instanceof ApiError && e.code === 'last_site'
-          ? t('Este é o único local ativo. Crie ou desarquive outro antes de arquivar.')
-          : t('Não consegui arquivar o local.'),
+          ? t('Esta é a única rede ativa. Crie ou desarquive outra antes de arquivar.')
+          : t('Não consegui arquivar a rede.'),
       );
     } finally {
       setBusy(false);
@@ -193,13 +198,15 @@ export function SitesDialog({
     try {
       await api.moveRouter(site.id, moving.id, moving.dest);
       setMoving(null);
+      setImported(null);
+      setDeleted(null);
       setInfo(`${t('Roteador movido para ')}${sites?.find((x) => x.id === moving.dest)?.name ?? moving.dest}.`);
       setRouters(await api.siteRouters(site.id));
       onChanged();
     } catch (e) {
       setErr(
         e instanceof ApiError && e.code === 'router_exists'
-          ? t('O local de destino já tem um roteador com esta identificação. Para não misturar os aparelhos dos dois, ele não foi movido.')
+          ? t('A rede de destino já tem este mesmo roteador. Para não misturar os aparelhos, ele não foi movido. Se esta for só uma cópia, use Remover esta faixa.')
           : t('Não consegui mover o roteador.'),
       );
     } finally {
@@ -212,28 +219,71 @@ export function SitesDialog({
     setDirty(true);
   };
 
+  // Com agentes ao vivo em várias redes, não há como saber em qual a pessoa está.
+  const here = (sites ?? []).filter((x) => x.agent_here && !x.archived);
+  const place = (s: Site) => {
+    if (s.archived) return t('arquivada');
+    if (here.length === 1 && here[0]!.id === s.id) return t('você está aqui');
+    return s.agents === 0 ? t('só consulta') : agentText(s);
+  };
   const agentText = (s: Site) => {
     const st = siteAgentState(s);
     if (st === 'none') return t('Sem agente nesta rede');
     return st === 'online' ? t('Agente online') : t('Agente offline');
   };
 
+  const more = !site
+    ? []
+    : [
+        ...(isAdmin
+          ? [
+              {
+                label: t('Renomear…'),
+                onClick: () => {
+                  setDetails(true);
+                  setTimeout(() => nameInput.current?.select(), 0);
+                },
+              },
+              {
+                label: t('Exportar…'),
+                title: t('Baixa esta rede inteira num arquivo, para abrir em outro servidor do ASM.'),
+                onClick: async () => {
+                  if (await save()) setTransfer('export');
+                },
+              },
+              {
+                label: site.archived ? t('Desarquivar') : t('Arquivar'),
+                title: t('Some do seletor. Nada é apagado; dá para desarquivar aqui.'),
+                onClick: () => void archive(),
+              },
+            ]
+          : []),
+        ...(canCreate
+          ? [
+              {
+                label: t('Excluir rede…'),
+                title: t('Apaga esta rede e tudo o que há nela. Não dá para desfazer.'),
+                danger: true,
+                onClick: async () => {
+                  if (await save()) setDeleting(true);
+                },
+              },
+            ]
+          : []),
+      ];
+
   return (
-    <Modal label={t('Gerenciar locais')} onClose={onClose} width={840}>
-      <h2 className="text-[15px] font-bold text-[#1D1D1F]">{t('Gerenciar locais')}</h2>
-      <p className="mt-0.5 text-[12px] text-[#6E6E73]">
-        {t(
-          'Cada local é uma rede de cliente (casa, loja, escritório), com seus roteadores, aparelhos e agente. Arquivar só esconde o local; excluir apaga tudo de vez.',
-        )}
-      </p>
-      {loadErr && <p className="mt-3 text-[12px] text-[#D70015]">{t('Não consegui carregar os locais.')}</p>}
+    <Modal label={t('Redes')} onClose={onClose} width={840}>
+      <h2 className="text-[15px] font-bold text-[#1D1D1F]">{t('Redes')}</h2>
+      <p className="mt-0.5 text-[12px] text-[#6E6E73]">{t('Cada rede é um lugar que você atende: casa, loja, escritório.')}</p>
+      {loadErr && <p className="mt-3 text-[12px] text-[#D70015]">{t('Não consegui carregar as redes.')}</p>}
 
       <div className="mt-4 flex gap-4">
-        {/* Esquerda: locais */}
+        {/* Esquerda: redes */}
         <div className="flex w-[230px] shrink-0 flex-col">
           <div
             role="listbox"
-            aria-label={t('Locais')}
+            aria-label={t('Redes')}
             className="max-h-[400px] min-h-[200px] overflow-y-auto rounded-[10px] border border-[#D2D2D7] bg-white p-1"
           >
             {sites?.map((s) => {
@@ -258,10 +308,8 @@ export function SitesDialog({
                       {networkLabel(s, lang)}
                     </span>
                     <span className={`block truncate text-[11px] ${on ? 'text-[#E8F1FE]' : 'text-[#8E8E93]'}`}>
-                      {s.archived ? t('arquivado · ') : ''}
-                      {s.routers}
-                      {s.routers === 1 ? t(' roteador') : t(' roteadores')} · {s.devices}
-                      {t(' aparelhos')}
+                      {s.devices}
+                      {s.devices === 1 ? t(' aparelho') : t(' aparelhos')} · {place(s)}
                     </span>
                   </span>
                 </button>
@@ -306,80 +354,50 @@ export function SitesDialog({
                   title={t('Traz uma rede de outro servidor do ASM, de um arquivo de Exportar rede.')}
                   onClick={() => setTransfer('import')}
                 >
-                  {t('Importar rede…')}
+                  {t('Importar…')}
                 </button>
               </>
             ))}
         </div>
 
-        {/* Direita: ficha e roteadores */}
+        {/* Direita: faixas e dados da rede */}
         {site && (
-          <div className="min-w-0 flex-1">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void save();
-              }}
-              className="grid grid-cols-[84px_1fr] items-center gap-x-3 gap-y-2 text-[12.5px] text-[#3A3A3C]"
-            >
-              <label htmlFor="site-name">{t('Rede')}</label>
-              <input id="site-name" className={field} value={form.name} maxLength={64} disabled={!isAdmin} onChange={set('name')} />
-              <label htmlFor="site-contact">{t('Contato')}</label>
-              <input
-                id="site-contact"
-                className={field}
-                value={form.contact}
-                maxLength={200}
-                placeholder={t('Nome e telefone de quem atende')}
-                disabled={!isAdmin}
-                onChange={set('contact')}
-              />
-              <label htmlFor="site-address">{t('Endereço')}</label>
-              <input
-                id="site-address"
-                className={field}
-                value={form.address}
-                maxLength={200}
-                disabled={!isAdmin}
-                onChange={set('address')}
-              />
-              <label htmlFor="site-notes">{t('Notas')}</label>
-              <input
-                id="site-notes"
-                className={field}
-                value={form.notes}
-                maxLength={2000}
-                placeholder={t('Horário de visita, senha do Wi-Fi fica com o dono, etc.')}
-                disabled={!isAdmin}
-                onChange={set('notes')}
-              />
-              <span />
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-[11.5px] text-[#6E6E73]">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <h3 className="truncate text-[15px] font-semibold text-[#1D1D1F]">{networkLabel(site, lang)}</h3>
+                <p className="flex items-center gap-1.5 text-[11.5px] text-[#6E6E73]">
                   <span aria-hidden className="h-2 w-2 rounded-full" style={{ background: AGENT_DOT[siteAgentState(site)] }} />
                   {agentText(site)}
                   {site.last_scan_at ? ` · ${t('última varredura ')}${when(site.last_scan_at, pt)}` : ''}
-                </span>
-                {isAdmin ? (
-                  <button type="submit" className={btnPrimary} disabled={!dirty || !nameOK || busy}>
-                    {t('Salvar')}
-                  </button>
-                ) : (
-                  <span className="text-[11.5px] text-[#8E8E93]">{t('Só o admin do local altera a ficha.')}</span>
-                )}
+                </p>
               </div>
-            </form>
+              {!site.archived && site.id !== currentId && (
+                <button
+                  type="button"
+                  className={btnPrimary}
+                  onClick={async () => {
+                    if (await save(true)) onOpen(site.id);
+                  }}
+                >
+                  {t('Abrir')}
+                </button>
+              )}
+              <Menu label={t('Mais')} disabled={busy} items={more}>
+                {t('Mais')} ▾
+              </Menu>
+            </div>
 
-            <h3 className="mt-5 text-[11px] font-semibold tracking-wide text-[#6E6E73]">{t('ROTEADORES DESTA REDE')}</h3>
-            <div className="mt-1.5 max-h-[170px] overflow-y-auto rounded-[10px] border border-[#D2D2D7] bg-white">
+            <h3 className="mt-4 text-[11px] font-semibold tracking-wide text-[#6E6E73]">{t('FAIXAS DESTA REDE')}</h3>
+            <div className="mt-1.5 rounded-[10px] border border-[#D2D2D7] bg-white">
               {routers === null && <p className="px-3 py-2 text-[12.5px] text-[#6E6E73]">…</p>}
               {routers?.length === 0 && (
                 <p className="px-3 py-2 text-[12.5px] text-[#6E6E73]">
-                  {t('Nenhum roteador ainda. Ele aparece na primeira varredura do agente deste local.')}
+                  {t('Nenhuma faixa ainda. Ela aparece na primeira varredura do agente desta rede.')}
                 </p>
               )}
               {routers?.map((r) => (
-                <div key={r.id} className="flex items-center gap-3 border-b border-[#E5E5EA] px-3 py-1.5 last:border-b-0">
+                <div key={r.id} data-testid="range" className="flex items-center gap-3 border-b border-[#E5E5EA] px-3 py-1.5 last:border-b-0">
                   {nick?.id === r.id ? (
                     <form
                       className="flex flex-1 items-center gap-2"
@@ -419,7 +437,7 @@ export function SitesDialog({
                       <div className="flex items-center gap-2">
                         <select
                           autoFocus
-                          aria-label={t('Local de destino')}
+                          aria-label={t('Rede de destino')}
                           value={moving.dest}
                           onChange={(e) => setMoving({ id: r.id, dest: e.target.value })}
                           className={field}
@@ -438,7 +456,7 @@ export function SitesDialog({
                         </button>
                       </div>
                       <p className="text-[11px] leading-snug text-[#6E6E73]">
-                        {t('O roteador vai com os aparelhos, o histórico e os achados. O agente que o enxerga continua neste local e passa a atender os dois.')}
+                        {t('O roteador vai com os aparelhos, o histórico e os achados. O agente que o enxerga continua nesta rede e passa a atender as duas.')}
                       </p>
                     </form>
                   ) : (
@@ -451,10 +469,10 @@ export function SitesDialog({
                           )}
                         </div>
                         <div className="truncate text-[11.5px] text-[#6E6E73]">
-                          {routerDetail(r, t)}
-                          {' · '}
                           {r.devices}
-                          {t(' aparelhos')}
+                          {r.devices === 1 ? t(' aparelho') : t(' aparelhos')}
+                          {' · '}
+                          {routerDetail(r.nickname ? r : { ...r, subnet: '' }, t)}
                           {r.last_scan_at ? ` · ${when(r.last_scan_at, pt)}` : ''}
                         </div>
                         {routerSeenBy(r, t) && <div className="truncate text-[11px] text-[#8E8E93]">{routerSeenBy(r, t)}</div>}
@@ -464,20 +482,37 @@ export function SitesDialog({
                           {t('Responder…')}
                         </button>
                       )}
+                      {canCreate &&
+                        (r.in_use ? (
+                          <span
+                            className="shrink-0 text-[11.5px] text-[#8E8E93]"
+                            title={t('O agente está vendo esta faixa agora. Se você a removesse, ela voltaria na próxima varredura.')}
+                          >
+                            {t('em uso')}
+                          </span>
+                        ) : (
+                          <button type="button" className={`${btn} shrink-0`} onClick={() => setRemoving(r)}>
+                            {t('Remover esta faixa…')}
+                          </button>
+                        ))}
                       {isAdmin && (
-                        <button type="button" className={btn} onClick={() => setNick({ id: r.id, value: r.nickname ?? '' })}>
-                          {t('Renomear…')}
-                        </button>
-                      )}
-                      {isAdmin && destinations.length > 0 && (
-                        <button
-                          type="button"
-                          className={btn}
-                          title={t('Passa este roteador (com aparelhos e histórico) para outra rede.')}
-                          onClick={() => setMoving({ id: r.id, dest: destinations[0]?.id ?? '' })}
+                        <Menu
+                          label={`${t('Outras ações de ')}${routerName(r)}`}
+                          items={[
+                            { label: t('Dar um apelido…'), onClick: () => setNick({ id: r.id, value: r.nickname ?? '' }) },
+                            ...(destinations.length > 0
+                              ? [
+                                  {
+                                    label: t('Mover para outra rede…'),
+                                    title: t('Passa este roteador (com aparelhos e histórico) para outra rede.'),
+                                    onClick: () => setMoving({ id: r.id, dest: destinations[0]?.id ?? '' }),
+                                  },
+                                ]
+                              : []),
+                          ]}
                         >
-                          {t('Mover…')}
-                        </button>
+                          ⋯
+                        </Menu>
                       )}
                     </>
                   )
@@ -485,9 +520,72 @@ export function SitesDialog({
                 </div>
               ))}
             </div>
-            <p className="mt-2 text-[11px] text-[#8E8E93]">
-              {t('Cada roteador é reconhecido pelo MAC. Se a rede trocar de roteador, o app pergunta e junta com o antigo.')}
-            </p>
+
+            <div className="mt-4">
+              <button
+                type="button"
+                aria-expanded={details}
+                onClick={() => setDetails((d) => !d)}
+                className="flex items-center gap-1.5 text-[12.5px] font-semibold text-[#1D1D1F]"
+              >
+                <span aria-hidden className="w-3 text-[10px] text-[#6E6E73]">
+                  {details ? '▼' : '▶'}
+                </span>
+                {t('Dados da rede')}
+                <span className="font-normal text-[#6E6E73]">{t('contato, endereço e notas')}</span>
+              </button>
+              {details && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void save();
+                  }}
+                  className="mt-2.5 grid grid-cols-[84px_1fr] items-center gap-x-3 gap-y-2 text-[12.5px] text-[#3A3A3C]"
+                >
+                  <label htmlFor="site-name">{t('Nome')}</label>
+                  <input ref={nameInput} id="site-name" className={field} value={form.name} maxLength={64} disabled={!isAdmin} onChange={set('name')} />
+                  <label htmlFor="site-contact">{t('Contato')}</label>
+                  <input
+                    id="site-contact"
+                    className={field}
+                    value={form.contact}
+                    maxLength={200}
+                    placeholder={t('Nome e telefone de quem atende')}
+                    disabled={!isAdmin}
+                    onChange={set('contact')}
+                  />
+                  <label htmlFor="site-address">{t('Endereço')}</label>
+                  <input
+                    id="site-address"
+                    className={field}
+                    value={form.address}
+                    maxLength={200}
+                    disabled={!isAdmin}
+                    onChange={set('address')}
+                  />
+                  <label htmlFor="site-notes">{t('Notas')}</label>
+                  <input
+                    id="site-notes"
+                    className={field}
+                    value={form.notes}
+                    maxLength={2000}
+                    placeholder={t('Horário de visita, senha do Wi-Fi fica com o dono, etc.')}
+                    disabled={!isAdmin}
+                    onChange={set('notes')}
+                  />
+                  <span />
+                  <div className="flex items-center justify-end gap-2">
+                    {isAdmin ? (
+                      <button type="submit" className={btnPrimary} disabled={!dirty || !nameOK || busy}>
+                        {t('Salvar')}
+                      </button>
+                    ) : (
+                      <span className="text-[11.5px] text-[#8E8E93]">{t('Só o admin da rede altera estes dados.')}</span>
+                    )}
+                  </div>
+                </form>
+              )}
+            </div>
 
             {imported?.id === site.id && !err && (
               <p role="status" className="mt-3 text-[12px] text-[#248A3D]">
@@ -506,59 +604,9 @@ export function SitesDialog({
               </p>
             )}
             {err && <p className="mt-3 text-[12px] text-[#D70015]">{err}</p>}
-            {info && !err && <p className="mt-3 text-[12px] text-[#248A3D]">{info}</p>}
+            {info && !err && <p role="status" className="mt-3 text-[12px] text-[#248A3D]">{info}</p>}
 
-            <div className="mt-4 flex items-start justify-between gap-2 whitespace-nowrap">
-              <div className="flex flex-wrap gap-2">
-                {isAdmin && (
-                  <button
-                    type="button"
-                    className={btn}
-                    disabled={busy}
-                    onClick={() => void archive()}
-                    title={t('Some do seletor. Nada é apagado; dá para desarquivar aqui.')}
-                  >
-                    {site.archived ? t('Desarquivar') : t('Arquivar rede')}
-                  </button>
-                )}
-                {isAdmin && (
-                  <button
-                    type="button"
-                    className={btn}
-                    disabled={busy}
-                    title={t('Baixa esta rede inteira num arquivo, para abrir em outro servidor do ASM.')}
-                    onClick={async () => {
-                      if (await save()) setTransfer('export');
-                    }}
-                  >
-                    {t('Exportar rede…')}
-                  </button>
-                )}
-                {canCreate && (
-                  <button
-                    type="button"
-                    className={btn}
-                    disabled={busy}
-                    title={t('Apaga esta rede e tudo o que há nela. Não dá para desfazer.')}
-                    onClick={async () => {
-                      if (await save()) setDeleting(true);
-                    }}
-                  >
-                    {t('Excluir rede…')}
-                  </button>
-                )}
-                {!site.archived && site.id !== currentId && (
-                  <button
-                    type="button"
-                    className={btn}
-                    onClick={async () => {
-                      if (await save(true)) onOpen(site.id);
-                    }}
-                  >
-                    {t('Abrir')}
-                  </button>
-                )}
-              </div>
+            <div className="mt-auto flex justify-end pt-4">
               <button
                 type="button"
                 className={btn}
@@ -572,6 +620,28 @@ export function SitesDialog({
           </div>
         )}
       </div>
+      {removing && site && (
+        <DeleteRouterDialog
+          api={api}
+          site={site}
+          router={removing}
+          onExport={() => {
+            setRemoving(null);
+            setTransfer('export');
+          }}
+          onDeleted={async (r) => {
+            setRemoving(null);
+            setErr('');
+            setImported(null);
+            setDeleted(null);
+            setInfo(`${t('Faixa removida: ')}${r.name} (${r.devices}${r.devices === 1 ? t(' aparelho') : t(' aparelhos')}).`);
+            setRouters(await api.siteRouters(site.id).catch(() => []));
+            await load();
+            onChanged();
+          }}
+          onClose={() => setRemoving(null)}
+        />
+      )}
       {deleting && site && (
         <DeleteSiteDialog
           api={api}
@@ -585,6 +655,8 @@ export function SitesDialog({
             setErr('');
             await load();
             onChanged();
+            setInfo('');
+            setImported(null);
             setDeleted(r);
           }}
           onClose={() => setDeleting(false)}
@@ -601,6 +673,8 @@ export function SitesDialog({
             setErr('');
             await load(r.id);
             onChanged();
+            setInfo('');
+            setDeleted(null);
             setImported(r);
           }}
         />

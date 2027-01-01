@@ -52,6 +52,9 @@ type SiteRouter struct {
 	LastScanAt string `json:"last_scan_at,omitempty"`
 	// Pending: roteador novo ainda não confirmado pelo admin (aviso "Roteador novo").
 	Pending bool `json:"pending,omitempty"`
+	// InUse: um agente viu o roteador na última varredura; a faixa não pode ser
+	// removida, porque voltaria.
+	InUse bool `json:"in_use,omitempty"`
 	// Vendor: fabricante do aparelho que é o gateway deste roteador.
 	Vendor    string `json:"vendor,omitempty"`
 	CreatedAt string `json:"created_at"`
@@ -207,7 +210,7 @@ func (e *Engine) SiteRouters(ctx context.Context, networkID string) ([]SiteRoute
 	rows, err := e.db.QueryContext(ctx, `SELECT r.id, COALESCE(r.nickname,''), COALESCE(r.subnet_cidr,''), COALESCE(r.gateway_mac,''),
 			COALESCE(r.gateway_ip,''),
 			(SELECT COUNT(*) FROM devices d WHERE d.router_id = r.id AND d.merged_into IS NULL), COALESCE(r.last_scan_at,''),
-			r.confirmed_at IS NULL,
+			r.confirmed_at IS NULL, `+routerInUse+`,
 			COALESCE((SELECT d.vendor FROM devices d WHERE d.router_id = r.id AND d.merged_into IS NULL AND d.is_gateway = 1
 				ORDER BY d.last_seen_at DESC LIMIT 1), ''), r.created_at
 		FROM routers r WHERE r.network_id = ? ORDER BY COALESCE(r.last_scan_at, r.created_at) DESC, r.id`, networkID)
@@ -218,7 +221,7 @@ func (e *Engine) SiteRouters(ctx context.Context, networkID string) ([]SiteRoute
 	out := []SiteRouter{}
 	for rows.Next() {
 		var r SiteRouter
-		if err := rows.Scan(&r.ID, &r.Nickname, &r.Subnet, &r.GatewayMAC, &r.GatewayIP, &r.Devices, &r.LastScanAt, &r.Pending, &r.Vendor, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Nickname, &r.Subnet, &r.GatewayMAC, &r.GatewayIP, &r.Devices, &r.LastScanAt, &r.Pending, &r.InUse, &r.Vendor, &r.CreatedAt); err != nil {
 			return nil, err
 		}
 		r.Scopes = []RouterScope{}

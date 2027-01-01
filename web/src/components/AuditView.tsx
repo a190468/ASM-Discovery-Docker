@@ -20,15 +20,15 @@ export const auditActionName: Record<string, string> = {
   'user.enabled': 'Reativou um usuário',
   'user.password_changed': 'Trocou a própria senha',
   'user.password_reset': 'Redefiniu a senha de um usuário',
-  'role.granted': 'Deu acesso a um local',
-  'role.revoked': 'Tirou o acesso a um local',
-  'network.created': 'Criou um local',
+  'role.granted': 'Deu acesso a uma rede',
+  'role.revoked': 'Tirou o acesso a uma rede',
+  'network.created': 'Criou uma rede',
   'network.exported': 'Exportou a rede inteira num arquivo',
   'network.imported': 'Importou uma rede de outro servidor',
-  'network.rename': 'Renomeou o local',
-  'network.update': 'Alterou os dados do local',
-  'network.archived': 'Arquivou um local',
-  'network.unarchived': 'Reativou um local',
+  'network.rename': 'Renomeou a rede',
+  'network.update': 'Alterou os dados da rede',
+  'network.archived': 'Arquivou uma rede',
+  'network.unarchived': 'Reativou uma rede',
   'network.deleted': 'Excluiu uma rede de vez',
   'network.auto_scan': 'Ligou ou pausou a varredura automática',
   'agent.token_issued': 'Gerou um código para instalar agente',
@@ -36,7 +36,8 @@ export const auditActionName: Record<string, string> = {
   'agent.revoked': 'Removeu um agente',
   'router.confirmed': 'Confirmou um roteador novo',
   'router.replaced': 'Marcou que um roteador substituiu outro',
-  'router.moved': 'Moveu um roteador para outro local',
+  'router.moved': 'Moveu um roteador para outra rede',
+  'router.deleted': 'Removeu uma faixa de uma rede',
   'router.nickname': 'Deu apelido ao roteador',
   'router.dns_expected': 'Informou o DNS esperado do roteador',
   'router.firmware_set': 'Informou o firmware do roteador',
@@ -151,12 +152,12 @@ export function AuditView({ api }: { api: Api }) {
     <div className="flex flex-col gap-4">
       <p className="text-[13px] text-[#6E6E73]">
         {t(
-          'Registro de tudo o que foi feito no ASM: quem fez, quando, em qual local e de qual endereço. Ninguém consegue alterar nem apagar este registro. O dono do servidor vê todos os locais; quem é administrador de um local vê só os locais que administra.',
+          'Registro de tudo o que foi feito no ASM: quem fez, quando, em qual rede e de qual endereço. Ninguém consegue alterar nem apagar este registro. O dono do servidor vê todas as redes; quem é administrador de uma rede vê só as redes que administra.',
         )}
       </p>
       <div className="flex flex-wrap items-end gap-3 text-[12px] text-[#6E6E73]">
         <label className="flex flex-col gap-1">
-          {t('Local')}
+          {t('Rede')}
           <select className={input} value={network} onChange={(e) => setNetwork(e.target.value)}>
             <option value="">{t('Todos')}</option>
             {(facets?.networks ?? []).map((n) => (
@@ -225,7 +226,7 @@ export function AuditView({ api }: { api: Api }) {
         <div className={`${cols} px-4 py-2 text-[10.5px] font-bold tracking-wide text-[#8A8A8E] uppercase`} role="row">
           <span>{t('Quando')}</span>
           <span>{t('Quem')}</span>
-          <span>{t('Local')}</span>
+          <span>{t('Rede')}</span>
           <span>{t('O que aconteceu')}</span>
           <span>{t('Detalhe')}</span>
           <span>{t('Endereço de origem')}</span>

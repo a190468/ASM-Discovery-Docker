@@ -22,7 +22,7 @@ interface Props {
   onNetwork: (id: string) => void;
   /** Abre "Renomear rede" (só quem tem network.manage vê a opção). */
   onRenameNetwork: () => void;
-  /** Abre "Agentes deste local" (só quem tem network.manage vê a opção). */
+  /** Abre "Agentes desta rede" (só quem tem network.manage vê a opção). */
   onAgents: () => void;
   /** Locais (cor e agente de cada um); vazio enquanto carrega. */
   sites?: Site[];
@@ -252,8 +252,8 @@ export function TopBar(p: Props) {
 
 /**
  * Seletor de local ("local" da TopBarView): o botão abre um menu com os locais
- * (cor, agente online/offline), "Gerenciar locais…" e, para o admin do local
- * aberto, "Renomear esta rede…" e "Agentes deste local…". Diferente da v0.8.5,
+ * (cor, agente online/offline), "Gerenciar redes…" e, para o admin do local
+ * aberto, "Renomear esta rede…" e "Agentes desta rede…". Diferente da v0.8.5,
  * não há "Aqui agora" nem "só leitura": todos os locais estão ao vivo.
  */
 function NetworkMenu({
@@ -325,7 +325,7 @@ function NetworkMenu({
           aria-label={t('Rede')}
           className="absolute top-[34px] left-0 z-30 min-w-56 rounded-[10px] border border-[#D2D2D7] bg-white/95 p-1 shadow-xl backdrop-blur"
         >
-          <div className="px-2 pt-1 pb-0.5 text-[10.5px] font-semibold tracking-wide text-[#8E8E93]">{t('LOCAIS')}</div>
+          <div className="px-2 pt-1 pb-0.5 text-[10.5px] font-semibold tracking-wide text-[#8E8E93]">{t('REDES')}</div>
           {networks.map((n) => {
             const s = sites.find((x) => x.id === n.id);
             const st = s ? siteAgentState(s) : null;
@@ -361,7 +361,7 @@ function NetworkMenu({
             }}
           >
             <span className="w-3" />
-            {t('Gerenciar locais…')}
+            {t('Gerenciar redes…')}
           </button>
           {canRename && (
             <>
@@ -388,7 +388,7 @@ function NetworkMenu({
                 }}
               >
                 <span className="w-3" />
-                {t('Agentes deste local…')}
+                {t('Agentes desta rede…')}
               </button>
             </>
           )}

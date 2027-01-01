@@ -30,7 +30,7 @@ export function DeleteSiteDialog({
   const message = (e: unknown): string => {
     switch (e instanceof ApiError ? e.code : '') {
       case 'last_site':
-        return t('Este é o único local ativo. Crie ou desarquive outro antes de excluir.');
+        return t('Esta é a única rede ativa. Crie ou desarquive outra antes de excluir.');
       case 'has_agents':
         return t('Um agente foi ligado a esta rede. Remova o agente antes de excluir.');
       case 'name_mismatch':
@@ -64,8 +64,8 @@ export function DeleteSiteDialog({
       <>
         <p className="mt-4 text-[13px] leading-5 text-[#1D1D1F]">
           {site.delete_block === 'main'
-            ? t('Esta é a rede principal, criada na instalação do servidor. É nela que o agente deste servidor entra, então ela não pode ser excluída. Para tirá-la da lista, use Arquivar rede.')
-            : t('Esta rede tem agente ligado, e ele continuaria mandando dados. Remova o agente antes: abra esta rede e, no seletor de rede, clique em Agentes deste local… > Remover….')}
+            ? t('Esta é a rede principal, criada na instalação do servidor. É nela que o agente deste servidor entra, então ela não pode ser excluída. Para tirá-la da lista, use Mais > Arquivar.')
+            : t('Esta rede tem agente ligado, e ele continuaria mandando dados. Remova o agente antes: abra esta rede e, no seletor de rede, clique em Agentes desta rede… > Remover….')}
         </p>
         <div className="mt-5 flex justify-end">
           <button type="button" className={btn} onClick={onClose}>
@@ -100,7 +100,7 @@ export function DeleteSiteDialog({
         </p>
         {site.agents > 0 && (
           <p className="rounded-lg bg-[#FFF2DF] px-3 py-2 text-[12.5px] text-[#7A4300]">
-            {t('Um agente de outro local ainda enxerga um roteador desta rede. O que ele encontrar na próxima varredura aparece de novo, sem o histórico, no local dele.')}
+            {t('Um agente de outra rede ainda enxerga um roteador desta. O que ele encontrar na próxima varredura aparece de novo, sem o histórico, na rede dele.')}
           </p>
         )}
         <div className="flex items-center justify-between gap-3 rounded-lg bg-[#F2F2F7] px-3 py-2">

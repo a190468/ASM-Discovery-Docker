@@ -8,9 +8,9 @@ import (
 )
 
 // Marco 2, PR 3: roteador novo, roteador que substituiu outro e roteador
-// movido para outro local. Modelo central (decisão do André, 2026-12-20): o
-// roteador novo entra na rede do agente e o admin só confirma ou diz que ele
-// substituiu outro; ao mover, os dados seguem o roteador e o local de destino
+// movido para outro local. De que rede é um roteador desconhecido se pergunta
+// junto com a autorização da varredura, antes de gravar (scanplace.go); aqui
+// ficam as mudanças em roteador já cadastrado. Ao mover, os dados seguem o roteador e o local de destino
 // passa a usar o agente que enxerga esse roteador (ServingAgents).
 
 // ErrSameNetwork: o destino é o próprio local do roteador.
@@ -50,11 +50,19 @@ type ReplaceResult struct {
 // apagado. Os dois têm de ser do mesmo local.
 func (e *Engine) ReplaceRouter(ctx context.Context, networkID, newID, oldID string) (ReplaceResult, error) {
 	var out ReplaceResult
+	err := e.db.Tx(ctx, func(tx *sql.Tx) (err error) {
+		out, err = replaceRouterTx(ctx, tx, networkID, newID, oldID, e.nowStr())
+		return err
+	})
+	return out, err
+}
+
+func replaceRouterTx(ctx context.Context, tx *sql.Tx, networkID, newID, oldID, now string) (ReplaceResult, error) {
+	var out ReplaceResult
 	if newID == "" || oldID == "" || newID == oldID {
 		return out, ErrConflict
 	}
-	now := e.nowStr()
-	err := e.db.Tx(ctx, func(tx *sql.Tx) error {
+	err := func() error {
 		var newKey, newMAC, newIP, newSubnet, newNick, newLast string
 		err := tx.QueryRowContext(ctx, `SELECT router_key, COALESCE(gateway_mac,''), COALESCE(gateway_ip,''), COALESCE(subnet_cidr,''),
 			COALESCE(nickname,''), COALESCE(last_scan_at,'') FROM routers WHERE id = ? AND network_id = ?`, newID, networkID).
@@ -134,7 +142,7 @@ func (e *Engine) ReplaceRouter(ctx context.Context, networkID, newID, oldID stri
 			return err
 		}
 		return insertNetEvent(ctx, tx, networkID, "", oldID, now, now, NetEventRouterReplaced, out.OldKey+" → "+newKey)
-	})
+	}()
 	return out, err
 }
 

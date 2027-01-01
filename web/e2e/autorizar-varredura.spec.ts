@@ -19,14 +19,18 @@ test('rede nova pede autorização antes de varrer e a resposta fica nos registr
     ai_allowed: null as boolean | null,
     created_at: '2027-01-01T12:00:00.000Z',
     here: true,
+    ask_place: true,
+    known_in: [{ id: 'net_tata', name: 'Rede Tata' }],
   };
+  let sent: Record<string, unknown> = {};
   let list: Record<string, unknown>[] = [net];
   await page.route('**/api/networks/*/scan-auth', async (route) => {
     if (route.request().method() === 'PUT') {
       const a = route.request().postDataJSON() as Record<string, unknown>;
+      sent = a;
       list = [{ ...net, ...a, status: 'authorized', decided_by: 'admin', decided_at: '2027-01-01T12:05:00.000Z' }];
     }
-    await route.fulfill({ json: { networks: list } });
+    await route.fulfill({ json: { networks: list, elsewhere: list[0]!.status === 'pending' } });
   });
   await page.route('**/api/networks/*/agents', (route) =>
     route.fulfill({
@@ -43,8 +47,16 @@ test('rede nova pede autorização antes de varrer e a resposta fica nos registr
   await expect(page.getByTestId('agent-card-title')).toHaveText('Aguardando autorização');
   await ask.getByRole('button', { name: 'Responder depois' }).click();
   await expect(page.getByText('Rede nova esperando autorização')).toBeVisible();
+  await expect(page.getByText('a rede que está na tela não é varrida')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/faixa.png` });
   await page.getByRole('button', { name: 'Responder…' }).click();
+  await expect(ask.getByLabel('Parece ser: Rede Tata')).not.toBeChecked();
+  await ask.getByLabel('É uma rede que eu já tenho').check();
+  await expect(ask.getByLabel('O roteador foi trocado por este')).toBeEnabled();
+  await ask.getByLabel('O roteador foi trocado por este').check();
+  if (shots) await page.screenshot({ path: `${shots}/pergunta-trocado.png` });
+  await ask.getByLabel('É outro lugar. Criar uma rede separada').check();
+  await ask.getByLabel('Nome da rede').fill('Escritório da Maria');
   await ask.getByLabel('A empresa autorizou por escrito').check();
   await ask.getByLabel('Nome e cargo de quem autorizou').fill('Maria Souza, diretora');
   await ask.getByLabel('Onde está o documento (opcional)').fill('e-mail de 03/01/2027');
@@ -53,6 +65,7 @@ test('rede nova pede autorização antes de varrer e a resposta fica nos registr
   if (shots) await page.screenshot({ path: `${shots}/pergunta.png` });
   await ask.getByRole('button', { name: 'Autorizar e varrer' }).click();
   await expect(ask).toBeHidden();
+  expect(sent.place).toEqual({ new_name: 'Escritório da Maria' });
   await expect(page.getByText('Rede nova esperando autorização')).toBeHidden();
 
   await page.getByRole('button', { name: 'Autorizar varredura' }).click();

@@ -31,7 +31,7 @@ enxerga a LAN.
 cp .env.example .env                  # ponha em ASM_TLS_SANS o IP e o nome deste host
 make up                               # docker compose up -d --build, com versão e commit
 curl -k https://localhost/healthz
-# {"status":"ok","version":"0.0.0-dev.18","commit":"1d8a47d","time":"..."}
+# {"status":"ok","version":"v0.1.0","commit":"1d8a47d","time":"..."}
 scripts/primeiro-acesso.sh            # cria o administrador (pede a senha sem eco)
 ```
 

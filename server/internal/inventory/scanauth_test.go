@@ -55,18 +55,18 @@ func TestScanAuthDecision(t *testing.T) {
 	d := ScanDecision{Keys: []string{gwMAC}, Allow: true, Basis: BasisWritten, AuthorizedBy: "Maria, diretora", Reference: "contrato 12", Username: "andre"}
 	bad := d
 	bad.Keys = []string{gwMAC, "nao-existe"}
-	if err := te.e.DecideScan(ctx, DefaultNetwork, bad); !errors.Is(err, ErrNotFound) {
+	if _, err := te.e.DecideScan(ctx, DefaultNetwork, bad); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("chave desconhecida: %v", err)
 	}
 	eq(t, te.allowed(), []string{}) // nada pela metade
-	if err := te.e.DecideScan(ctx, DefaultNetwork, d); err != nil {
+	if _, err := te.e.DecideScan(ctx, DefaultNetwork, d); err != nil {
 		t.Fatal(err)
 	}
 	eq(t, te.allowed(), []string{gwMAC})
 	if s := te.auth(gwMAC); s.AuthorizedBy != "Maria, diretora" || s.Reference != "contrato 12" || s.DecidedBy != "andre" || s.AIAllowed == nil || *s.AIAllowed {
 		t.Fatalf("autorizada = %+v", s)
 	}
-	if err := te.e.DecideScan(ctx, DefaultNetwork, ScanDecision{Keys: []string{gwMAC}, Username: "andre"}); err != nil {
+	if _, err := te.e.DecideScan(ctx, DefaultNetwork, ScanDecision{Keys: []string{gwMAC}, Username: "andre"}); err != nil {
 		t.Fatal(err)
 	}
 	eq(t, te.allowed(), []string{})
@@ -94,7 +94,7 @@ func TestOldAgentScanWithoutAuthIsDropped(t *testing.T) {
 	if te.auth(gwMAC).Status != AuthPending {
 		t.Fatal("deveria ficar pendente")
 	}
-	if err := te.e.DecideScan(ctx, DefaultNetwork, ScanDecision{Keys: []string{gwMAC}, Allow: true, Basis: BasisOwn, AuthorizedBy: "André", AIAllowed: true}); err != nil {
+	if _, err := te.e.DecideScan(ctx, DefaultNetwork, ScanDecision{Keys: []string{gwMAC}, Allow: true, Basis: BasisOwn, AuthorizedBy: "André", AIAllowed: true}); err != nil {
 		t.Fatal(err)
 	}
 	te.scan(dev("192.168.0.10", "aa:00:00:00:00:01"))
@@ -102,7 +102,7 @@ func TestOldAgentScanWithoutAuthIsDropped(t *testing.T) {
 
 	// Retirada: o que foi visto antes ainda chega do buffer; o de depois, não.
 	te.now = te.now.Add(time.Hour)
-	if err := te.e.DecideScan(ctx, DefaultNetwork, ScanDecision{Keys: []string{gwMAC}}); err != nil {
+	if _, err := te.e.DecideScan(ctx, DefaultNetwork, ScanDecision{Keys: []string{gwMAC}}); err != nil {
 		t.Fatal(err)
 	}
 	te.scanOpt(true, -time.Minute, dev("192.168.0.11", "aa:00:00:00:00:02"))
@@ -125,7 +125,7 @@ func TestAIAllowedFollowsAuthorization(t *testing.T) {
 	}
 	decide := func(allow, ai bool) {
 		t.Helper()
-		if err := te.e.DecideScan(ctx, DefaultNetwork, ScanDecision{Keys: []string{gwMAC}, Allow: allow, Basis: BasisOwn, AuthorizedBy: "x", AIAllowed: ai}); err != nil {
+		if _, err := te.e.DecideScan(ctx, DefaultNetwork, ScanDecision{Keys: []string{gwMAC}, Allow: allow, Basis: BasisOwn, AuthorizedBy: "x", AIAllowed: ai}); err != nil {
 			t.Fatal(err)
 		}
 	}

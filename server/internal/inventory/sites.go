@@ -146,16 +146,21 @@ func (e *Engine) SiteRole(ctx context.Context, userID, networkID string) (string
 // CreateSite cria um local e dá papel admin nele a todos os owners (o owner
 // tem admin em todas as redes, ARCHITECTURE.md §6.3). Devolve o id.
 func (e *Engine) CreateSite(ctx context.Context, name string) (string, error) {
-	id := proto.NewID("net")
-	now := e.nowStr()
-	err := e.db.Tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO networks (id, name, created_at) VALUES (?, ?, ?)`, id, name, now); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO role_bindings (user_id, network_id, role, granted_at)
-			SELECT id, ?, 'admin', ? FROM users WHERE is_owner = 1`, id, now)
+	var id string
+	err := e.db.Tx(ctx, func(tx *sql.Tx) (err error) {
+		id, err = createNetworkTx(ctx, tx, name, e.nowStr())
 		return err
 	})
+	return id, err
+}
+
+func createNetworkTx(ctx context.Context, tx *sql.Tx, name, now string) (string, error) {
+	id := proto.NewID("net")
+	if _, err := tx.ExecContext(ctx, `INSERT INTO networks (id, name, created_at) VALUES (?, ?, ?)`, id, name, now); err != nil {
+		return "", err
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO role_bindings (user_id, network_id, role, granted_at)
+		SELECT id, ?, 'admin', ? FROM users WHERE is_owner = 1`, id, now)
 	return id, err
 }
 

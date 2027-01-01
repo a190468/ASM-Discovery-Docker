@@ -1,7 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { ApiError, type Api, type ScanAuth, type ScanBasis } from '../api';
+import { useEffect, useState } from 'react';
+import { ApiError, type Api, type ScanAuth, type ScanAuthState, type ScanBasis, type ScanPlace, type Site } from '../api';
 import { useLang } from '../i18n/i18n';
 import { btn, btnPrimary, Modal } from './Dialogs';
+import { Group, Radio } from './FormParts';
+import { PlaceQuestion } from './PlaceQuestion';
 
 /**
  * Autorização da varredura: antes da primeira varredura de uma rede, alguém
@@ -28,8 +30,34 @@ export function waitingNetworks(list: ScanAuth[]): ScanAuth[] {
   return list.filter((n) => n.status === 'pending' && n.here);
 }
 
+/** O agente está ligado, mas em outra rede: o que está na tela parou no tempo. */
+export function ElsewhereBanner({ lastScanAt }: { lastScanAt?: string }) {
+  const { t, lang } = useLang();
+  const at = lastScanAt
+    ? new Date(lastScanAt).toLocaleString(lang === 'pt' ? 'pt-BR' : 'en', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : '';
+  return (
+    <div role="status" className="border-b border-[#CFE0F7] bg-[#EEF5FE] px-5 py-2 text-[12.5px] text-[#1D3B66]">
+      <span className="font-semibold">{t('Esta rede não está sendo varrida')}</span>
+      {t(': o agente dela está ligado em outra rede agora.')}
+      {at && ` ${t('Os dados são da última varredura, ')}${at}.`}
+    </div>
+  );
+}
+
 /** Faixa no topo enquanto há rede nova sem resposta. */
-export function ScanAuthBanner({ networks, canAnswer, onAnswer }: { networks: ScanAuth[]; canAnswer: boolean; onAnswer: () => void }) {
+export function ScanAuthBanner({
+  networks,
+  stopped,
+  canAnswer,
+  onAnswer,
+}: {
+  networks: ScanAuth[];
+  /** A rede da tela parou de ser varrida porque o agente vê a rede nova. */
+  stopped?: boolean;
+  canAnswer: boolean;
+  onAnswer: () => void;
+}) {
   const { t } = useLang();
   const first = networks[0];
   if (!first) return null;
@@ -47,6 +75,7 @@ export function ScanAuthBanner({ networks, canAnswer, onAnswer }: { networks: Sc
         {canAnswer
           ? t('Ela só será varrida depois que você disser quem autorizou.')
           : t('Ela só será varrida depois que um técnico ou o admin da rede disser quem autorizou.')}
+        {stopped && ` ${t('Enquanto isso, a rede que está na tela não é varrida. Se o roteador dela foi trocado, diga isso na resposta.')}`}
       </div>
       {canAnswer && (
         <button type="button" className={btn} onClick={onAnswer}>
@@ -62,6 +91,7 @@ export function ScanAuthDialog({
   api,
   networkId,
   ask,
+  sites,
   canAnswer,
   onChanged,
   onClose,
@@ -69,9 +99,11 @@ export function ScanAuthDialog({
   api: Api;
   networkId: string;
   ask: ScanAuth[];
+  /** Redes do usuário, para dizer de qual é o roteador novo. */
+  sites: Site[];
   canAnswer: boolean;
-  /** Gravou uma resposta: lista atualizada das redes do local. */
-  onChanged: (list: ScanAuth[]) => void;
+  /** Gravou uma resposta: o que a rede da tela mostra agora e a rede em que ficou o roteador novo. */
+  onChanged: (state: ScanAuthState, placedIn?: string) => void;
   onClose: () => void;
 }) {
   const { t } = useLang();
@@ -87,9 +119,10 @@ export function ScanAuthDialog({
           api={api}
           networkId={networkId}
           networks={asking}
+          sites={sites}
           onCancel={() => (fromRecords ? setAsking([]) : onClose())}
-          onSaved={(list) => {
-            onChanged(list);
+          onSaved={(state, placedIn) => {
+            onChanged(state, placedIn);
             if (fromRecords) setAsking([]);
             else onClose();
           }}
@@ -105,13 +138,15 @@ function Question({
   api,
   networkId,
   networks,
+  sites,
   onSaved,
   onCancel,
 }: {
   api: Api;
   networkId: string;
   networks: ScanAuth[];
-  onSaved: (list: ScanAuth[]) => void;
+  sites: Site[];
+  onSaved: (state: ScanAuthState, placedIn?: string) => void;
   onCancel: () => void;
 }) {
   const { t } = useLang();
@@ -121,10 +156,14 @@ function Question({
   const [ref, setRef] = useState('');
   const [ai, setAi] = useState<boolean | null>(null);
   const [declared, setDeclared] = useState(false);
+  const [place, setPlace] = useState<ScanPlace | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  // A resposta é gravada na rede do agente, que pode não ser a da tela.
+  const home = networks[0]?.network_id ?? networkId;
   const chosen = networks.filter((n) => keys.includes(n.key));
-  const ready = chosen.length > 0 && basis !== null && by.trim() !== '' && ai !== null && declared;
+  const askPlace = chosen.some((n) => n.ask_place);
+  const ready = (!askPlace || place !== null) && chosen.length > 0 && basis !== null && by.trim() !== '' && ai !== null && declared;
   const scanned = networks.every((n) => n.status === 'legacy' || n.status === 'authorized');
 
   const send = async (allow: boolean) => {
@@ -132,12 +171,22 @@ function Question({
     setBusy(true);
     setErr('');
     try {
-      onSaved(
-        await api.setScanAuth(
-          networkId,
-          allow ? { keys, allow, declared, basis: basis ?? undefined, authorized_by: by.trim(), reference: ref.trim(), ai_allowed: ai ?? false } : { keys: networks.map((n) => n.key), allow },
-        ),
+      const saved = await api.setScanAuth(
+        home,
+        allow
+          ? {
+              keys,
+              allow,
+              declared,
+              basis: basis ?? undefined,
+              authorized_by: by.trim(),
+              reference: ref.trim(),
+              ai_allowed: ai ?? false,
+              place: askPlace && place ? place : undefined,
+            }
+          : { keys: networks.map((n) => n.key), allow },
       );
+      onSaved(home === networkId ? saved : await api.scanAuth(networkId), saved.placed_in);
     } catch (e) {
       setErr(
         e instanceof ApiError && e.status === 403
@@ -181,6 +230,17 @@ function Question({
             'O agente não conseguiu identificar o roteador, só a faixa de endereços. Outra rede com a mesma faixa seria tratada como esta. Se levar o agente para outro lugar, retire esta autorização antes.',
           )}
         </p>
+      )}
+
+      {askPlace && (
+        <PlaceQuestion
+          key={keys.join(' ')}
+          api={api}
+          homeId={home}
+          networks={chosen}
+          sites={sites}
+          onChange={setPlace}
+        />
       )}
 
       <Group title={t('Quem autorizou?')}>
@@ -265,7 +325,7 @@ function Records({
   networkId: string;
   canAnswer: boolean;
   onAsk: (n: ScanAuth) => void;
-  onChanged: (list: ScanAuth[]) => void;
+  onChanged: (state: ScanAuthState) => void;
   onClose: () => void;
 }) {
   const { t, lang } = useLang();
@@ -277,7 +337,7 @@ function Records({
     let alive = true;
     api
       .scanAuth(networkId)
-      .then((l) => alive && setList(l))
+      .then((r) => alive && setList(r.networks))
       .catch(() => alive && setErr(t('Não consegui falar com o servidor.')));
     return () => {
       alive = false;
@@ -286,14 +346,16 @@ function Records({
   const when = (iso: string) =>
     new Date(iso).toLocaleString(lang === 'pt' ? 'pt-BR' : 'en', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-  const revoke = async (key: string) => {
+  const revoke = async (n: ScanAuth) => {
     if (busy) return;
     setBusy(true);
     setErr('');
     try {
-      const l = await api.setScanAuth(networkId, { keys: [key], allow: false });
-      setList(l);
-      onChanged(l);
+      const home = n.network_id ?? networkId;
+      const saved = await api.setScanAuth(home, { keys: [n.key], allow: false });
+      const r = home === networkId ? saved : await api.scanAuth(networkId);
+      setList(r.networks);
+      onChanged(r);
       setRevoking('');
     } catch {
       setErr(t('Não consegui gravar a resposta. Tente de novo.'));
@@ -341,7 +403,7 @@ function Records({
                       type="button"
                       className="h-7 rounded-md bg-[#D70015] px-3 text-[13px] font-semibold text-white disabled:opacity-50"
                       disabled={busy}
-                      onClick={() => void revoke(n.key)}
+                      onClick={() => void revoke(n)}
                     >
                       {t('Parar de varrer')}
                     </button>
@@ -373,23 +435,5 @@ function Records({
         </button>
       </div>
     </>
-  );
-}
-
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <fieldset className="mt-4">
-      <legend className="mb-1 text-[13px] font-semibold text-[#1D1D1F]">{title}</legend>
-      {children}
-    </fieldset>
-  );
-}
-
-function Radio({ name, label, checked, onChange }: { name: string; label: string; checked: boolean; onChange: () => void }) {
-  return (
-    <label className="flex cursor-pointer items-center gap-2 py-0.5 text-[13px] text-[#1D1D1F]">
-      <input type="radio" name={name} checked={checked} onChange={onChange} />
-      {label}
-    </label>
   );
 }

@@ -48,10 +48,11 @@ import { SessionLog } from './components/SessionLog';
 import { Login, SetupNeeded } from './components/Login';
 import { ChangePassword } from './components/ChangePassword';
 import { UsersView } from './components/UsersView';
-import { ScanAuthBanner, ScanAuthDialog, waitingNetworks } from './components/ScanAuthDialog';
+import { ElsewhereBanner, ScanAuthBanner, ScanAuthDialog, waitingNetworks } from './components/ScanAuthDialog';
 import { AuditView } from './components/AuditView';
 import { Sidebar, type View } from './components/Sidebar';
 import { SummaryCards } from './components/SummaryCards';
+import { WhatsNewDialog } from './components/WhatsNewDialog';
 import { TopBar, type TopBarItem } from './components/TopBar';
 import { LangProvider, useLang } from './i18n/i18n';
 import { useLiveEvents } from './live';
@@ -159,6 +160,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
       setAgents([]);
       setRouters([]);
       setScanAuth([]);
+      setElsewhere(false);
       setAuthOpen(null);
     }
     // Quem escolhe a rede já decidiu: recarregar não pergunta de novo.
@@ -201,6 +203,16 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
       })
       .catch(() => undefined);
   }, [api, loadSites]);
+  // O roteador novo ficou em outra rede: relê as redes da sessão e abre aquela.
+  const openPlaced = async (id: string) => {
+    try {
+      setNetworks((await api.me()).networks);
+      loadSites();
+      openNetwork(id);
+    } catch {
+      sitesChanged();
+    }
+  };
   // Roteadores do local aberto: os sem resposta viram a faixa "Roteador novo".
   const [routers, setRouters] = useState<SiteRouter[]>([]);
   const [newRouterOpen, setNewRouterOpen] = useState(false);
@@ -216,22 +228,29 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
   // até alguém dizer quem autorizou. A pergunta abre sozinha uma vez por rede;
   // "Responder depois" deixa a faixa no topo.
   const [scanAuth, setScanAuth] = useState<ScanAuth[]>([]);
+  const [elsewhere, setElsewhere] = useState(false);
   const [authOpen, setAuthOpen] = useState<'ask' | 'records' | null>(null);
   const asked = useRef(new Set<string>());
   const loadScanAuth = useCallback(() => {
     if (!networkId) return;
     api
       .scanAuth(networkId)
-      .then((l) => shown.current === networkId && setScanAuth(l))
+      .then((r) => {
+        if (shown.current !== networkId) return;
+        setScanAuth(r.networks);
+        setElsewhere(!!r.elsewhere);
+      })
       .catch(() => shown.current === networkId && setScanAuth([]));
   }, [api, networkId]);
   const waiting = waitingNetworks(scanAuth);
-  const canAuthorize = !!network?.can.includes('scan.authorize');
-  const fresh = waiting.filter((n) => !asked.current.has(`${networkId} ${n.key}`)).length;
+  // Quem responde é quem tem papel na rede do agente, que pode não ser a da tela.
+  const authHome = (waiting[0] ?? scanAuth[0])?.network_id ?? networkId;
+  const canAuthorize = !!networks.find((n) => n.id === authHome)?.can.includes('scan.authorize');
+  const fresh = waiting.filter((n) => !asked.current.has(`${n.network_id ?? networkId} ${n.key}`)).length;
   useEffect(() => {
     // Uma janela por vez: a pergunta "Mudar de rede?" vem antes.
     if (fresh === 0 || !canAuthorize || here || authOpen) return;
-    for (const n of waitingNetworks(scanAuth)) asked.current.add(`${networkId} ${n.key}`);
+    for (const n of waitingNetworks(scanAuth)) asked.current.add(`${n.network_id ?? networkId} ${n.key}`);
     setAuthOpen('ask');
   }, [fresh, canAuthorize, here, authOpen, scanAuth, networkId]);
   const pendingRouters = routers.filter((r) => r.pending);
@@ -726,18 +745,22 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
           <AgentUpdateBanner agents={agents} canManage={network.can.includes('network.manage')} onOpen={() => setAgentsOpen(true)} />
         )}
         {noAgent && <ReadOnlyBanner lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at} />}
-        <ScanAuthBanner networks={waiting} canAnswer={canAuthorize} onAnswer={() => setAuthOpen('ask')} />
+        {elsewhere && !noAgent && waiting.length === 0 && <ElsewhereBanner lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at} />}
+        <ScanAuthBanner networks={waiting} stopped={elsewhere} canAnswer={canAuthorize} onAnswer={() => setAuthOpen('ask')} />
         {authOpen && (
           <ScanAuthDialog
             key={authOpen}
             api={api}
             networkId={networkId}
-            ask={authOpen === 'ask' ? waiting : []}
+            ask={authOpen === 'ask' ? waiting.filter((n) => n.network_id === waiting[0]?.network_id) : []}
+            sites={sites}
             canAnswer={canAuthorize}
-            onChanged={(l) => {
-              setScanAuth(l);
+            onChanged={(r, placedIn) => {
+              setScanAuth(r.networks);
+              setElsewhere(!!r.elsewhere);
               setNotice(null);
-              void load();
+              if (placedIn && placedIn !== networkId) void openPlaced(placedIn);
+              else void load();
             }}
             onClose={() => setAuthOpen(null)}
           />
@@ -895,6 +918,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
             }}
           />
         )}
+        {open === 'novidades' && <WhatsNewDialog onClose={() => setOpen(null)} />}
         {open === 'sobre' && <AboutDialog about={about} onClose={() => setOpen(null)} />}
         {open === 'bug' && <BugDialog about={about} onClose={() => setOpen(null)} />}
         <main className="flex-1 overflow-y-auto p-5">

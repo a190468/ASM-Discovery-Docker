@@ -45,6 +45,9 @@ test('aviso antes de sair por inatividade', async ({ page }) => {
   await page.getByLabel('Senha').fill(password);
   await page.getByRole('button', { name: 'Entrar' }).click();
   await expect(page.getByTestId('auto-scan')).toBeVisible();
+  // A contagem só começa quando os parâmetros chegam do servidor (idle.ts grava
+  // asm.activity). Adiantar o relógio antes disso perderia o tempo adiantado.
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('asm.activity'))).not.toBeNull();
   await page.clock.runFor(29 * 60_000 + 5_000);
   await expect(page.getByTestId('idle-warning')).toBeVisible();
   if (shots) await page.screenshot({ path: `${shots}/aviso-inatividade.png` });

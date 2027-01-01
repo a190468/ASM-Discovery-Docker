@@ -45,8 +45,8 @@ export const RELEASES: Release[] = [
         icon: 'device',
         title: { pt: 'Criticidade do aparelho', en: 'Device criticality' },
         text: {
-          pt: 'Em Editar informações, diga o que acontece na empresa se o aparelho parar ou se os dados dele vazarem. A resposta aparece na lista, na busca e no CSV.',
-          en: 'In Edit details, say what happens to the company if the device stops or if its data leaks. The answer shows in the list, the search and the CSV.',
+          pt: 'Em Editar informações, diga o que acontece na empresa se o aparelho parar ou se os dados dele vazarem. A resposta aparece na busca e no CSV, e uma resposta Alta mostra a etiqueta Impacto alto na lista.',
+          en: 'In Edit details, say what happens to the company if the device stops or if its data leaks. The answer shows in the search and the CSV, and a High answer shows the High impact tag in the list.',
         },
       },
       {

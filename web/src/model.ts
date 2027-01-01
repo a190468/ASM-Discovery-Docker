@@ -1,4 +1,4 @@
-import { criticalityLabel } from './criticality';
+import { criticalityLabel, highQuestions } from './criticality';
 import type { Device, NetworkRole } from './api';
 import { translate, type Lang } from './i18n/i18n';
 
@@ -86,6 +86,7 @@ export function matchesSearch(d: Device, query: string, lang: Lang): boolean {
     d.impact,
     d.leak_data,
     translate(lang, 'Criticidade'),
+    highQuestions(d).length ? translate(lang, 'Impacto alto') : '',
     translate(lang, criticalityLabel(d.criticality)),
     translate(lang, criticalityLabel(d.leak)),
   ]

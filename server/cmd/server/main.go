@@ -164,6 +164,7 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 		Analyzer:      analyzer,
 		ActiveScanner: activeScanner,
 		Firmware:      firmware,
+		Priority:      setupPriority(ctx, db, ac, engine, firmware, logger),
 		Params:        prm,
 	}
 	if hub != nil {

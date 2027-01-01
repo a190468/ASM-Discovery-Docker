@@ -779,6 +779,64 @@ export interface Risks {
   findings: RiskFinding[];
 }
 
+/** Urgência da fila de prioridades (nomes da árvore SSVC da CISA). */
+export type PriorityClass = 'act' | 'attend' | 'track_star' | 'track';
+type Level = 'high' | 'medium' | 'low';
+
+/** Um aparelho e uma CVE na fila. */
+export interface PriorityItem {
+  position: number;
+  class: PriorityClass;
+  cve: string;
+  device_id?: string;
+  device_name: string;
+  device_ip: string;
+  device_state?: string;
+  /** false = provável, a conferir no aparelho. */
+  confirmed: boolean;
+  source: 'analysis' | 'firmware';
+  exploitation: 'none' | 'poc' | 'active';
+  exploitation_basis: 'kev' | 'cisa' | 'assumed';
+  kev_added?: string;
+  automatable: boolean;
+  total_impact: boolean;
+  impact_basis: 'cisa' | 'cvss' | 'assumed';
+  importance: Level;
+  importance_assumed: boolean;
+  class_if_high?: PriorityClass;
+  stop: Level | '';
+  stop_note?: string;
+  leak: Level | '';
+  leak_note?: string;
+  exposed: boolean;
+  epss: number | null;
+  epss_percentile: number | null;
+  epss_date?: string;
+  cvss: number | null;
+  cvss_source?: string;
+}
+
+/** O que a próxima atualização vai pedir à internet. */
+export interface PriorityDue {
+  cves: string[];
+  record_host: string;
+  epss: boolean;
+  epss_host: string;
+  kev_hosts: string[];
+}
+
+export interface Priorities {
+  rule_version: string;
+  items: PriorityItem[];
+  analyzed: number;
+  devices: number;
+  other_findings: number;
+  facts_at?: string;
+  due: PriorityDue;
+  running: boolean;
+  errors: string[];
+}
+
 /** Erro da API com o código estável devolvido pelo servidor ({"error": código}). */
 /** Situação de um aparelho na comparação com a lista do roteador. */
 export type DHCPStatus = 'ok' | 'absent' | 'dhcp' | 'app_only';
@@ -1310,6 +1368,9 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     indicators: (net: string) => call<Indicators>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/indicators`),
     risks: (net: string) => call<Risks>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/risks`),
     checkRisks: (net: string) => call<{ checks: unknown[] }>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/risks/check`, {}),
+    priorities: (net: string) => call<Priorities>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/priorities`),
+    refreshPriorities: (net: string) =>
+      call<PriorityDue>(fetchFn, 'POST', `/api/networks/${encodeURIComponent(net)}/priorities/refresh`, {}),
     setInternetConsent: (net: string, allow: boolean) =>
       call<void>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/risks/internet-consent`, { allow }),
     vendors: () =>

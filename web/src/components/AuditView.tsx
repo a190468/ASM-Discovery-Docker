@@ -49,6 +49,7 @@ export const auditActionName: Record<string, string> = {
   'scan.denied': 'Negou ou retirou a autorização da varredura',
   'probe.requested': 'Pediu a sondagem de portas',
   'risk.check_requested': 'Pediu a verificação de riscos',
+  'priority.refresh': 'Atualizou os dados das falhas da fila',
   'risk.internet_consent': 'Autorizou consulta na internet',
   'device.edit': 'Editou um aparelho',
   'device.merge': 'Juntou dois aparelhos',

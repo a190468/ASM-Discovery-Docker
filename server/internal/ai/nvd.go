@@ -156,7 +156,8 @@ func (n *NVD) PurgeCache(ctx context.Context) error {
 // Candidate é uma CVE candidata.
 type Candidate struct {
 	ID        string  `json:"id"`
-	Score     float64 `json:"cvss"` // -1 = sem nota
+	Score     float64 `json:"cvss"`             // -1 = sem nota
+	Vector    string  `json:"vector,omitempty"` // vetor CVSS da mesma nota
 	Severity  string  `json:"severity"`
 	Desc      string  `json:"-"`
 	Published string  `json:"published"`
@@ -181,6 +182,7 @@ type nvdResponse struct {
 				BaseSeverity string `json:"baseSeverity"`
 				CVSSData     struct {
 					BaseScore    *float64 `json:"baseScore"`
+					Vector       string   `json:"vectorString"`
 					BaseSeverity string   `json:"baseSeverity"`
 				} `json:"cvssData"`
 			} `json:"metrics"`
@@ -210,14 +212,14 @@ func ParseNVD(body []byte, seen map[string]bool, cands []Candidate) ([]Candidate
 				desc = d.Value
 			}
 		}
-		score, sev := -1.0, ""
+		score, sev, vector := -1.0, "", ""
 		for _, k := range metricOrder {
 			ms := c.Metrics[k]
 			if len(ms) == 0 {
 				continue
 			}
 			if ms[0].CVSSData.BaseScore != nil {
-				score = *ms[0].CVSSData.BaseScore
+				score, vector = *ms[0].CVSSData.BaseScore, ms[0].CVSSData.Vector
 			}
 			sev = ms[0].CVSSData.BaseSeverity
 			if sev == "" {
@@ -230,7 +232,7 @@ func ParseNVD(body []byte, seen map[string]bool, cands []Candidate) ([]Candidate
 			pub = pub[:10]
 		}
 		seen[id] = true
-		cands = append(cands, Candidate{ID: id, Score: score, Severity: sev, Desc: oneLine(desc), Published: pub,
+		cands = append(cands, Candidate{ID: id, Score: score, Vector: vector, Severity: sev, Desc: oneLine(desc), Published: pub,
 			KEVAdded: c.CISAExploitAdd})
 	}
 	return cands, r.TotalResults, nil

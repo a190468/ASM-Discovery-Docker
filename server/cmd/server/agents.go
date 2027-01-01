@@ -66,6 +66,10 @@ type agentConfig struct {
 	NVDBaseURL string
 	// KEVURL troca o endereço do catálogo KEV (ASM_KEV_URL, só para testes).
 	KEVURL string
+	// CVERecordURL e EPSSURL trocam os endereços dos dados da fila de
+	// prioridades (ASM_CVE_RECORD_URL e ASM_EPSS_URL, só para testes).
+	CVERecordURL string
+	EPSSURL      string
 	// AgentPublicURL: endereço wss:// que os agentes remotos usam
 	// (ASM_AGENT_PUBLIC_URL). Vazio = wss://<1º ASM_TLS_SANS>:<ASM_AGENT_PUBLIC_PORT>.
 	AgentPublicURL string
@@ -89,6 +93,8 @@ func agentConfigFromEnv(getenv func(string) string) agentConfig {
 		AnthropicBaseURL: getenv("ASM_ANTHROPIC_BASE_URL"),
 		NVDBaseURL:       getenv("ASM_NVD_BASE_URL"),
 		KEVURL:           getenv("ASM_KEV_URL"),
+		CVERecordURL:     getenv("ASM_CVE_RECORD_URL"),
+		EPSSURL:          getenv("ASM_EPSS_URL"),
 	}
 	c.AgentPublicURL = agentPublicURL(getenv)
 	if c.HTTPSAddr == "" {

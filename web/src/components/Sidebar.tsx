@@ -12,6 +12,7 @@ import ic_comparar from '../assets/sidebar/comparar.png';
 import ic_exportar from '../assets/sidebar/exportar.png';
 import ic_oui from '../assets/sidebar/oui.png';
 import ic_riscos from '../assets/sidebar/riscos.png';
+import ic_prioridades from '../assets/sidebar/prioridades.png';
 import ic_autorizados from '../assets/sidebar/autorizados.png';
 import ic_roteador from '../assets/sidebar/roteador.png';
 import ic_isolamento from '../assets/sidebar/isolamento.png';
@@ -21,7 +22,7 @@ import ic_usuarios from '../assets/sidebar/usuarios.png';
 import appIcon from '../assets/sidebar/app.png';
 import sparkle from '../assets/sidebar/sparkle.png';
 
-export type View = 'aparelhos' | 'indicadores' | 'historico' | 'autorizados' | 'riscos' | 'roteador' | 'isolamento' | 'comparar' | 'guia' | 'usuarios' | 'auditoria';
+export type View = 'aparelhos' | 'indicadores' | 'historico' | 'autorizados' | 'prioridades' | 'riscos' | 'roteador' | 'isolamento' | 'comparar' | 'guia' | 'usuarios' | 'auditoria';
 
 /** Itens do SidebarView.Layout do v0.8.5. Os demais chegam nos próximos PRs. */
 const layout: string[] = [
@@ -38,6 +39,7 @@ const layout: string[] = [
   'I|exportar|Exportar CSV',
   'I|oui|Atualizar fabricantes',
   'S|SEGURANÇA|',
+  'I|prioridades|Prioridades',
   'I|riscos|Riscos da rede',
   'I|autorizados|Aparelhos autorizados',
   'I|roteador|Roteador',
@@ -61,6 +63,7 @@ const enabled = new Set<string>([
   'probe',
   'historico',
   'autorizados',
+  'prioridades',
   'riscos',
   'roteador',
   'isolamento',
@@ -85,6 +88,7 @@ const icons: Record<string, string> = {
   comparar: ic_comparar,
   exportar: ic_exportar,
   oui: ic_oui,
+  prioridades: ic_prioridades,
   riscos: ic_riscos,
   autorizados: ic_autorizados,
   roteador: ic_roteador,
@@ -107,6 +111,8 @@ interface Props {
   syncing: boolean;
   /** Selo laranja de Aparelhos autorizados: pendentes + não reconhecidos (0 = sem selo). */
   approvalBadge?: number;
+  /** Itens "Corrigir agora" na fila de prioridades (0 = sem selo). */
+  urgentCount?: number;
   /** Selo do Guia do técnico: "ok/total" verde só com tudo atendido, laranja com pendência; laranja "vencida". */
   guideBadge?: { kind: 'ok' | 'pending' | 'expired'; text: string } | null;
   /** A última atualização automática de fabricantes falhou: selo laranja. */
@@ -136,6 +142,7 @@ export function Sidebar({
   agents,
   syncing,
   approvalBadge = 0,
+  urgentCount = 0,
   guideBadge = null,
   vendorsFailed = false,
   lastScanAt,
@@ -205,6 +212,11 @@ export function Sidebar({
                   ) : (
                     <span className="text-[12px] font-normal text-[#86868B]">{total}</span>
                   ))}
+                {key === 'prioridades' && urgentCount > 0 && (
+                  <Chip tone="orange" label={t('Falhas para corrigir agora')}>
+                    {urgentCount}
+                  </Chip>
+                )}
                 {key === 'autorizados' && approvalBadge > 0 && (
                   <Chip tone="orange" label={t('Aparelhos a decidir')}>
                     {approvalBadge}

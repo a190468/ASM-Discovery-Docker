@@ -126,6 +126,15 @@ func (k *KEV) Info(ctx context.Context) KEVInfo {
 		Fresh: k.nvd.Now().Sub(k.at) < KEVFresh}
 }
 
+// Hosts diz de onde o catálogo é baixado (o segundo é reserva).
+func (k *KEV) Hosts() []string {
+	out := []string{}
+	for _, u := range k.urls {
+		out = append(out, host(u))
+	}
+	return out
+}
+
 // Refresh baixa o catálogo se o guardado tiver mais de 1 dia. Se o download
 // falhar e houver cópia de até 7 dias, segue com ela e devolve o erro como aviso.
 func (k *KEV) Refresh(ctx context.Context) (downloaded bool, err error) {

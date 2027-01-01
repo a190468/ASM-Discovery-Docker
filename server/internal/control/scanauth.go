@@ -100,22 +100,23 @@ func (c *Control) AgentNetworksSeen(ctx context.Context, agentID string, nets []
 // DecideScan grava a resposta, manda a lista nova aos agentes do local e, com a
 // repetição desligada, pede a primeira varredura (com ela ligada, o agente
 // começa sozinho ao receber a lista).
-func (c *Control) DecideScan(ctx context.Context, networkID string, d inventory.ScanDecision) error {
-	if err := c.engine.DecideScan(ctx, networkID, d); err != nil {
-		return err
+func (c *Control) DecideScan(ctx context.Context, networkID string, d inventory.ScanDecision) (string, error) {
+	placed, err := c.engine.DecideScan(ctx, networkID, d)
+	if err != nil {
+		return "", err
 	}
 	if err := c.resendPolicy(ctx, networkID); err != nil {
-		return err
+		return "", err
 	}
 	if !d.Allow {
-		return nil
+		return "", nil
 	}
 	on, err := c.engine.AutoScan(ctx, networkID)
 	if err != nil || on {
-		return err
+		return placed, err
 	}
 	if _, err := c.RunScan(ctx, networkID); err != nil && !errors.Is(err, ErrNoAgent) && !errors.Is(err, ErrNotAuthorized) {
-		return err
+		return "", err
 	}
-	return nil
+	return placed, nil
 }

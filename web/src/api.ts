@@ -219,6 +219,12 @@ export type ScanBasis = 'own' | 'written' | 'verbal';
 /** Uma rede encontrada pelo agente e a autorização para varrê-la. */
 export interface ScanAuth {
   key: string;
+  /** Rede do agente, onde a resposta é gravada. Pode não ser a que está na tela. */
+  network_id?: string;
+  /** Roteador que o ASM não conhece: falta dizer de que rede é. */
+  ask_place?: boolean;
+  /** Redes do usuário que já têm este roteador (sugestão). */
+  known_in?: { id: string; name: string }[];
   /** legacy: já era varrida antes de o ASM perguntar. */
   status: 'pending' | 'authorized' | 'denied' | 'legacy';
   subnet?: string;
@@ -237,6 +243,17 @@ export interface ScanAuth {
   here: boolean;
 }
 
+export interface ScanAuthState {
+  networks: ScanAuth[];
+  /** O agente desta rede está ligado em outra: nada aqui está sendo varrido. */
+  elsewhere?: boolean;
+  /** Rede em que ficou o roteador novo desta resposta. */
+  placed_in?: string;
+}
+
+/** De que rede é o roteador novo: uma rede nova ou uma já cadastrada. */
+export type ScanPlace = { new_name: string } | { network_id: string; replaces?: string };
+
 export interface ScanAuthAnswer {
   keys: string[];
   allow: boolean;
@@ -245,6 +262,7 @@ export interface ScanAuthAnswer {
   authorized_by?: string;
   reference?: string;
   ai_allowed?: boolean;
+  place?: ScanPlace;
 }
 
 /** Local (rede de cliente) em Gerenciar locais e no seletor. */
@@ -1251,9 +1269,9 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
     setAutoScan: (net: string, enabled: boolean) =>
       call<{ enabled: boolean }>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/auto-scan`, { enabled }).then((r) => r.enabled),
     scanAuth: (net: string) =>
-      call<{ networks: ScanAuth[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/scan-auth`).then((r) => r.networks),
+      call<ScanAuthState>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/scan-auth`),
     setScanAuth: (net: string, answer: ScanAuthAnswer) =>
-      call<{ networks: ScanAuth[] }>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/scan-auth`, answer).then((r) => r.networks),
+      call<ScanAuthState>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/scan-auth`, answer),
     about: () => call<About>(fetchFn, 'GET', '/api/about'),
     prefs: () => call<{ prefs: Record<string, string> }>(fetchFn, 'GET', '/api/me/prefs').then((r) => r.prefs),
     setPref: (key: string, value: string) => call<void>(fetchFn, 'PUT', '/api/me/prefs', { key, value }),

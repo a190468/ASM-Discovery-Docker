@@ -1,4 +1,4 @@
-import { criticalityOf } from './criticality';
+import { criticalityLabel } from './criticality';
 import type { Device, NetworkRole } from './api';
 import { translate, type Lang } from './i18n/i18n';
 
@@ -84,7 +84,10 @@ export function matchesSearch(d: Device, query: string, lang: Lang): boolean {
     d.owner,
     d.hostname,
     d.impact,
-    `${translate(lang, 'Criticidade')} ${translate(lang, criticalityOf(d.criticality).label)}`,
+    d.leak_data,
+    translate(lang, 'Criticidade'),
+    translate(lang, criticalityLabel(d.criticality)),
+    translate(lang, criticalityLabel(d.leak)),
   ]
     .join(' ')
     .toLowerCase();

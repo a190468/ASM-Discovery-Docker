@@ -128,6 +128,10 @@ export interface Device {
   criticality?: Criticality;
   /** O que para na empresa se o aparelho parar. */
   impact?: string;
+  /** Estrago se os dados do aparelho vazarem, nos mesmos níveis. */
+  leak?: Criticality;
+  /** Que dados são. */
+  leak_data?: string;
   favorite: boolean;
   is_gateway: boolean;
   is_agent: boolean;
@@ -164,6 +168,8 @@ export interface DeviceEdit {
   notes: string;
   criticality: Criticality;
   impact: string;
+  leak: Criticality;
+  leak_data: string;
 }
 
 export interface ScanPoint {

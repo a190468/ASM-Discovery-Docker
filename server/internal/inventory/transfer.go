@@ -141,7 +141,7 @@ var xferTables = []xferTable{
 		where: `router_id IN ` + xferRouters, order: "agent_id, router_id, interface", ids: []string{"agent_id", "router_id"}},
 	{name: "devices", cols: []string{"id", "router_id", "current_ip", "current_mac", "detected_name", "detected_hostname", "detected_netbios",
 		"detected_type", "detected_model", "detected_services", "detected_sources", "vendor", "custom_name", "custom_type", "room", "owner",
-		"purchase_ym", "notes", "criticality", "impact", "is_favorite", "is_gateway", "presence_state", "missed_scans", "seen_count", "last_latency_ms", "auth_status",
+		"purchase_ym", "notes", "criticality", "impact", "leak", "leak_data", "is_favorite", "is_gateway", "presence_state", "missed_scans", "seen_count", "last_latency_ms", "auth_status",
 		"first_seen_at", "last_seen_at", "ports_checked_at", "ports_checked_ip", "merged_into"},
 		where: `id IN ` + xferDevices, order: "first_seen_at, id", ids: []string{"id", "router_id", "merged_into"}},
 	{name: "device_macs", cols: []string{"mac", "device_id", "is_private_mac", "link_reason", "first_seen_at", "last_seen_at"},

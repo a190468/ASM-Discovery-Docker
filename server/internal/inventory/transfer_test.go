@@ -70,7 +70,7 @@ func source(t *testing.T) (*inventory.Engine, *store.DB, time.Time) {
 	}
 	now := store.FormatTime(end)
 	printer, tv, phone, unnamed := dev("192.168.50.30"), dev("192.168.50.20"), dev("192.168.50.10"), dev("192.168.50.77")
-	must(t, db, `UPDATE devices SET custom_name = 'Impressora do caixa', notes = 'toner <b>', room = 'Caixa', criticality = 'high', impact = 'o caixa' WHERE id = ?`, printer)
+	must(t, db, `UPDATE devices SET custom_name = 'Impressora do caixa', notes = 'toner <b>', room = 'Caixa', criticality = 'high', impact = 'o caixa', leak = 'medium', leak_data = 'notas fiscais' WHERE id = ?`, printer)
 	if err := e.MergeDevices(ctx, inventory.DefaultNetwork, inventory.MergeInput{From: unnamed, To: tv}); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestTransferRoundTrip(t *testing.T) {
 	for i := range w {
 		a, b := w[i], g[i]
 		if a.IP != b.IP || a.MAC != b.MAC || a.Name != b.Name || a.Type != b.Type || a.Room != b.Room || a.Notes != b.Notes ||
-			a.Criticality != b.Criticality || a.Impact != b.Impact || a.State != b.State ||
+			a.Criticality != b.Criticality || a.Impact != b.Impact || a.Leak != b.Leak || a.LeakData != b.LeakData || a.State != b.State ||
 			a.IsAgent != b.IsAgent || a.FirstSeenAt != b.FirstSeenAt || a.LastSeenAt != b.LastSeenAt || !slices.Equal(a.Ports, b.Ports) {
 			t.Fatalf("aparelho diferente:\n quer %+v\n tem  %+v", a, b)
 		}

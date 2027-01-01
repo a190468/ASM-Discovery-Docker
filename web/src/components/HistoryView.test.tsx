@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { api as makeApi } from '../api';
 import { LangProvider } from '../i18n/i18n';
@@ -93,8 +93,12 @@ describe('HistoryView: ficha e edição do aparelho', () => {
     fireEvent.change(screen.getByLabelText('Compra'), { target: { value: '05/2024' } });
     // "O que para?" só aparece depois de escolher a criticidade.
     expect(screen.queryByLabelText('O que para?')).toBeNull();
-    fireEvent.click(screen.getByRole('radio', { name: /^Alta/ }));
+    const leak = within(screen.getByRole('group', { name: /vazarem/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: /parar/ })).getByRole('radio', { name: /^Alta/ }));
     fireEvent.change(screen.getByLabelText('O que para?'), { target: { value: 'as vendas' } });
+    expect(screen.queryByLabelText('Que dados?')).toBeNull();
+    fireEvent.click(leak.getByRole('radio', { name: /^Média/ }));
+    fireEvent.change(screen.getByLabelText('Que dados?'), { target: { value: 'pedidos' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(onEdited).toHaveBeenCalled());
     const put = calls.find((c) => c.method === 'PUT');
@@ -108,6 +112,8 @@ describe('HistoryView: ficha e edição do aparelho', () => {
       notes: 'trocou em dez/2026',
       criticality: 'high',
       impact: 'as vendas',
+      leak: 'medium',
+      leak_data: 'pedidos',
     });
     expect(screen.queryByRole('dialog')).toBeNull();
   });

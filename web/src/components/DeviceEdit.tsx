@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ApiError, type Device, type DeviceEdit } from '../api';
-import { criticalityLevels, criticalityOf } from '../criticality';
+import { criticalityClass, criticalityLabel, criticalityOrder, criticalityQuestions } from '../criticality';
 import { useLang } from '../i18n/i18n';
 import { displayName, groupOf, isOnline, rttLabel, vendorText } from '../model';
 import { Modal, btn, btnPrimary } from './Dialogs';
@@ -54,7 +54,6 @@ export function DeviceSummary({ d, devices = [], canEdit, onEdit }: { d: Device;
   const name = displayName(d, lang);
   const st = stateBadge(d);
   const none = t('não informado');
-  const crit = criticalityOf(d.criticality);
   const typeText = d.type && d.type !== 'Desconhecido' ? t(d.type) : t('Desconhecido');
   const nameOrigin = d.custom_name
     ? d.detected_name
@@ -112,20 +111,20 @@ export function DeviceSummary({ d, devices = [], canEdit, onEdit }: { d: Device;
         />
         <Field label={t('Compra')} value={d.purchase ? d.purchase.replace(/^(\d{4})-(\d{2})$/, '$2/$1') : none} muted={!d.purchase} help={t('Mês e ano da compra. Aparelhos antigos costumam parar de receber atualizações de segurança.')} />
       </div>
-      <div className="mt-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[#F0F0F3] pt-3 text-[13px]" data-testid="criticality">
-        <span className="text-[#86868B]">{t('Criticidade')}</span>
-        <span className={`rounded-full px-2 py-px text-[11.5px] font-semibold ${crit.cls}`} title={t(crit.help)}>
-          {t(crit.label)}
-        </span>
-        {d.impact && (
-          <span className="min-w-0 break-words text-[#1D1D1F]">
-            <span className="text-[#86868B]">{t('Se parar: ')}</span>
-            {d.impact}
-          </span>
-        )}
-        {!crit.id && canEdit && (
-          <span className="text-[12px] text-[#86868B]">{t('use Editar informações para dizer o que acontece na empresa se ele parar.')}</span>
-        )}
+      <div className="mt-3.5 border-t border-[#F0F0F3] pt-3 text-[13px]" data-testid="criticality">
+        <div className="text-[11.5px] text-[#86868B]">
+          {t('Criticidade')}
+          {canEdit && criticalityQuestions.some((q) => !d[q.level]) && <span>: {t('use Editar informações para responder.')}</span>}
+        </div>
+        {criticalityQuestions.map((q) => (
+          <div key={q.level} className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>{t(q.short)}</span>
+            <span className={`rounded-full px-2 py-px text-[11.5px] font-semibold ${criticalityClass(d[q.level])}`} title={t(q.help[d[q.level] ?? ''])}>
+              {t(criticalityLabel(d[q.level]))}
+            </span>
+            {d[q.note] && <span className="min-w-0 break-words text-[#6E6E73]">{d[q.note]}</span>}
+          </div>
+        ))}
       </div>
       {!!d.cards?.length && (
         <div className="mt-4 rounded-lg bg-[#F2F6FF] px-3 py-2.5 text-[12.5px] text-[#3A3A3C]" data-testid="cards">
@@ -173,6 +172,7 @@ const errText: Record<string, string> = {
   bad_room: 'Cômodo: até 200 caracteres, em uma linha só.',
   bad_owner: 'Responsável: até 200 caracteres, em uma linha só.',
   bad_impact: 'O que para: até 200 caracteres, em uma linha só.',
+  bad_leak_data: 'Que dados: até 200 caracteres, em uma linha só.',
   bad_notes: 'Notas: até 2.000 caracteres.',
   forbidden: 'Seu papel nesta rede não permite editar aparelhos.',
 };
@@ -200,6 +200,8 @@ export function DeviceEditDialog({
     notes: d.notes ?? '',
     criticality: d.criticality ?? '',
     impact: d.impact ?? '',
+    leak: d.leak ?? '',
+    leak_data: d.leak_data ?? '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -260,43 +262,52 @@ export function DeviceEditDialog({
             </div>
           ))}
         </div>
-        <fieldset className="mt-3 rounded-[10px] border border-[#E5E5EA] bg-white px-4 py-3">
-          <legend className="sr-only">{t('Criticidade')}</legend>
-          <p className="text-[13px] font-medium text-[#1D1D1F]">
-            {t('Criticidade')}: {t('Se este aparelho parar, o que acontece na empresa?')}
-          </p>
-          <p className="mt-0.5 text-[11.5px] text-[#86868B]">{t('A resposta mostra quais aparelhos cuidar primeiro. Na dúvida, pergunte a quem usa.')}</p>
-          <div className="mt-2 flex flex-col gap-1.5">
-            {criticalityLevels.map((l) => (
-              <label
-                key={l.id}
-                className={`flex cursor-pointer gap-2.5 rounded-lg border px-3 py-1.5 ${
-                  f.criticality === l.id ? 'border-[#1E7BFF] bg-[rgba(30,123,255,0.06)]' : 'border-[#E5E5EA]'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="ed-criticality"
-                  className="mt-0.5"
-                  checked={f.criticality === l.id}
-                  onChange={() => setF((o) => ({ ...o, criticality: l.id }))}
-                />
-                <span>
-                  <span className="block text-[12.5px] font-semibold text-[#1D1D1F]">{t(l.label)}</span>
-                  <span className="block text-[11.5px] text-[#6E6E73]">{t(l.help)}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-          {f.criticality && (
-            <div className="mt-2.5 grid grid-cols-[90px_1fr] items-center gap-x-3">
-              <label htmlFor="ed-impact" className="text-[13px] font-medium text-[#1D1D1F]">
-                {t('O que para?')}
-              </label>
-              <input id="ed-impact" className={input} value={f.impact} placeholder={t('ex.: as vendas no caixa')} onChange={set('impact')} maxLength={200} />
-            </div>
-          )}
-        </fieldset>
+        <div className="mt-3 rounded-[10px] border border-[#E5E5EA] bg-white px-4 py-3">
+          <p className="text-[13px] font-medium text-[#1D1D1F]">{t('Criticidade')}</p>
+          <p className="mt-0.5 text-[11.5px] text-[#86868B]">{t('As respostas mostram quais aparelhos cuidar primeiro. Na dúvida, pergunte a quem usa.')}</p>
+          {criticalityQuestions.map((q, i) => (
+            <fieldset key={q.level} className={`mt-3 ${i > 0 ? 'border-t border-[#F0F0F3] pt-3' : ''}`}>
+              <legend className={`text-[13px] font-medium text-[#1D1D1F] ${i > 0 ? 'float-left mb-2 w-full' : 'mb-2'}`}>
+                {i + 1}. {t(q.question)}
+              </legend>
+              <div className="clear-both flex flex-col gap-1.5">
+                {criticalityOrder.map((l) => (
+                  <label
+                    key={l}
+                    className={`flex cursor-pointer gap-2.5 rounded-lg border px-3 py-1.5 ${
+                      f[q.level] === l ? 'border-[#1E7BFF] bg-[rgba(30,123,255,0.06)]' : 'border-[#E5E5EA]'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={`ed-${q.level}`}
+                      className="mt-0.5"
+                      checked={f[q.level] === l}
+                      onChange={() => setF((o) => ({ ...o, [q.level]: l }))}
+                    />
+                    <span>
+                      <span className="block text-[12.5px] font-semibold text-[#1D1D1F]">{t(criticalityLabel(l))}</span>
+                      <span className="block text-[11.5px] text-[#6E6E73]">{t(q.help[l])}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {f[q.level] && (
+                <div className="mt-2.5 grid grid-cols-[90px_1fr] items-center gap-x-3">
+                  <label htmlFor={`ed-${q.note}`} className="text-[13px] font-medium text-[#1D1D1F]">
+                    {t(q.noteLabel)}
+                  </label>
+                  <input id={`ed-${q.note}`} className={input} value={f[q.note]} placeholder={t(q.notePlaceholder)} onChange={set(q.note)} maxLength={200} />
+                  {q.note === 'leak_data' && (
+                    <p className="col-start-2 mt-1 text-[11.5px] text-[#86868B]">
+                      {t('Escreva só que tipo de dado é. Não escreva senhas nem os próprios dados.')}
+                    </p>
+                  )}
+                </div>
+              )}
+            </fieldset>
+          ))}
+        </div>
         <div className="mt-3 rounded-[10px] border border-[#E5E5EA] bg-white px-4 py-3">
           <label htmlFor="ed-notes" className="text-[13px] font-medium text-[#1D1D1F]">
             {t('Notas')}

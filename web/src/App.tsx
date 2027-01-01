@@ -790,7 +790,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
               t(' no total), inclusive os que a busca ou o filtro estão escondendo agora.')
             }
             contents={t(
-              'Colunas: estado, nome, tipo, IP, MAC, portas abertas, fabricante, cômodo, responsável, compra, notas, última vez visto, fontes, resultado da última comparação com o DHCP, detalhes, criticidade e o que para. Serve para guardar o inventário da visita, mandar para o cliente ou conferir com outra lista.',
+              'Colunas: estado, nome, tipo, IP, MAC, portas abertas, fabricante, cômodo, responsável, compra, notas, última vez visto, fontes, resultado da última comparação com o DHCP, detalhes e criticidade (se parar e se os dados vazarem). Serve para guardar o inventário da visita, mandar para o cliente ou conferir com outra lista.',
             )}
             count={devices.length}
             format={csvFormat}

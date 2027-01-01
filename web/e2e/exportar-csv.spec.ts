@@ -23,7 +23,7 @@ test('exportar CSV: baixa todos os aparelhos no formato do Excel em português',
   expect(text.charCodeAt(0)).toBe(0xfeff);
   const lines = text.slice(1).trimEnd().split('\r\n');
   expect(lines[0]).toBe(
-    '"Estado";"Nome";"Tipo";"IP";"MAC";"Portas abertas";"Fabricante (OUI)";"Cômodo";"Responsável";"Compra";"Notas";"Última vez";"Fontes";"DHCP";"Evidências e detalhes";"Criticidade";"O que para"',
+    '"Estado";"Nome";"Tipo";"IP";"MAC";"Portas abertas";"Fabricante (OUI)";"Cômodo";"Responsável";"Compra";"Notas";"Última vez";"Fontes";"DHCP";"Evidências e detalhes";"Criticidade se parar";"O que para";"Criticidade se os dados vazarem";"Que dados"',
   );
   // Um aparelho por linha, mesmo os que a lista recolhe (Ausentes).
   expect(lines.length).toBeGreaterThan(1);

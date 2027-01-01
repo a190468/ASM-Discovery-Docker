@@ -21,11 +21,13 @@ interface Props {
   selected: string | null;
   onSelect: (id: string) => void;
   onOpen: (id: string) => void;
+  /** Marca ou desmarca o favorito. Sem ela (só consulta), a estrela não clica. */
+  onFavorite?: (id: string, favorite: boolean) => void;
   emptyText: string;
 }
 
 /** Lista agrupada (DeviceCardList do v0.8.5). Ausentes começa recolhido. */
-export function DeviceList({ devices, selected, onSelect, onOpen, emptyText }: Props) {
+export function DeviceList({ devices, selected, onSelect, onOpen, onFavorite, emptyText }: Props) {
   const { t } = useLang();
   const [collapsed, setCollapsed] = useState<Set<GroupKey>>(loadCollapsed);
 
@@ -72,6 +74,7 @@ export function DeviceList({ devices, selected, onSelect, onOpen, emptyText }: P
                     selected={selected === d.id}
                     onSelect={() => onSelect(d.id)}
                     onOpen={() => onOpen(d.id)}
+                    onFavorite={onFavorite && (() => onFavorite(d.id, !d.favorite))}
                   />
                 ))}
               </ul>
@@ -109,12 +112,14 @@ function Row({
   selected,
   onSelect,
   onOpen,
+  onFavorite,
 }: {
   d: Device;
   first: boolean;
   selected: boolean;
   onSelect: () => void;
   onOpen: () => void;
+  onFavorite?: () => void;
 }) {
   const { t, lang } = useLang();
   const name = displayName(d, lang);
@@ -152,12 +157,7 @@ function Row({
         title={unknown ? t('Agente offline: estado desconhecido') : undefined}
         className={`h-2.5 w-2.5 rounded-full ${isOnline(d) ? 'bg-[#30D158] shadow-[0_0_0_3px_rgba(48,209,88,0.2)]' : 'bg-[#8E8E93]'}`}
       />
-      <span
-        className={d.favorite ? 'text-[#FF9F0A]' : selected ? 'text-white/40' : 'text-[#D2D2D7]'}
-        aria-label={d.favorite ? 'favorito' : undefined}
-      >
-        {d.favorite ? '★' : '☆'}
-      </span>
+      <Star on={d.favorite} name={name.text} selected={selected} onToggle={onFavorite} />
       <svg
         viewBox="0 0 24 24"
         width="20"
@@ -233,6 +233,40 @@ function Row({
       </span>
       <Rtt d={d} selected={selected} />
     </li>
+  );
+}
+
+/** Estrela de favorito. Clicar nela não seleciona nem abre o aparelho. */
+function Star({ on, name, selected, onToggle }: { on: boolean; name: string; selected: boolean; onToggle?: () => void }) {
+  const { t } = useLang();
+  const color = on ? 'text-[#FF9F0A]' : selected ? 'text-white/70' : 'text-[#AEAEB2]';
+  if (!onToggle) {
+    return (
+      <span className={color} role="img" aria-label={on ? t('Favorito') : undefined} aria-hidden={!on}>
+        {on ? '★' : '☆'}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      aria-label={`${t('Favorito')}: ${name}`}
+      title={
+        t(on ? 'Favorito. Clique para desmarcar. ' : 'Marcar como favorito. ') +
+        t('É só uma marca para achar o aparelho mais rápido, e vale para todos que veem esta rede. Não é a criticidade.')
+      }
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      // Margem negativa: área de clique maior que o desenho, sem mexer nas colunas.
+      className={`-m-1.5 cursor-pointer rounded p-1.5 leading-none ${color} hover:text-[#FF9F0A]`}
+    >
+      {on ? '★' : '☆'}
+    </button>
   );
 }
 

@@ -133,3 +133,41 @@ func TestEditDeviceViewer(t *testing.T) {
 		t.Fatalf("viewer editando: %d", rec.Code)
 	}
 }
+
+// A estrela da lista: liga e desliga sem mexer nos outros campos, e só audita
+// quando muda.
+func TestEditDeviceFavorite(t *testing.T) {
+	env := newAPI(t, true)
+	c := env.login("admin", adminPass)
+	ctx := context.Background()
+	var dev string
+	if err := env.db.QueryRowContext(ctx, `SELECT id FROM devices WHERE merged_into IS NULL LIMIT 1`).Scan(&dev); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []struct {
+		body string
+		code int
+		fav  bool
+		room string
+	}{
+		{`{"room":"Sala"}`, http.StatusOK, false, "Sala"},
+		{`{"favorite":true}`, http.StatusOK, true, "Sala"},
+		{`{"favorite":true}`, http.StatusOK, true, "Sala"},
+		{`{"room":"Quarto"}`, http.StatusOK, true, "Quarto"},
+		{`{"favorite":"sim"}`, http.StatusBadRequest, true, "Quarto"},
+		{`{"favorite":false}`, http.StatusOK, false, "Quarto"},
+	} {
+		if rec := env.do(http.MethodPut, "/api/devices/"+dev, s.body, withCookie(c)); rec.Code != s.code {
+			t.Fatalf("%s: %d %s", s.body, rec.Code, rec.Body)
+		}
+		if d := deviceByID(t, env, c, dev); d.Favorite != s.fav || d.Room != s.room {
+			t.Fatalf("%s: favorito %v, cômodo %q", s.body, d.Favorite, d.Room)
+		}
+	}
+	var n int
+	_ = env.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit_log WHERE action = 'device.edit' AND target_id = ?
+		AND detail_json LIKE '%"favorite"%'`, dev).Scan(&n)
+	if n != 2 {
+		t.Fatalf("auditoria do favorito = %d, quer 2", n)
+	}
+}

@@ -108,6 +108,33 @@ beforeEach(() => {
 });
 
 describe('App', () => {
+  it('a estrela grava o favorito e volta atrás se o servidor recusar', async () => {
+    const base = server({ logged: true });
+    let favorite = false;
+    let fail = false;
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/devices/d1' && init?.method === 'PUT') {
+        if (fail) return json({ error: 'internal' }, 500);
+        favorite = (JSON.parse(String(init.body)) as { favorite: boolean }).favorite;
+        return json({ changed: 1 });
+      }
+      if (url.endsWith('/devices')) return json({ devices: devices.map((d) => (d.id === 'd1' ? { ...d, favorite } : d)) });
+      return base(input, init);
+    });
+    render(<App fetchFn={fetchFn} />);
+    const star = () => screen.getByRole('button', { name: 'Favorito: Roteador Sala' });
+    await waitFor(() => expect(star()).toHaveAttribute('aria-pressed', 'false'));
+    fireEvent.click(star());
+    await waitFor(() => expect(star()).toHaveAttribute('aria-pressed', 'true'));
+    expect(favorite).toBe(true);
+
+    fail = true;
+    fireEvent.click(star());
+    expect(await screen.findByText('Não consegui mudar o favorito. Tente de novo.')).toBeInTheDocument();
+    expect(star()).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('mostra o primeiro acesso quando não há administrador', async () => {
     render(<App fetchFn={server({ needsAdmin: true })} />);
     expect(await screen.findByText('Primeiro acesso')).toBeInTheDocument();

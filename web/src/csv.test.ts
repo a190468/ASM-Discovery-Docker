@@ -17,6 +17,10 @@ const base: Device = {
   vendor: 'Seiko Epson Corporation',
   room: 'Sala',
   owner: 'Ana',
+  criticality: 'high',
+  impact: 'as vendas',
+  leak: 'medium',
+  leak_data: 'pedidos',
   favorite: false,
   is_gateway: false,
   is_agent: false,
@@ -63,7 +67,7 @@ describe('csv', () => {
     expect(csvDate('', 'pt')).toBe('');
   });
 
-  it('monta as 15 colunas do original, na mesma ordem', () => {
+  it('monta as 15 colunas do original, na mesma ordem, e a criticidade no fim', () => {
     const dhcp = {
       at: '',
       total: 1,
@@ -90,6 +94,10 @@ describe('csv', () => {
           sources: [],
           services: [],
           custom_name: '',
+          criticality: '',
+          impact: '',
+          leak: '',
+          leak_data: '',
           name: '',
         },
       ],
@@ -97,7 +105,7 @@ describe('csv', () => {
       'pt',
     );
     expect(rows[0]).toEqual(deviceHeaders);
-    expect(rows[0]).toHaveLength(15);
+    expect(rows[0]).toHaveLength(19);
     const r = rows[1]!;
     expect(r[0]).toBe('Online');
     expect(r[1]).toBe('Impressora "sala"');
@@ -108,7 +116,9 @@ describe('csv', () => {
     expect(r[14]).toContain('nome detectado: EPSON ET-2850');
     expect(r[14]).toContain('serviços: ipp, printer');
     expect(r[14]).toContain('host: epson.local');
+    expect(r.slice(15)).toEqual(['Alta', 'as vendas', 'Média', 'pedidos']);
     const p = rows[2]!;
+    expect(p.slice(15)).toEqual(['Não informada', '', 'Não informada', '']);
     expect(p[0]).toBe('Ausente');
     expect(p[4]).toBe('02:00:00:00:00:01 (privado)');
     expect(p[5]).toBe('—');

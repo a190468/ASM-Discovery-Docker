@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Device } from '../api';
+import { highQuestions } from '../criticality';
 import { useLang } from '../i18n/i18n';
 import { displayName, grouped, groupOf, isOffline, isOnline, rttBars, rttLabel, vendorText, type GroupKey } from '../model';
 
@@ -117,6 +118,7 @@ function Row({
   const { t, lang } = useLang();
   const name = displayName(d, lang);
   const extraIPs = (d.cards ?? []).filter((c) => c.present && c.ip !== d.ip).map((c) => c.ip);
+  const high = highQuestions(d);
   const offline = isOffline(d);
   const unknown = d.state === 'unknown';
   const dim = offline || unknown;
@@ -176,6 +178,18 @@ function Row({
         >
           {name.text}
         </span>
+        {high.length > 0 && (
+          <span
+            className="flex shrink-0 cursor-help"
+            title={
+              t('Este aparelho é muito importante para a empresa. ') +
+              high.map((q) => `${t(q.short)}: ${d[q.note] || t('Alta')}. `).join('') +
+              t('Não quer dizer que ele está com problema.')
+            }
+          >
+            <Badge tone="orange">{t('CRITICIDADE ALTA')}</Badge>
+          </span>
+        )}
         {d.is_gateway && <Badge tone="blue">GATEWAY</Badge>}
         {!!d.same_mac?.length && (
           <span className="flex cursor-help" title={t('Outro aparelho responde com o mesmo endereço MAC. Abra o histórico para ver qual e o que fazer.')}>

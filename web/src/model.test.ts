@@ -54,6 +54,12 @@ describe('busca e filtro', () => {
     expect(matchesSearch(d, 'ana samsung', 'pt')).toBe(false);
     expect(matchesSearch(d, '0.12 ESCRIT', 'pt')).toBe(true);
     expect(matchesSearch(d, 'computer', 'pt')).toBe(true); // tipo traduzido
+    expect(matchesSearch(d, 'criticidade não informada', 'pt')).toBe(true);
+    expect(matchesSearch({ ...d, criticality: 'high', impact: 'caixa' }, 'criticidade alta caixa', 'pt')).toBe(true);
+    // Uma pergunta respondida e a outra não: aparece nas duas buscas.
+    expect(matchesSearch({ ...d, leak: 'high' }, 'criticidade alta', 'pt')).toBe(true);
+    expect(matchesSearch({ ...d, leak: 'high' }, 'criticidade não informada', 'pt')).toBe(true);
+    expect(matchesSearch({ ...d, criticality: 'low', leak: 'low' }, 'criticidade não informada', 'pt')).toBe(false);
   });
   it('offline = ausente ou desconhecido; online inclui novo', () => {
     expect(matchesFilter(device({ state: 'new' }), 'online')).toBe(true);

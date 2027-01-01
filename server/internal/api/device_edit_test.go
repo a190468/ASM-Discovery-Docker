@@ -79,6 +79,41 @@ func TestEditDevice(t *testing.T) {
 	}
 }
 
+// Criticidade: só os três níveis ou vazio, e o texto some junto com o nível. As
+// duas perguntas são independentes.
+func TestEditDeviceCriticality(t *testing.T) {
+	env := newAPI(t, true)
+	c := env.login("admin", adminPass)
+	var dev string
+	if err := env.db.QueryRowContext(context.Background(), `SELECT id FROM devices WHERE merged_into IS NULL LIMIT 1`).Scan(&dev); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []struct {
+		body                       string
+		code                       int
+		crit, impact, leak, leaked string
+	}{
+		{`{"impact":"sozinho"}`, http.StatusOK, "", "", "", ""},
+		{`{"leak_data":"sozinho"}`, http.StatusOK, "", "", "", ""},
+		{`{"criticality":"high","impact":" o caixa da loja "}`, http.StatusOK, "high", "o caixa da loja", "", ""},
+		{`{"room":"Sala"}`, http.StatusOK, "high", "o caixa da loja", "", ""},
+		{`{"criticality":"alta"}`, http.StatusBadRequest, "high", "o caixa da loja", "", ""},
+		{`{"criticality":"low","impact":"a\nb"}`, http.StatusBadRequest, "high", "o caixa da loja", "", ""},
+		{`{"criticality":"low"}`, http.StatusOK, "low", "o caixa da loja", "", ""},
+		{`{"leak":"high","leak_data":" CPF de clientes "}`, http.StatusOK, "low", "o caixa da loja", "high", "CPF de clientes"},
+		{`{"leak":"grave"}`, http.StatusBadRequest, "low", "o caixa da loja", "high", "CPF de clientes"},
+		{`{"criticality":""}`, http.StatusOK, "", "", "high", "CPF de clientes"},
+		{`{"leak":""}`, http.StatusOK, "", "", "", ""},
+	} {
+		if rec := env.do(http.MethodPut, "/api/devices/"+dev, s.body, withCookie(c)); rec.Code != s.code {
+			t.Fatalf("%s: %d %s", s.body, rec.Code, rec.Body)
+		}
+		if d := deviceByID(t, env, c, dev); d.Criticality != s.crit || d.Impact != s.impact || d.Leak != s.leak || d.LeakData != s.leaked {
+			t.Fatalf("%s: criticidade %q %q, vazamento %q %q", s.body, d.Criticality, d.Impact, d.Leak, d.LeakData)
+		}
+	}
+}
+
 // Quem só vê a rede (viewer) não edita.
 func TestEditDeviceViewer(t *testing.T) {
 	env := newAPI(t, true)

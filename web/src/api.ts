@@ -1,3 +1,4 @@
+import type { Criticality } from './criticality';
 /** Cliente da API do asm-server. A sessão vai no cookie HttpOnly (same-origin). */
 
 export type Role = 'admin' | 'technician' | 'viewer';
@@ -123,6 +124,14 @@ export interface Device {
   owner: string;
   purchase?: string;
   notes?: string;
+  /** Criticidade para a empresa; "" = ainda não informada. */
+  criticality?: Criticality;
+  /** O que para na empresa se o aparelho parar. */
+  impact?: string;
+  /** Estrago se os dados do aparelho vazarem, nos mesmos níveis. */
+  leak?: Criticality;
+  /** Que dados são. */
+  leak_data?: string;
   favorite: boolean;
   is_gateway: boolean;
   is_agent: boolean;
@@ -157,6 +166,10 @@ export interface DeviceEdit {
   owner: string;
   purchase: string;
   notes: string;
+  criticality: Criticality;
+  impact: string;
+  leak: Criticality;
+  leak_data: string;
 }
 
 export interface ScanPoint {

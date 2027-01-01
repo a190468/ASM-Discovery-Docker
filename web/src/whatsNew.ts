@@ -4,7 +4,8 @@ import type { Lang } from './i18n/i18n';
  * Textos da janela Novidades, da versão mais nova para a mais antiga. Ao
  * entregar algo que o técnico percebe na tela, acrescente um item aqui: no
  * bloco do dia, se ele já existe, ou num bloco novo no topo. Correção interna
- * não entra. O projeto ainda não tem número de versão; cada bloco leva a data.
+ * não entra. O número existe a partir da 0.1.0 e é o mesmo da tag do git
+ * (v0.1.0), que o Sobre mostra; os blocos sem número aparecem pela data.
  */
 export type NewsIcon = 'shield' | 'network' | 'device' | 'file' | 'trash' | 'clock' | 'people' | 'search' | 'chart' | 'check' | 'spark' | 'bell';
 
@@ -19,6 +20,8 @@ export interface NewsItem {
 export interface Release {
   /** AAAA-MM-DD */
   date: string;
+  /** Número da versão, igual ao da tag sem o "v". */
+  version?: string;
   /** Resumo de duas a quatro palavras, na lista da esquerda. */
   summary: Text;
   items: NewsItem[];
@@ -27,6 +30,7 @@ export interface Release {
 export const RELEASES: Release[] = [
   {
     date: '2027-01-01',
+    version: '0.1.0',
     summary: { pt: 'Autorização e criticidade', en: 'Authorization and criticality' },
     items: [
       {
@@ -283,7 +287,7 @@ export const RELEASES: Release[] = [
   },
   {
     date: '2026-12-17',
-    summary: { pt: 'Primeira versão', en: 'First version' },
+    summary: { pt: 'Início no Docker', en: 'Start on Docker' },
     items: [
       {
         icon: 'search',

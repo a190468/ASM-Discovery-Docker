@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useLang, type Lang } from '../i18n/i18n';
-import { RELEASES, type NewsIcon } from '../whatsNew';
+import { RELEASES, type NewsIcon, type Release } from '../whatsNew';
 import { btnPrimary, Modal } from './Dialogs';
 
 /** Ícones de linha (24×24) dos itens. */
@@ -57,6 +57,7 @@ export function WhatsNewDialog({ onClose }: { onClose: () => void }) {
   const { t, lang } = useLang();
   const [selected, setSelected] = useState(0);
   const release = RELEASES[selected]!;
+  const title = (r: Release) => (r.version ? `${t('Versão')} ${r.version}` : dateText(r.date, lang));
   const subtitle = (i: number) => (i === 0 ? t('Versão atual') : RELEASES[i]!.summary[lang]);
   return (
     <Modal label={t('Novidades')} onClose={onClose} width={720} flush>
@@ -76,7 +77,7 @@ export function WhatsNewDialog({ onClose }: { onClose: () => void }) {
             >
               <span className="text-[#4A4A4F]">{i === 0 ? <Sparkles /> : <Line icon="clock" className="h-[18px] w-[18px]" />}</span>
               <span className="min-w-0">
-                <span className="block text-[13px] leading-tight font-semibold text-[#1D1D1F]">{dateText(r.date, lang)}</span>
+                <span className="block text-[13px] leading-tight font-semibold text-[#1D1D1F]">{title(r)}</span>
                 <span className="block text-[12px] leading-snug text-[#4F4F55]">{subtitle(i)}</span>
               </span>
             </button>
@@ -84,9 +85,9 @@ export function WhatsNewDialog({ onClose }: { onClose: () => void }) {
         </nav>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col px-7 pt-9 pb-5 max-sm:pt-5">
           {/* A chave recomeça a rolagem do topo ao trocar de versão. */}
-          <div key={release.date} tabIndex={0} role="region" aria-label={dateText(release.date, lang)} className="min-h-0 flex-1 overflow-y-auto outline-offset-2" data-testid="whatsnew-detail">
-            <h2 className="text-[22px] leading-tight font-bold text-[#1D1D1F]">{dateText(release.date, lang)}</h2>
-            <p className="mt-1 text-[13px] text-[#6E6E73]">{subtitle(selected)}</p>
+          <div key={release.date} tabIndex={0} role="region" aria-label={title(release)} className="min-h-0 flex-1 overflow-y-auto outline-offset-2" data-testid="whatsnew-detail">
+            <h2 className="text-[22px] leading-tight font-bold text-[#1D1D1F]">{title(release)}</h2>
+            <p className="mt-1 text-[13px] text-[#6E6E73]">{release.version ? `${subtitle(selected)} · ${dateText(release.date, lang)}` : subtitle(selected)}</p>
             <ul className="mt-5 space-y-5 pb-4">
               {release.items.map((it) => (
                 <li key={it.title.pt} className="flex gap-4">

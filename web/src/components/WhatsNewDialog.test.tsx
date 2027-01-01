@@ -14,6 +14,7 @@ describe('WhatsNewDialog', () => {
     );
     const versions = within(screen.getByRole('navigation', { name: 'Versões' })).getAllByRole('button');
     expect(versions).toHaveLength(RELEASES.length);
+    expect(versions[0]).toHaveTextContent(`Versão ${RELEASES[0]!.version}`);
     expect(versions[0]).toHaveTextContent('Versão atual');
     expect(versions[0]).toHaveAttribute('aria-current', 'true');
     const detail = () => screen.getByTestId('whatsnew-detail');

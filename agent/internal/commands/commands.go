@@ -60,6 +60,8 @@ type Runner struct {
 	Now func() time.Time
 	// Scanner nil = RUN_SCAN devolve um resultado stub (usado em testes de transporte).
 	Scanner Scanner
+	// AuthChecked vai no SCAN_RESULT: o agente só varre rede autorizada.
+	AuthChecked bool
 	// Prober nil = PROBE_PORTS devolve um resultado stub.
 	Prober Prober
 	// Policy devolve a política efetiva (limites por aparelho e allowed_ports).
@@ -106,6 +108,7 @@ func (s *Runner) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Res
 			res = &proto.ScanResult{ScanID: c.ScanID, StartedAt: started, FinishedAt: now().UnixMilli(),
 				CIDRs: c.CIDRs, Scopes: []proto.ScanScope{}, Warnings: []string{"varredura falhou: " + err.Error()}}
 		}
+		res.AuthChecked = s.AuthChecked
 		data = res
 	case *proto.ProbePorts:
 		res, err := s.probe(ctx, cmdID, c, now)

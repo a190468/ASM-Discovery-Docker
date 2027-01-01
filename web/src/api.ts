@@ -10,7 +10,8 @@ export type Action =
   | 'internet.consent'
   | 'guide.run'
   | 'ai.analyze'
-  | 'active_scan.run';
+  | 'active_scan.run'
+  | 'scan.authorize';
 
 export interface User {
   id: string;
@@ -202,12 +203,48 @@ export interface AgentView {
   scan_interval_seconds?: number;
   /** O agente confirmou a pausa da varredura automática. */
   auto_scan_paused?: boolean;
+  /** Parado até alguém dizer quem autorizou a varredura da rede em que ele está. */
+  waiting_auth?: boolean;
   /** Local onde o agente foi pareado; diferente do local aberto quando ele enxerga um roteador movido para cá. */
   network_id?: string;
   /** Versão do agente contra a do servidor: outdated pede atualização; unknown = build de desenvolvimento. */
   version_status?: 'current' | 'outdated' | 'unknown';
   /** Versão do servidor, para o aviso de agente desatualizado. */
   server_version?: string;
+}
+
+/** Como a varredura foi autorizada: dono da rede, por escrito ou verbal. */
+export type ScanBasis = 'own' | 'written' | 'verbal';
+
+/** Uma rede encontrada pelo agente e a autorização para varrê-la. */
+export interface ScanAuth {
+  key: string;
+  /** legacy: já era varrida antes de o ASM perguntar. */
+  status: 'pending' | 'authorized' | 'denied' | 'legacy';
+  subnet?: string;
+  gateway_ip?: string;
+  gateway_mac?: string;
+  vendor?: string;
+  interface?: string;
+  vlan_id?: number;
+  basis?: ScanBasis;
+  authorized_by?: string;
+  reference?: string;
+  ai_allowed: boolean | null;
+  decided_at?: string;
+  decided_by?: string;
+  /** Um agente conectado está nesta rede agora. */
+  here: boolean;
+}
+
+export interface ScanAuthAnswer {
+  keys: string[];
+  allow: boolean;
+  declared?: boolean;
+  basis?: ScanBasis;
+  authorized_by?: string;
+  reference?: string;
+  ai_allowed?: boolean;
 }
 
 /** Local (rede de cliente) em Gerenciar locais e no seletor. */
@@ -1034,7 +1071,7 @@ export interface ActiveRun {
 }
 
 export interface ActiveScanState {
-  blocker: '' | 'not_private' | 'is_agent' | 'ai_off' | 'no_agent' | 'kill_switch';
+  blocker: '' | 'not_private' | 'is_agent' | 'ai_off' | 'no_agent' | 'kill_switch' | 'ai_not_authorized';
   ip: string;
   agent?: { agent_id: string; hostname?: string; connected: boolean; active_scan_enabled: boolean; last_rejection?: string };
   ai_ready: boolean;
@@ -1211,6 +1248,10 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
       call<{ enabled: boolean }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/auto-scan`).then((r) => r.enabled),
     setAutoScan: (net: string, enabled: boolean) =>
       call<{ enabled: boolean }>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/auto-scan`, { enabled }).then((r) => r.enabled),
+    scanAuth: (net: string) =>
+      call<{ networks: ScanAuth[] }>(fetchFn, 'GET', `/api/networks/${encodeURIComponent(net)}/scan-auth`).then((r) => r.networks),
+    setScanAuth: (net: string, answer: ScanAuthAnswer) =>
+      call<{ networks: ScanAuth[] }>(fetchFn, 'PUT', `/api/networks/${encodeURIComponent(net)}/scan-auth`, answer).then((r) => r.networks),
     about: () => call<About>(fetchFn, 'GET', '/api/about'),
     prefs: () => call<{ prefs: Record<string, string> }>(fetchFn, 'GET', '/api/me/prefs').then((r) => r.prefs),
     setPref: (key: string, value: string) => call<void>(fetchFn, 'PUT', '/api/me/prefs', { key, value }),

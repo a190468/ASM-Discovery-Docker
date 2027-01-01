@@ -151,6 +151,7 @@ export function AnalysisDialog({
       .catch((e: unknown) => {
         if (!alive) return;
         if (e instanceof ApiError && e.code === 'ai_off') setOff(true);
+        else if (e instanceof ApiError && e.code === 'ai_not_authorized') setErr(t('Quem autorizou a varredura desta rede não autorizou enviar dados à Anthropic. Para mudar, abra Autorizar varredura no menu.'));
         else if (e instanceof ApiError && e.code === 'too_many') setErr(t('Há análises demais abertas no servidor. Feche alguma e tente de novo.'));
         else if (e instanceof ApiError && e.status === 403) setErr(t('O seu papel nesta rede não permite analisar aparelhos.'));
         else setErr(t('Não consegui falar com o servidor.'));
@@ -224,6 +225,7 @@ export function AnalysisDialog({
       .catch((e: unknown) => {
         if (e instanceof ApiError && e.code === 'bad_text') setErr(t('O texto está vazio ou grande demais.'));
         else if (e instanceof ApiError && e.code === 'ai_off') setErr(t('A análise com Claude foi desligada nos Ajustes.'));
+        else if (e instanceof ApiError && e.code === 'ai_not_authorized') setErr(t('Quem autorizou a varredura desta rede não autorizou enviar dados à Anthropic. Para mudar, abra Autorizar varredura no menu.'));
         else if (e instanceof ApiError && e.code === 'not_ready') setErr(t('Esta análise já foi enviada.'));
         else if (e instanceof ApiError && e.status === 404) setErr(t('Esta análise expirou. Feche a janela e comece de novo.'));
         else setErr(t('Não consegui falar com o servidor.'));

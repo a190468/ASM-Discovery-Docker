@@ -218,6 +218,8 @@ var xferSkipped = map[string]string{ //nolint:gosec // G101: nomes de tabela, n�
 	"router_sources":   "aponta para outros locais da origem",
 	"deleted_networks": "redes excluídas de cada instalação",
 	"revoked_agents":   "certificados de cada instalação",
+	// Quem autorizou uma instalação não autorizou a outra.
+	"scan_authorizations": "a autorização da varredura é pedida de novo",
 }
 
 // Ajustes por rede e por roteador guardados em settings. Ficam de fora a

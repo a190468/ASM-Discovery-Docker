@@ -243,3 +243,30 @@ func TestPauseSurvivesRestart(t *testing.T) {
 	ex, _, _ = start()
 	waitFor(t, "varredura da partida com a repetição ligada", func() bool { return ex.count() == 1 })
 }
+
+// Rede sem autorização: a rodada é pulada, e a autorização (RunNow) faz varrer
+// na hora, sem esperar o intervalo.
+func TestRunNowAfterAuthorization(t *testing.T) {
+	ex := &fakeExec{}
+	tr := &Tracker{Exec: ex}
+	var allowed atomic.Bool
+	var rounds atomic.Int32
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go Run(ctx, Options{Tracker: tr, Interval: func() time.Duration { return time.Hour },
+		Targets: func() []string {
+			defer rounds.Add(1)
+			if allowed.Load() {
+				return []string{"192.168.0.0/24"}
+			}
+			// A autorização chega enquanto os alvos são escolhidos.
+			allowed.Store(true)
+			tr.RunNow()
+			return nil
+		},
+		Emit: func(context.Context, proto.Result) error { return nil }})
+	waitFor(t, "varredura depois da autorização", func() bool { return ex.count() == 1 })
+	if n := rounds.Load(); n != 2 {
+		t.Fatalf("rodadas = %d", n)
+	}
+}

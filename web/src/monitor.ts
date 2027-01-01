@@ -43,6 +43,9 @@ export function monitorState(agents: AgentView[], uiScanning: boolean, now: numb
       busy: true,
     };
   }
+  if (online.waiting_auth) {
+    return { title: t('Aguardando autorização'), detail: t('Nada está sendo varrido'), dot: 'orange', progress: null, busy: false };
+  }
   // Interruptor "Repetição desligada" (MainWindow da v0.8.5: "Pausado").
   if (!autoScan || online.auto_scan_paused) {
     return { title: t('Pausado'), detail: t('Varredura automática desligada'), dot: 'grey', progress: null, busy: false };

@@ -106,6 +106,17 @@ func (t *Tracker) Kick() {
 	}
 }
 
+// RunNow adianta a próxima varredura automática para já (rede recém-autorizada).
+// Com a repetição desligada, não faz nada.
+func (t *Tracker) RunNow() {
+	t.mu.Lock()
+	if !t.paused && t.interval > 0 && t.scans == 0 {
+		t.next = t.now()
+	}
+	t.mu.Unlock()
+	t.Kick()
+}
+
 // Execute implementa transport.Executor: marca a atividade durante RUN_SCAN e
 // PROBE_PORTS. Uma varredura recomeça o relógio da próxima automática.
 func (t *Tracker) Execute(ctx context.Context, cmdID string, cmd any) (*proto.Result, error) {
@@ -242,12 +253,14 @@ func Run(ctx context.Context, o Options) {
 			t.mu.Unlock()
 			continue
 		}
+		// Antes de escolher os alvos: uma autorização que chegue enquanto isso
+		// adianta a próxima rodada (RunNow) e não pode ser desfeita aqui.
+		t.mu.Lock()
+		t.next = t.now().Add(t.interval)
+		t.mu.Unlock()
 		cidrs := o.Targets()
 		if len(cidrs) == 0 {
-			o.Logger.Warn("varredura automática pulada: nenhuma sub-rede permitida nas interfaces")
-			t.mu.Lock()
-			t.next = t.now().Add(t.interval)
-			t.mu.Unlock()
+			o.Logger.Warn("varredura automática pulada: nenhuma sub-rede permitida e autorizada nas interfaces")
 			t.changed()
 			continue
 		}

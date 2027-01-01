@@ -240,8 +240,10 @@ Você pode apagar o `.env.agent` depois que o agente aparecer conectado.
 ### 4.4 Conferir
 
 - Em **Agentes desta rede** o agente aparece como **Conectado**, com a versão.
-- Em **Gerenciar redes** o local mostra a bolinha verde **Agente online**.
-- Em poucos minutos a primeira varredura chega e a lista de aparelhos enche.
+- Em **Gerenciar redes** a rede mostra a bolinha verde **Agente online**.
+- Abre a pergunta **Você tem autorização para varrer esta rede?**. Nada é varrido até você
+  responder ([Guia de uso](uso.md#antes-da-primeira-varredura)).
+- Poucos minutos depois de autorizar, a primeira varredura chega e a lista de aparelhos enche.
 - Se o agente achar um roteador que o servidor não conhece, aparece o aviso **Roteador novo
   nesta rede**: confirme a rede certa ou mova o roteador.
 
@@ -301,6 +303,8 @@ log diz o motivo. Uma interface listada que não existe no host só gera um avis
 - [ ] `docker compose ps` mostra o servidor `healthy` e o agente `running`.
 - [ ] `https://<IP>` abre e o login funciona.
 - [ ] O cartão no rodapé da barra lateral diz **Agente online**.
+- [ ] A pergunta de autorização foi respondida (**Autorizar varredura** mostra
+      *Autorizada*).
 - [ ] **Varrer agora** traz aparelhos e o log da sessão (rodapé) mostra "N aparelhos
       responderam".
 - [ ] A quantidade de aparelhos bate, mais ou menos, com a lista do roteador

@@ -9,6 +9,7 @@ import {
   type LiveEvent,
   type Me,
   type NetworkRole,
+  type ScanAuth,
   type SessionLog as SessionLogData,
   type ServerParams,
   type Site,
@@ -45,6 +46,7 @@ import { SessionLog } from './components/SessionLog';
 import { Login, SetupNeeded } from './components/Login';
 import { ChangePassword } from './components/ChangePassword';
 import { UsersView } from './components/UsersView';
+import { ScanAuthBanner, ScanAuthDialog, waitingNetworks } from './components/ScanAuthDialog';
 import { AuditView } from './components/AuditView';
 import { Sidebar, type View } from './components/Sidebar';
 import { SummaryCards } from './components/SummaryCards';
@@ -154,6 +156,8 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
       setSummary(null);
       setAgents([]);
       setRouters([]);
+      setScanAuth([]);
+      setAuthOpen(null);
     }
     // Quem escolhe a rede já decidiu: recarregar não pergunta de novo.
     setHereAnswered(sites.find((s) => s.agent_here)?.id ?? '');
@@ -206,6 +210,28 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
       .catch(() => shown.current === networkId && setRouters([]));
   }, [api, networkId]);
   useEffect(loadRouters, [loadRouters]);
+  // Autorização da varredura: a rede nova em que o agente está não é varrida
+  // até alguém dizer quem autorizou. A pergunta abre sozinha uma vez por rede;
+  // "Responder depois" deixa a faixa no topo.
+  const [scanAuth, setScanAuth] = useState<ScanAuth[]>([]);
+  const [authOpen, setAuthOpen] = useState<'ask' | 'records' | null>(null);
+  const asked = useRef(new Set<string>());
+  const loadScanAuth = useCallback(() => {
+    if (!networkId) return;
+    api
+      .scanAuth(networkId)
+      .then((l) => shown.current === networkId && setScanAuth(l))
+      .catch(() => shown.current === networkId && setScanAuth([]));
+  }, [api, networkId]);
+  const waiting = waitingNetworks(scanAuth);
+  const canAuthorize = !!network?.can.includes('scan.authorize');
+  const fresh = waiting.filter((n) => !asked.current.has(`${networkId} ${n.key}`)).length;
+  useEffect(() => {
+    // Uma janela por vez: a pergunta "Mudar de rede?" vem antes.
+    if (fresh === 0 || !canAuthorize || here || authOpen) return;
+    for (const n of waitingNetworks(scanAuth)) asked.current.add(`${networkId} ${n.key}`);
+    setAuthOpen('ask');
+  }, [fresh, canAuthorize, here, authOpen, scanAuth, networkId]);
   const pendingRouters = routers.filter((r) => r.pending);
   const [view, setView] = useState<View>('aparelhos');
   const [devices, setDevices] = useState<Device[]>([]);
@@ -351,6 +377,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
       setAgents(a);
       setRefreshKey((k) => k + 1);
       loadRouters();
+      loadScanAuth();
       // Selo de Aparelhos autorizados; falha aqui não derruba a lista.
       api
         .approvals(networkId)
@@ -371,7 +398,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onLogout();
     }
-  }, [api, networkId, onLogout, loadGuideBadge, loadRouters]);
+  }, [api, networkId, onLogout, loadGuideBadge, loadRouters, loadScanAuth]);
 
   useEffect(() => {
     void load();
@@ -440,6 +467,11 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     } catch (err) {
       setScanning(false);
       if (err instanceof ApiError && err.code === 'no_agent') setNotice(t('Nenhum agente conectado nesta rede.'));
+      else if (err instanceof ApiError && err.code === 'not_authorized') {
+        setNotice(t('Ninguém autorizou ainda a varredura da rede em que o agente está. Responda em Autorizar varredura, no menu.'));
+        loadScanAuth();
+        if (canAuthorize) setAuthOpen(waiting.length > 0 ? 'ask' : 'records');
+      }
       else if (err instanceof ApiError && err.status === 403) setNotice(t('Seu papel nesta rede não permite varrer.'));
       else setNotice(t('Não consegui falar com o servidor.'));
     }
@@ -587,6 +619,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
           else if (a === 'analisar') analyze(selected);
           else if (a === 'probe') setProbeOpen(true);
           else if (a === 'scan') activeScanOpen(selected);
+          else if (a === 'autorizacao') setAuthOpen('records');
           else setVendorsOpen(true);
         }}
         total={total}
@@ -656,6 +689,22 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
           <AgentUpdateBanner agents={agents} canManage={network.can.includes('network.manage')} onOpen={() => setAgentsOpen(true)} />
         )}
         {noAgent && <ReadOnlyBanner lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at} />}
+        <ScanAuthBanner networks={waiting} canAnswer={canAuthorize} onAnswer={() => setAuthOpen('ask')} />
+        {authOpen && (
+          <ScanAuthDialog
+            key={authOpen}
+            api={api}
+            networkId={networkId}
+            ask={authOpen === 'ask' ? waiting : []}
+            canAnswer={canAuthorize}
+            onChanged={(l) => {
+              setScanAuth(l);
+              setNotice(null);
+              void load();
+            }}
+            onClose={() => setAuthOpen(null)}
+          />
+        )}
         {pendingRouters[0] && network && (
           <NewRouterBanner
             router={pendingRouters[0]}

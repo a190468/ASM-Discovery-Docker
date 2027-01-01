@@ -307,3 +307,62 @@ func TestSiteDelete(t *testing.T) {
 		t.Fatalf("auditoria: %d %s", rec.Code, rec.Body)
 	}
 }
+
+// Remover uma faixa: só o owner, recusa a que um agente está vendo e fica na
+// auditoria da rede. A prévia do arquivo e a escolha das faixas também são dele.
+func TestSiteRouterDeleteAndPreview(t *testing.T) {
+	env := newAPI(t, true)
+	c := env.login("admin", adminPass)
+	exec := func(q string) {
+		t.Helper()
+		if _, err := env.db.ExecContext(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO routers (id, network_id, router_key, subnet_cidr, created_at, last_scan_at) VALUES
+		('rtr_0123456789abcdef01234567', 'net_default', 'aa:bb:cc:00:00:09', '192.168.15.0/24', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`)
+	const rid = "rtr_0123456789abcdef01234567"
+	octet := withHeader("Content-Type", "application/octet-stream")
+	file := env.do(http.MethodPost, "/api/sites/net_default/export", `{}`, withCookie(c)).Body.String()
+	rec := env.do(http.MethodPost, "/api/sites/import/preview", file, withCookie(c), octet)
+	if pv := decode[inventory.ExportPreview](t, rec); rec.Code != http.StatusOK || len(pv.Routers) != 2 {
+		t.Fatalf("prévia: %d %+v", rec.Code, pv)
+	}
+	if rec := env.do(http.MethodPost, "/api/sites/import/preview", "x", withCookie(c), octet); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("prévia de arquivo ruim: %d", rec.Code)
+	}
+	if rec := env.do(http.MethodPost, "/api/sites/import?duplicate=1&router=rtr_nada", file, withCookie(c), octet); rec.Code != http.StatusBadRequest {
+		t.Fatalf("faixa inexistente: %d", rec.Code)
+	}
+	rec = env.do(http.MethodPost, "/api/sites/import?duplicate=1&router="+rid, file, withCookie(c), octet)
+	if res := decode[inventory.ImportResult](t, rec); rec.Code != http.StatusCreated || res.Routers != 1 || res.Devices != 0 {
+		t.Fatalf("só uma faixa: %d %+v", rec.Code, res)
+	}
+
+	del := func(net, router string, code int, want string, opts ...reqOpt) {
+		t.Helper()
+		rec := env.do(http.MethodPost, "/api/sites/"+net+"/routers/"+router+"/delete", `{}`, append(opts, withCookie(c))...)
+		if rec.Code != code || !strings.Contains(rec.Body.String(), want) {
+			t.Fatalf("remover %s: %d %s, quer %d %s", router, rec.Code, rec.Body, code, want)
+		}
+	}
+	del("net_default", rid, http.StatusForbidden, "", withHeader("Origin", "https://evil.example"))
+	del("net_nada", rid, http.StatusNotFound, "not_found")
+	del("net_default", "rtr_nada", http.StatusNotFound, "not_found")
+	exec(`UPDATE users SET is_owner = 0`)
+	c = env.login("admin", adminPass)
+	del("net_default", rid, http.StatusForbidden, "forbidden") // admin da rede, mas não owner
+	if rec := env.do(http.MethodPost, "/api/sites/import/preview", file, withCookie(c), octet); rec.Code != http.StatusForbidden {
+		t.Fatalf("prévia sem ser owner: %d", rec.Code)
+	}
+	exec(`UPDATE users SET is_owner = 1`)
+	c = env.login("admin", adminPass)
+	exec(`INSERT INTO agent_scopes (agent_id, router_id, interface, subnet_cidr, last_scan_at) SELECT id, '` + rid + `', 'eth9', '192.168.15.0/24', '2999-01-01T00:00:00.000Z' FROM agents LIMIT 1`)
+	del("net_default", rid, http.StatusConflict, "router_in_use")
+	exec(`UPDATE agent_scopes SET last_scan_at = '2000-01-01T00:00:00.000Z' WHERE interface = 'eth9'`)
+	del("net_default", rid, http.StatusOK, `"name":"192.168.15.0/24"`)
+	rec = env.do(http.MethodGet, "/api/audit?network=net_default", "", withCookie(c))
+	if !strings.Contains(rec.Body.String(), "router.deleted") {
+		t.Fatalf("auditoria: %s", rec.Body)
+	}
+}

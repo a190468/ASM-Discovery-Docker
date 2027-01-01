@@ -4,7 +4,7 @@ import { useLang } from '../i18n/i18n';
 import { btn, btnPrimary, Modal } from './Dialogs';
 
 /** Nome mostrado de um roteador: apelido, sub-rede ou IP do gateway. */
-export function routerName(r: SiteRouter): string {
+export function routerName(r: Pick<SiteRouter, 'id' | 'nickname' | 'subnet' | 'gateway_ip'>): string {
   return r.nickname || r.subnet || r.gateway_ip || r.id;
 }
 
@@ -37,12 +37,12 @@ export function NewRouterBanner({ router, more, canAnswer, onAnswer }: { router:
         ⚠︎
       </span>
       <div className="min-w-0 flex-1">
-        <span className="font-semibold">{t('Roteador novo neste local')}</span>
+        <span className="font-semibold">{t('Roteador novo nesta rede')}</span>
         {': '}
         {routerDetail(router, t) || routerName(router)}
         {more > 0 ? ` (+${more})` : ''}
         {'. '}
-        {canAnswer ? t('Diga se é um roteador a mais ou se entrou no lugar de outro.') : t('O admin do local diz se é um roteador a mais ou se entrou no lugar de outro.')}
+        {canAnswer ? t('Diga se é um roteador a mais ou se entrou no lugar de outro.') : t('O admin da rede diz se é um roteador a mais ou se entrou no lugar de outro.')}
       </div>
       {canAnswer && (
         <button type="button" className={btn} onClick={onAnswer}>
@@ -56,7 +56,7 @@ export function NewRouterBanner({ router, more, canAnswer, onAnswer }: { router:
 type Choice = 'extra' | 'replaced' | 'other';
 
 /**
- * "Roteador novo neste local" (NewNetworkWindow da v0.8.5, no modelo central
+ * "Roteador novo nesta rede" (NewNetworkWindow da v0.8.5, no modelo central
  * do Marco 2): o roteador já entrou na rede do agente; o admin diz se é um a
  * mais, se substituiu um roteador já cadastrado (junta histórico e aparelhos)
  * ou se é de outro local (move).
@@ -95,7 +95,7 @@ export function NewRouterDialog({
     try {
       if (choice === 'extra') {
         await api.confirmRouter(networkId, router.id);
-        onDone(t('Roteador confirmado como um a mais neste local.'));
+        onDone(t('Roteador confirmado como um a mais nesta rede.'));
       } else if (choice === 'replaced') {
         const r = await api.replaceRouter(networkId, router.id, oldId);
         onDone(
@@ -108,7 +108,7 @@ export function NewRouterDialog({
     } catch (e) {
       setErr(
         e instanceof ApiError && e.code === 'router_exists'
-          ? t('O local de destino já tem um roteador com esta identificação. Para não misturar os aparelhos dos dois, ele não foi movido.')
+          ? t('A rede de destino já tem este mesmo roteador. Para não misturar os aparelhos, ele não foi movido. Se esta for só uma cópia, use Remover esta faixa.')
           : t('Não consegui gravar a resposta. Tente de novo.'),
       );
       setBusy(false);
@@ -140,8 +140,8 @@ export function NewRouterDialog({
   );
 
   return (
-    <Modal label={t('Roteador novo neste local')} onClose={onClose} width={520}>
-      <h2 className="text-[17px] font-semibold text-[#1D1D1F]">{t('Roteador novo neste local')}</h2>
+    <Modal label={t('Roteador novo nesta rede')} onClose={onClose} width={520}>
+      <h2 className="text-[17px] font-semibold text-[#1D1D1F]">{t('Roteador novo nesta rede')}</h2>
       <p className="mt-1 text-[12.5px] text-[#1D1D1F]">
         {routerDetail(router, t)}
         {' · '}
@@ -151,7 +151,7 @@ export function NewRouterDialog({
       {routerSeenBy(router, t) && <p className="text-[11.5px] text-[#6E6E73]">{routerSeenBy(router, t)}</p>}
       <p className="mt-2 text-[12.5px] leading-snug text-[#6E6E73]">
         {t(
-          'O agente encontrou um roteador que este local ainda não conhecia. Ele já aparece na lista. Diga o que ele é, para o histórico dos aparelhos não ficar dividido em dois.',
+          'O agente encontrou um roteador que esta rede ainda não conhecia. Ele já aparece na lista. Diga o que ele é, para o histórico dos aparelhos não ficar dividido em dois.',
         )}
       </p>
       <div className="mt-4 space-y-2">
@@ -177,11 +177,11 @@ export function NewRouterDialog({
         )}
         {option(
           'other',
-          t('É de outro local'),
-          t('O roteador vai com os aparelhos e o histórico. O agente que o enxerga continua neste local e passa a atender os dois.'),
+          t('É de outra rede'),
+          t('O roteador vai com os aparelhos e o histórico. O agente que o enxerga continua nesta rede e passa a atender as duas.'),
           sites.length === 0,
           choice === 'other' && (
-            <select aria-label={t('Local de destino')} className={select} value={dest} onChange={(e) => setDest(e.target.value)}>
+            <select aria-label={t('Rede de destino')} className={select} value={dest} onChange={(e) => setDest(e.target.value)}>
               {sites.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}

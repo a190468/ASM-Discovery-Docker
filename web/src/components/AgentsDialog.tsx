@@ -66,7 +66,7 @@ function Code({ text }: { text: string }) {
 }
 
 /**
- * Agentes deste local (Marco 2): lista os agentes da rede, gera o convite de
+ * Agentes desta rede (Marco 2): lista os agentes da rede, gera o convite de
  * uso único para ligar um agente remoto e remove agentes. Só o admin da rede
  * abre esta janela (network.manage).
  */
@@ -188,18 +188,18 @@ export function AgentsDialog({
   };
 
   return (
-    <Modal label={t('Agentes deste local')} onClose={onClose} width={620}>
+    <Modal label={t('Agentes desta rede')} onClose={onClose} width={620}>
       <div className="flex items-center gap-4">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#1E7BFF] text-[18px] font-bold text-white">
           {networkName.slice(0, 1).toUpperCase()}
         </span>
         <div className="min-w-0">
           <h2 className="text-[15px] font-bold text-[#1D1D1F]">
-            {t('Agentes deste local')} · <span className="font-normal">{networkName}</span>
+            {t('Agentes desta rede')} · <span className="font-normal">{networkName}</span>
           </h2>
           <p className="text-[12px] text-[#6E6E73]">
             {t(
-              'O agente é o programa que varre a rede do cliente. Cada local precisa de pelo menos um, rodando num computador Linux ligado na rede de lá.',
+              'O agente é o programa que varre a rede do cliente. Cada rede precisa de pelo menos um, rodando num computador Linux ligado nela.',
             )}
           </p>
         </div>
@@ -211,7 +211,7 @@ export function AgentsDialog({
       <div className="mt-1.5 overflow-hidden rounded-[10px] border border-[#D2D2D7] bg-white">
         {agents === null && !loadErr && <p className="px-3 py-2 text-[12.5px] text-[#6E6E73]">…</p>}
         {agents?.length === 0 && (
-          <p className="px-3 py-2 text-[12.5px] text-[#6E6E73]">{t('Nenhum agente neste local ainda. Use Adicionar agente.')}</p>
+          <p className="px-3 py-2 text-[12.5px] text-[#6E6E73]">{t('Nenhum agente nesta rede ainda. Use Adicionar agente.')}</p>
         )}
         {agents?.map((a) => (
           <div key={a.id} className="flex items-center gap-3 border-b border-[#E5E5EA] px-3 py-2 last:border-b-0">
@@ -241,7 +241,7 @@ export function AgentsDialog({
               )}
               {a.network_id && a.network_id !== networkId && (
                 <div className="text-[11.5px] text-[#8A5A00]">
-                  {t('Pareado em outro local. Atende este porque enxerga um roteador que foi movido para cá.')}
+                  {t('Pareado em outra rede. Atende esta porque enxerga um roteador que foi movido para cá.')}
                 </div>
               )}
             </div>
@@ -270,7 +270,7 @@ export function AgentsDialog({
       {removing && (
         <p className="mt-2 rounded-md bg-[#FFF4E5] px-3 py-2 text-[12px] text-[#8A4B00]">
           {t(
-            'Remover o agente faz ele parar de enviar dados para este servidor na hora. Os aparelhos e o histórico do local ficam. Para ele voltar, é preciso um convite novo e apagar o volume de dados do agente no computador do cliente.',
+            'Remover o agente faz ele parar de enviar dados para este servidor na hora. Os aparelhos e o histórico da rede ficam. Para ele voltar, é preciso um convite novo e apagar o volume de dados do agente no computador do cliente.',
           )}
         </p>
       )}
@@ -317,7 +317,7 @@ export function AgentsDialog({
           <p className="mt-0.5 text-[11.5px] text-[#6E6E73]">
             {t('Vale uma vez e vence em ')}
             {when(issued.expires_at, pt)}
-            {t('. Quem tiver este texto consegue ligar um agente neste local até ele ser usado, então mande só para quem vai instalar.')}
+            {t('. Quem tiver este texto consegue ligar um agente nesta rede até ele ser usado, então mande só para quem vai instalar.')}
           </p>
           <ol className="mt-3 list-decimal space-y-3 pl-5 text-[12.5px] text-[#1D1D1F]">
             <li>

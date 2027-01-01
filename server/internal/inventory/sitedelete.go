@@ -126,20 +126,29 @@ func (e *Engine) DeleteSite(ctx context.Context, userID, networkID, name string)
 			SELECT id, revoked_at FROM agents WHERE network_id = ?`, networkID); err != nil {
 			return err
 		}
-		for _, q := range siteDeletes {
-			res, err := tx.ExecContext(ctx, q, networkID)
-			if err != nil {
-				return fmt.Errorf("%.60s: %w", q, err)
-			}
-			if strings.HasPrefix(q, `DELETE FROM device_history `) {
-				if out.Events, err = res.RowsAffected(); err != nil {
-					return err
-				}
-			}
+		if out.Events, err = deleteNetworkRows(ctx, tx, networkID); err != nil {
+			return err
 		}
 		return nil
 	})
 	return out, err
+}
+
+// deleteNetworkRows roda siteDeletes e devolve quantas linhas de histórico saíram.
+func deleteNetworkRows(ctx context.Context, tx *sql.Tx, networkID string) (int64, error) {
+	var events int64
+	for _, q := range siteDeletes {
+		res, err := tx.ExecContext(ctx, q, networkID)
+		if err != nil {
+			return 0, fmt.Errorf("%.60s: %w", q, err)
+		}
+		if strings.HasPrefix(q, `DELETE FROM device_history `) {
+			if events, err = res.RowsAffected(); err != nil {
+				return 0, err
+			}
+		}
+	}
+	return events, nil
 }
 
 // keepMergedElsewhere preserva o histórico de outra rede. Um registro daqui

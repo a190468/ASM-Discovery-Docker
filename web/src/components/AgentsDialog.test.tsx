@@ -88,10 +88,10 @@ describe('AgentsDialog', () => {
     const { calls, api } = setup();
     view(api);
     fireEvent.click(await screen.findByRole('button', { name: 'Remover…' }));
-    expect(screen.getByText(/Os aparelhos e o histórico do local ficam/)).toBeTruthy();
+    expect(screen.getByText(/Os aparelhos e o histórico da rede ficam/)).toBeTruthy();
     expect(calls.some((c) => c.url.endsWith('/revoke'))).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Remover' }));
-    await waitFor(() => expect(screen.getByText(/Nenhum agente neste local ainda/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Nenhum agente nesta rede ainda/)).toBeTruthy());
     expect(calls.filter((c) => c.url.endsWith('/agents/agt_1/revoke'))).toHaveLength(1);
   });
 

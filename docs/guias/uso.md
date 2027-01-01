@@ -30,7 +30,7 @@ quando está online, laranja com "offline desde HH:MM" quando parou de falar com
 
 | Item | O que faz |
 | :--- | :--- |
-| Seletor de rede | Troca o local que você está vendo. Só aparecem as redes em que você tem acesso |
+| Seletor de rede | Troca a rede que você está vendo. Só aparecem as redes em que você tem acesso |
 | **Varrer agora** | Pede ao agente uma varredura na hora. Depois dela as portas são sondadas sozinhas |
 | Chave + "10 min" | Liga ou desliga a varredura automática. O intervalo muda em Ajustes |
 | Busca | Filtra por qualquer palavra: nome, tipo, IP, MAC, fabricante, cômodo, responsável |
@@ -73,26 +73,27 @@ Quando dois registros parecem ser a mesma máquina, o app sugere juntar em **Apa
 autorizados**, na seção *Parece a mesma máquina (duas placas de rede)*. Confira os IPs na própria
 máquina antes de aceitar: depois de juntar, não dá para separar.
 
-## 3. Locais (redes)
+## 3. Redes
 
 ![Menu do seletor de rede](img/03-seletor-de-rede.jpg)
 
 Clique no seletor de rede para:
 
-- trocar de local (a bolinha mostra se o agente dali está online). O ASM guarda a sua escolha
+- trocar de rede (a bolinha mostra se o agente dali está online). O ASM guarda a sua escolha
   e abre nela da próxima vez, também em outro navegador. Se ao entrar o agente estiver em
   outra rede já cadastrada, a tela pergunta se você quer mudar para ela; **Continuar nesta**
   mantém a que você estava vendo;
-- **Gerenciar locais…**: criar, arquivar, [excluir](#excluir-uma-rede), ver os roteadores de cada local e mover um
-  roteador de local;
-- **Renomear esta rede…** e **Agentes deste local…** (só administrador do local). O passo a
+- **Gerenciar redes…**: abre a janela **Redes**, com a lista à esquerda e as faixas da rede
+  escolhida à direita. **Dados da rede** guarda nome, contato, endereço e notas. Em **Mais**
+  ficam renomear, exportar, arquivar e [excluir](#excluir-uma-rede);
+- **Renomear esta rede…** e **Agentes desta rede…** (só administrador da rede). O passo a
   passo do agente adicional está no [Guia de instalação](instalacao.md#4-agente-adicional-em-outro-computador).
 
 Uma rede **sem agente** (visitada ou importada) aparece como **Rede só para consulta**: o ASM não
 varre ali, mas histórico, riscos e relatórios continuam disponíveis.
 
 Quando um agente encontra um roteador que o servidor ainda não conhece, aparece o aviso
-**Roteador novo neste local**: confirme ou mova para o local certo.
+**Roteador novo nesta rede**: confirme ou mova para a rede certa.
 
 ### Levar uma rede de um servidor para outro
 
@@ -101,22 +102,23 @@ ficou no cliente) e você quer ver tudo na sua. Os dois servidores não precisam
 
 1. **Nos dois servidores**, confira se a versão tem os botões abaixo. Se não tiver, atualize
    como no [Guia técnico](tecnico.md#2-atualizar); os dados já coletados ficam.
-2. **No servidor de origem:** seletor de rede > **Gerenciar locais…**, escolha a rede e clique
-   em **Exportar rede… > Baixar arquivo** (só administrador do local).
+2. **No servidor de origem:** seletor de rede > **Gerenciar redes…**, escolha a rede e clique
+   em **Mais > Exportar… > Baixar arquivo** (só administrador da rede).
    Faça isso ainda no local visitado: um agente ligado em outra rede varre essa rede e a grava
    na mesma instalação. Se for exportar depois, desligue **Repetir a cada 10 min** antes de sair.
-3. **No seu servidor:** seletor de rede > **Gerenciar locais… > Importar rede…**, escolha o
-   arquivo `.asmrede` e clique em **Importar** (só o dono do servidor).
+3. **No seu servidor:** seletor de rede > **Gerenciar redes… > Importar…**, escolha o
+   arquivo `.asmrede` e clique em **Importar** (só o dono do servidor). Se o arquivo trouxer
+   mais de uma faixa, desmarque o que não é daquele lugar, como a rede da sua casa.
 
-A rede entra como um **local novo**, com aparelhos, nomes, notas, portas, histórico, riscos,
+Ela entra como uma **rede nova**, com aparelhos, nomes, notas, portas, histórico, riscos,
 autorizados, indicadores e relatórios do Guia. Não vão usuários, senhas, chave da IA, auditoria
 nem a autorização para consultar o Shodan, que você dá de novo se quiser.
 
-- **É uma foto.** O que mudar na origem depois não aparece aqui. Importar de novo cria outro
-  local; arquive ou exclua o antigo.
+- **É uma foto.** O que mudar na origem depois não aparece aqui. Importar de novo cria outra
+  rede; arquive ou exclua a antiga.
 - **Os aparelhos aparecem com o selo DESCONHECIDO**, porque nenhum agente daqui os vê, e o
   filtro *Online* fica em zero. Os cartões do topo mostram os números da última varredura feita lá.
-- **Para continuar ao vivo**, instale um agente naquela rede e ligue-o a este local
+- **Para continuar ao vivo**, instale um agente naquela rede e ligue-o a esta rede
   ([Agente adicional](instalacao.md#4-agente-adicional-em-outro-computador)). Ele reconhece o
   roteador e segue o histórico importado.
 - **O arquivo não tem senha** e mostra os aparelhos e as falhas da rede do cliente. Trate como
@@ -128,19 +130,26 @@ nem a autorização para consultar o Shodan, que você dá de novo se quiser.
 **Excluir** apaga do servidor, para sempre, os roteadores, os aparelhos, o histórico, os riscos, os
 autorizados, os indicadores e os relatórios do Guia daquela rede. Só o dono do servidor exclui.
 
-1. Seletor de rede > **Gerenciar locais…**, escolha a rede e clique em **Excluir rede…**.
+1. Seletor de rede > **Gerenciar redes…**, escolha a rede e clique em **Mais > Excluir rede…**.
 2. Se houver qualquer dúvida, clique em **Exportar antes…** e guarde o arquivo. Com ele,
-   **Importar rede…** traz a rede de volta.
+   **Importar…** traz a rede de volta.
 3. Digite o nome da rede e clique em **Excluir para sempre**.
 
 As outras redes não mudam, mesmo que tenham aparelhos com os mesmos IPs. Ficam a Auditoria e o valor
 já gasto com a IA, sem o nome do aparelho. Não dá para excluir a **rede principal**, criada na
-instalação (arquive), nem uma rede com **agente ligado** (remova o agente antes, em *Agentes deste
-local…*). As cópias de segurança feitas antes continuam com os dados.
+instalação (arquive), nem uma rede com **agente ligado** (remova o agente antes, em *Agentes desta
+rede…*). As cópias de segurança feitas antes continuam com os dados.
 
-**Para apagar só um dos roteadores de uma rede** (por exemplo, a rede da sua casa que veio junto num
-arquivo importado): crie um local com **+ Nova rede**, use **Mover…** no roteador que não deveria
-estar ali, escolha o local novo, confira se os aparelhos certos foram para ele e exclua esse local.
+### Remover só uma faixa
+
+Use quando uma rede tem uma faixa que não é dela, como a rede da sua casa que veio junto num
+arquivo importado. Em **Gerenciar redes…**, escolha a rede e clique em **Remover esta faixa…** na
+linha certa (só o dono do servidor). Saem, para sempre, os aparelhos daquela faixa com nomes,
+histórico e riscos. O resto da rede e as outras redes não mudam. Os indicadores e relatórios já
+gravados e os eventos da rede ficam como estavam.
+
+A faixa marcada **em uso** foi vista na última varredura de um agente e não pode ser removida:
+ela voltaria na varredura seguinte.
 
 ## 4. Histórico e edição de um aparelho
 
@@ -323,15 +332,15 @@ papel pode fazer no [Guia técnico](tecnico.md#4-usuários-e-senhas).
 ![Auditoria](img/23-auditoria.jpg)
 
 **Auditoria** (dono e administradores): quem fez o quê, quando e de onde: logins, varreduras,
-aprovações, convites de agente, envios para a Anthropic. Filtre por local, ação, pessoa e
-período; **Exportar CSV** baixa o resultado. Cada administrador vê só os locais que
+aprovações, convites de agente, envios para a Anthropic. Filtre por rede, ação, pessoa e
+período; **Exportar CSV** baixa o resultado. Cada administrador vê só as redes que
 administra.
 
 ---
 
 ## 15. Roteiro de um atendimento típico
 
-1. Escolha o local no seletor de rede e confira que o agente está **online**.
+1. Escolha a rede no seletor de rede e confira que o agente está **online**.
 2. **Varrer agora** e espere a sondagem terminar (log da sessão).
 3. **Comparar com DHCP** com a lista do roteador.
 4. Dê nome e responsável aos aparelhos importantes (duplo clique > Editar informações).

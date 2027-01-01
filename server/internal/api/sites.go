@@ -138,8 +138,60 @@ func (a *app) exportSite(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data)
 }
 
-// importSite: POST /api/sites/import?name=...&duplicate=1 com o arquivo no
-// corpo. Cria um local novo; só o owner, como em createSite.
+// readNetworkFile lê o arquivo inteiro antes da transação: o banco tem uma
+// conexão só. Escreve o erro e devolve false se não deu.
+func readNetworkFile(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxNetworkImport))
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		writeError(w, http.StatusRequestEntityTooLarge, "file_too_large")
+		return nil, false
+	case err != nil:
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return nil, false
+	}
+	return data, true
+}
+
+// badNetworkFile responde 422 quando o problema é o arquivo.
+func (a *app) badNetworkFile(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, inventory.ErrNewerExport):
+		writeError(w, http.StatusUnprocessableEntity, "newer_file")
+	case errors.Is(err, inventory.ErrBadExport):
+		a.o.Logger.Warn("importar rede", "err", err)
+		writeError(w, http.StatusUnprocessableEntity, "bad_file")
+	default:
+		return false
+	}
+	return true
+}
+
+// previewImport: POST /api/sites/import/preview com o arquivo no corpo. Diz
+// quais faixas vieram, para escolher as que entram. Não grava nada.
+func (a *app) previewImport(w http.ResponseWriter, r *http.Request) {
+	if !principalFrom(r.Context()).IsOwner {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	data, ok := readNetworkFile(w, r)
+	if !ok {
+		return
+	}
+	out, err := inventory.PreviewImport(bytes.NewReader(data))
+	if a.badNetworkFile(w, err) {
+		return
+	}
+	if err != nil {
+		a.internal(w, "ler arquivo de rede", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// importSite: POST /api/sites/import?name=...&duplicate=1&router=... com o
+// arquivo no corpo. router repete, um por faixa escolhida; sem ele, todas. Cria um local novo; só o owner, como em createSite.
 func (a *app) importSite(w http.ResponseWriter, r *http.Request) {
 	p := principalFrom(r.Context())
 	if !p.IsOwner {
@@ -154,30 +206,21 @@ func (a *app) importSite(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// O arquivo inteiro antes da transação: o banco tem uma conexão só.
-	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxNetworkImport))
-	var tooBig *http.MaxBytesError
-	switch {
-	case errors.As(err, &tooBig):
-		writeError(w, http.StatusRequestEntityTooLarge, "file_too_large")
-		return
-	case err != nil:
-		writeError(w, http.StatusBadRequest, "bad_request")
+	data, ok := readNetworkFile(w, r)
+	if !ok {
 		return
 	}
-	res, err := a.o.Inventory.ImportNetwork(r.Context(), bytes.NewReader(data), name, r.URL.Query().Get("duplicate") == "1")
+	res, err := a.o.Inventory.ImportNetwork(r.Context(), bytes.NewReader(data), name, r.URL.Query().Get("duplicate") == "1", r.URL.Query()["router"]...)
 	var already *inventory.AlreadyImportedError
 	switch {
 	case errors.As(err, &already):
 		// O owner tem papel em todos os locais: pode ver o nome.
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "already_imported", "id": already.ID, "name": already.Name})
 		return
-	case errors.Is(err, inventory.ErrNewerExport):
-		writeError(w, http.StatusUnprocessableEntity, "newer_file")
+	case errors.Is(err, inventory.ErrNoRouters):
+		writeError(w, http.StatusBadRequest, "no_routers")
 		return
-	case errors.Is(err, inventory.ErrBadExport):
-		a.o.Logger.Warn("importar rede", "err", err)
-		writeError(w, http.StatusUnprocessableEntity, "bad_file")
+	case a.badNetworkFile(w, err):
 		return
 	case err != nil:
 		a.internal(w, "importar rede", err)
@@ -317,6 +360,39 @@ func (a *app) deleteSite(w http.ResponseWriter, r *http.Request) {
 	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: id, Action: "network.deleted",
 		TargetType: "network", TargetID: id, SourceIP: a.clientIP(r),
 		Detail: map[string]any{"name": res.Name, "routers": res.Routers, "devices": res.Devices, "events": res.Events}}); err != nil {
+		a.internal(w, "auditoria", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// deleteRouter: POST /api/sites/{id}/routers/{rid}/delete remove uma faixa da
+// rede de vez, com os aparelhos dela. Só o owner, como em deleteSite.
+func (a *app) deleteRouter(w http.ResponseWriter, r *http.Request) {
+	p := principalFrom(r.Context())
+	if _, ok := a.siteRole(w, r); !ok {
+		return
+	}
+	if !p.IsOwner {
+		writeError(w, http.StatusForbidden, "forbidden")
+		return
+	}
+	id, rid := r.PathValue("id"), r.PathValue("rid")
+	res, err := a.o.Inventory.DeleteRouter(r.Context(), id, rid)
+	switch {
+	case errors.Is(err, inventory.ErrRouterNotFound):
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	case errors.Is(err, inventory.ErrRouterInUse):
+		writeError(w, http.StatusConflict, "router_in_use")
+		return
+	case err != nil:
+		a.internal(w, "remover faixa", err)
+		return
+	}
+	if err := a.o.Auth.Audit(r.Context(), authz.Entry{ActorUserID: p.ID, NetworkID: id, Action: "router.deleted",
+		TargetType: "router", TargetID: rid, SourceIP: a.clientIP(r),
+		Detail: map[string]any{"name": res.Name, "devices": res.Devices, "events": res.Events}}); err != nil {
 		a.internal(w, "auditoria", err)
 		return
 	}

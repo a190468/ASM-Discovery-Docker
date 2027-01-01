@@ -13,7 +13,7 @@ Rode tudo dentro da pasta do projeto.
 
 | Quando | O quê | Como |
 | :--- | :--- | :--- |
-| Toda semana | Ver se os agentes estão online | Seletor de rede > **Gerenciar locais…** (bolinha verde em cada local) |
+| Toda semana | Ver se os agentes estão online | Seletor de rede > **Gerenciar redes…** (bolinha verde em cada local) |
 | Toda semana | Ver se há atualização | `git fetch && git log --oneline HEAD..origin/main` |
 | Todo dia (automático) | Backup do volume do servidor | Seção 3, num `cron` |
 | Todo mês | Conferir o espaço em disco | `docker system df` e `df -h` |
@@ -148,9 +148,9 @@ Os agentes reconectam sozinhos, porque a CA e a chave são as mesmas.
 
 ## 6. Agentes
 
-- **Ver todos:** seletor de rede > **Gerenciar locais…**; os de um local, em **Agentes deste
-  local…**.
-- **Tirar um agente:** **Remover…** em Agentes deste local. Ele para de conectar na hora; os
+- **Ver todos:** seletor de rede > **Gerenciar redes…**; os de uma rede, em **Agentes desta
+  rede…**.
+- **Tirar um agente:** **Remover…** em Agentes desta rede. Ele para de conectar na hora; os
   aparelhos e o histórico ficam. No host do agente: `docker compose -f docker-compose.agent.yml down -v`.
 - **Parear de novo** (servidor reinstalado sem backup, agente removido): no host do agente,
   `docker compose -f docker-compose.agent.yml down -v`, gere um convite novo e suba de novo.
@@ -166,7 +166,7 @@ Os agentes reconectam sozinhos, porque a CA e a chave são as mesmas.
 - **Ligar o Scan ativo num local:** `active_scan_enabled: true` na política daquele agente.
   Só com autorização escrita do cliente: o Scan ativo conversa com os serviços dos aparelhos.
 - **Agente desatualizado:** quando um agente está numa versão anterior à do servidor, aparece
-  a faixa **Agente desatualizado** e o selo *desatualizado* em Agentes deste local, com o
+  a faixa **Agente desatualizado** e o selo *desatualizado* em Agentes desta rede, com o
   comando de atualização. Atualize como na seção 2.
 - **Várias VLANs:** veja [Instalação §4.5](instalacao.md#45-várias-vlans-com-um-agente-só).
 - **Intervalo da varredura:** engrenagem > **Ajustes** > **Parâmetros** (padrão 10 min, de
@@ -249,7 +249,7 @@ dias. **Relatar um problema** (inseto) junta a versão e o contato de suporte.
 | :--- | :--- | :--- |
 | Log do agente: `connection refused` ou tempo esgotado | Porta 8443 fechada ou só em loopback | No standalone, `ASM_AGENT_BIND=0.0.0.0` no `.env` do servidor; libere a 8443 no firewall. Teste com `nc -zv <servidor> 8443` |
 | Log do agente: erro de pin ou de certificado | Proxy abrindo o TLS no meio, ou servidor reinstalado | Passagem TCP no proxy; se o servidor mudou, `down -v` no agente e convite novo |
-| Convite recusado | Convite vencido, já usado ou cancelado | Gere outro em Agentes deste local |
+| Convite recusado | Convite vencido, já usado ou cancelado | Gere outro em Agentes desta rede |
 | Agente removido tenta voltar (403) | Foi removido na interface | `down -v` no agente e convite novo |
 | "Falta configurar o endereço deste servidor" ao gerar convite | Sem `ASM_TLS_SANS` nem `ASM_AGENT_PUBLIC_URL` | Preencha no `.env` do servidor e suba de novo |
 | Agente nem sobe; log fala da política | Campo escrito errado no `policy.yaml` | Corrija o campo citado no log |

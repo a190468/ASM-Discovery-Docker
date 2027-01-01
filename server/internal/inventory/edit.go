@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 )
 
@@ -26,6 +27,8 @@ type EditInput struct {
 	Leak *string
 	// LeakData: que dados são. Sem Leak, é apagado.
 	LeakData *string
+	// Favorite: a estrela da lista. Não gera evento no histórico do aparelho.
+	Favorite *bool
 }
 
 // Criticidade do aparelho para a empresa (devices.criticality e devices.leak).
@@ -54,10 +57,11 @@ func (e *Engine) EditDevice(ctx context.Context, deviceID string, in EditInput) 
 	changes := map[string]FieldChange{}
 	err := e.db.Tx(ctx, func(tx *sql.Tx) error {
 		var name, typ, room, owner, purchase, notes, crit, impact, leak, leakData string
+		var favorite bool
 		err := tx.QueryRowContext(ctx, `SELECT COALESCE(custom_name,''), COALESCE(custom_type,''), COALESCE(room,''),
 			COALESCE(owner,''), COALESCE(purchase_ym,''), COALESCE(notes,''), COALESCE(criticality,''), COALESCE(impact,''),
-			COALESCE(leak,''), COALESCE(leak_data,'')
-			FROM devices WHERE id = ? AND merged_into IS NULL`, deviceID).Scan(&name, &typ, &room, &owner, &purchase, &notes, &crit, &impact, &leak, &leakData)
+			COALESCE(leak,''), COALESCE(leak_data,''), is_favorite
+			FROM devices WHERE id = ? AND merged_into IS NULL`, deviceID).Scan(&name, &typ, &room, &owner, &purchase, &notes, &crit, &impact, &leak, &leakData, &favorite)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -92,6 +96,12 @@ func (e *Engine) EditDevice(ctx context.Context, deviceID string, in EditInput) 
 				return err
 			}
 			changes[f.key] = FieldChange{From: f.old, To: strings.TrimSpace(*f.v)}
+		}
+		if in.Favorite != nil && *in.Favorite != favorite {
+			if _, err := tx.ExecContext(ctx, `UPDATE devices SET is_favorite = ? WHERE id = ?`, *in.Favorite, deviceID); err != nil {
+				return err
+			}
+			changes["favorite"] = FieldChange{From: strconv.FormatBool(favorite), To: strconv.FormatBool(*in.Favorite)}
 		}
 		return nil
 	})

@@ -531,6 +531,21 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     }
   }
 
+  // A estrela muda na hora e volta atrás se o servidor recusar.
+  async function setFavorite(id: string, favorite: boolean) {
+    const show = (v: boolean) => setDevices((ds) => ds.map((d) => (d.id === id ? { ...d, favorite: v } : d)));
+    setNotice(null);
+    show(favorite);
+    try {
+      await api.setFavorite(id, favorite);
+      await load();
+    } catch (err) {
+      show(!favorite);
+      if (err instanceof ApiError && err.status === 401) onLogout();
+      else setNotice(t('Não consegui mudar o favorito. Tente de novo.'));
+    }
+  }
+
   const canAudit = me.user.is_owner || me.networks.some((n) => n.role === 'admin');
   const titles: Record<View, string> = {
     aparelhos: t('Aparelhos'),
@@ -827,6 +842,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
                   setSelected(id);
                   setView('historico');
                 }}
+                onFavorite={network.can.includes('scan.run') ? (id, on) => void setFavorite(id, on) : undefined}
                 emptyText={
                   devices.length === 0 ? t('Nenhum aparelho ainda. Clique em Varrer agora.') : t('Nenhum aparelho bate com a busca.')
                 }

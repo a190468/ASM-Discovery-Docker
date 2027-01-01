@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,6 +27,16 @@ type fakeSink struct {
 	offline   []string
 	progress  []proto.ProbeProgress
 	activity  int
+	seen      []string
+}
+
+func (s *fakeSink) AgentNetworksSeen(_ context.Context, _ string, nets []proto.LocalNetwork) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, n := range nets {
+		s.seen = append(s.seen, n.Key)
+	}
+	return nil
 }
 
 func (s *fakeSink) AgentActivity(context.Context, string) {
@@ -306,5 +317,26 @@ func TestRevokedAgentIsRefused(t *testing.T) {
 	}
 	if _, resp, err := e.dial(t, cert); err == nil || resp == nil || resp.StatusCode != 403 {
 		t.Fatalf("agente removido deveria receber 403 no WebSocket: %v %v", resp, err)
+	}
+}
+
+// As redes do HEARTBEAT chegam ao Sink ao conectar e quando mudam.
+func TestHeartbeatNetworks(t *testing.T) {
+	sink := newFakeSink()
+	e := newEnv(t, func(o *Options) { o.Sink = sink })
+	_, conn := connect(t, e)
+	hb := proto.Heartbeat{Networks: []proto.LocalNetwork{{Key: "a", Interface: "eth0"}}}
+	send(t, conn, proto.TypeHeartbeat, hb)
+	send(t, conn, proto.TypeHeartbeat, hb) // igual: sem aviso
+	hb.Networks = []proto.LocalNetwork{{Key: "b", Interface: "eth0"}}
+	send(t, conn, proto.TypeHeartbeat, hb)
+	waitFor(t, func() bool { return sink.get(func(s *fakeSink) int { return len(s.seen) }) >= 2 })
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	if strings.Join(sink.seen, " ") != "a b" {
+		t.Fatalf("redes = %v", sink.seen)
+	}
+	if l := e.hub.List(); len(l) != 1 || len(l[0].Networks) != 1 || l[0].Networks[0].Key != "b" {
+		t.Fatalf("info = %+v", l)
 	}
 }

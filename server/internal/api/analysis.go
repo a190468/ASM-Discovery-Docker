@@ -79,6 +79,9 @@ func (a *app) startAnalysis(w http.ResponseWriter, r *http.Request) {
 	if !readBody(w, r, &req) {
 		return
 	}
+	if !a.aiAllowed(w, r, id) {
+		return
+	}
 	devs, err := a.o.Inventory.Devices(r.Context(), net)
 	if err != nil {
 		a.internal(w, "aparelhos", err)
@@ -153,6 +156,9 @@ func (a *app) sendAnalysis(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	if !a.aiAllowed(w, r, cur.DeviceID) {
 		return
 	}
 	v, err := a.o.Analyzer.Send(r.Context(), sid, p.ID, p.IsOwner, req.Level, req.Text)

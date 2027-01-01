@@ -36,6 +36,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -53,6 +54,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/agent/internal/prober"
 	"github.com/a190468/asm-discovery-docker/agent/internal/risk"
 	"github.com/a190468/asm-discovery-docker/agent/internal/router"
+	"github.com/a190468/asm-discovery-docker/agent/internal/scanauth"
 	"github.com/a190468/asm-discovery-docker/agent/internal/scheduler"
 	"github.com/a190468/asm-discovery-docker/agent/internal/transport"
 	"github.com/a190468/asm-discovery-docker/proto"
@@ -152,7 +154,29 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	if eff.AutoScanPaused, err = pause.Load(); err != nil {
 		logger.Warn("ler a escolha da varredura automática", "err", err)
 	}
-	g, err := guard.New(guard.Options{Keys: keys, AgentID: id.AgentID, Local: eff, HostAddrs: local.HostAddrs})
+	// Nenhuma rede é varrida antes de alguém autorizar na interface.
+	gate, err := scanauth.Open(scanauth.Options{Dir: cfg.DataDir, Logger: logger,
+		Detect: detectNetworks(local, func() []string {
+			addrs, err := local.HostAddrs()
+			if err != nil {
+				return nil
+			}
+			return eff.DefaultTargets(addrs)
+		})})
+	if err != nil {
+		return err
+	}
+	tracker := &scheduler.Tracker{}
+	g, err := guard.New(guard.Options{Keys: keys, AgentID: id.AgentID, Local: eff, HostAddrs: local.HostAddrs, Gate: gate,
+		OnPolicy: func(p *proto.Policy) {
+			gained, err := gate.Apply(p.ScanAuth)
+			if err != nil {
+				logger.Warn("gravar as redes autorizadas", "err", err)
+			}
+			if gained && !p.AutoScanPaused {
+				tracker.RunNow()
+			}
+		}})
 	if err != nil {
 		return err
 	}
@@ -182,16 +206,17 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 	}
 	logger.Info("catálogo de portas carregado", "version", catalog.Version, "tcp", len(catalog.TCP), "udp", len(catalog.UDP))
 	routerChecker := router.New(router.Options{Logger: logger})
-	runner := &commands.Runner{Scanner: collector, Prober: portProber, Policy: g.Effective,
+	runner := &commands.Runner{Scanner: collector, AuthChecked: true, Prober: portProber, Policy: g.Effective,
 		Router: routerChecker, Risk: risk.New(risk.Options{}), PublicIP: routerChecker.PublicIP,
 		Isolation: &isolation.Tester{Net: isolation.SystemNet{}}, Active: &active.Checker{}}
 	// O Tracker envolve o Runner: comandos do servidor e varreduras automáticas
 	// contam como atividade do agente.
-	tracker := &scheduler.Tracker{Exec: runner, OnPolicy: func(p *proto.Policy) {
+	tracker.Exec = runner
+	tracker.OnPolicy = func(p *proto.Policy) {
 		if err := pause.Save(p.AutoScanPaused); err != nil {
 			logger.Warn("gravar a escolha da varredura automática", "err", err)
 		}
-	}}
+	}
 
 	tlsCfg, err := transport.TLSConfig(cfg.ServerCAFile, cfg.ServerPin, nil)
 	if err != nil {
@@ -216,7 +241,9 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 			st := tracker.Status()
 			return st.Activity, st.NextScanAt, st.Interval, st.Paused
 		},
+		Networks: gate.Networks,
 	})
+	go gate.Watch(ctx, func() { client.SendStatus(ctx) })
 	runner.Progress = func(p proto.ProbeProgress) { client.Notify(ctx, proto.TypeProbeProgress, p) }
 	tracker.OnChange = func(scheduler.Status) { client.SendStatus(ctx) }
 	go scheduler.Run(ctx, scheduler.Options{
@@ -231,12 +258,27 @@ func runAgent(ctx context.Context, cfg config.Config, logger *slog.Logger) error
 				logger.Warn("varredura automática: listar interfaces", "err", err)
 				return nil
 			}
-			return g.Effective().DefaultTargets(addrs)
+			return gate.Filter(g.Effective().DefaultTargets(addrs))
 		},
 		Emit:   client.Emit,
 		Logger: logger,
 	})
 	return client.Run(ctx)
+}
+
+// detectNetworks reconhece as redes do host que a política local deixa varrer.
+func detectNetworks(local guard.LocalPolicy, targets func() []string) func(context.Context) ([]proto.LocalNetwork, error) {
+	sys := discovery.SystemNet{Skip: local.GuestInterfaces, Only: local.ScopeIfaces()}
+	return func(ctx context.Context) ([]proto.LocalNetwork, error) {
+		nets, err := discovery.LocalNetworks(ctx, sys)
+		if err != nil {
+			return nil, err
+		}
+		allowed := targets()
+		return slices.DeleteFunc(nets, func(n proto.LocalNetwork) bool {
+			return !slices.ContainsFunc(allowed, func(t string) bool { return scanauth.Overlaps(n.Subnet, t) })
+		}), nil
+	}
 }
 
 // runScanOnce roda o Discovery Collector uma vez, sem servidor, respeitando a

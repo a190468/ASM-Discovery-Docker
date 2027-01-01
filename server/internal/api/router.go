@@ -151,6 +151,9 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("POST /api/networks/{id}/agents/{aid}/revoke", a.sameOrigin(a.authed(a.onNetwork(authz.ActionManageNetwork, a.revokeAgent))))
 	mux.HandleFunc("POST /api/networks/{id}/scan", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.runScan))))
 	mux.HandleFunc("POST /api/networks/{id}/probe", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.probeNow))))
+	// Autorização da varredura: perguntada antes da primeira varredura da rede.
+	mux.HandleFunc("GET /api/networks/{id}/scan-auth", a.authed(a.onNetwork(authz.ActionViewNetwork, a.scanAuth)))
+	mux.HandleFunc("PUT /api/networks/{id}/scan-auth", a.sameOrigin(a.authed(a.onNetwork(authz.ActionAuthorizeScan, a.setScanAuth))))
 	mux.HandleFunc("GET /api/devices/{id}/history", a.authed(a.history))
 	mux.HandleFunc("GET /api/networks/{id}/router", a.authed(a.onNetwork(authz.ActionViewNetwork, a.routers)))
 	mux.HandleFunc("POST /api/networks/{id}/router/check", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.checkRouter))))

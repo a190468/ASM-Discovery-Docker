@@ -101,7 +101,7 @@ func serve(addr string, ac agentConfig, logger *slog.Logger) error {
 	if vi := vend.Info(); vi.Origin != vendors.OriginEmbedded {
 		logger.Info("fabricantes: usando a base atualizada", "origin", vi.Origin, "date", vi.Date, "prefixes", vi.Prefixes)
 	}
-	engine := inventory.New(db, inventory.Options{Logger: logger, Vendors: vend})
+	engine := inventory.New(db, inventory.Options{Logger: logger, Vendors: vend, RequireScanAuth: true})
 	go purgeLoop(ctx, engine, logger)
 	auth, err := authz.New(db, nil)
 	if err != nil {

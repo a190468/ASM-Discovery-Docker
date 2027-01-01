@@ -142,6 +142,9 @@ export function ActiveScanDialog({
       blockerText =
         t('O Scan ativo está desligado no agente ') + agentName + t('. É uma trava do cliente, e o servidor não consegue ligá-la.');
       break;
+    case 'ai_not_authorized':
+      blockerText = t('Quem autorizou a varredura desta rede não autorizou enviar dados à Anthropic. Para mudar, abra Autorizar varredura no menu.');
+      break;
     case 'ai_off':
       blockerText = t(
         'O scan ativo usa o Claude para escolher as verificações. Ligue a análise com Claude e informe sua chave da API Anthropic.',

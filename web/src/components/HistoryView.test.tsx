@@ -91,11 +91,24 @@ describe('HistoryView: ficha e edição do aparelho', () => {
     expect(typeField.placeholder).toContain('detectado: ');
     fireEvent.change(screen.getByLabelText('Nome'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('Compra'), { target: { value: '05/2024' } });
+    // "O que para?" só aparece depois de escolher a criticidade.
+    expect(screen.queryByLabelText('O que para?')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: /^Alta/ }));
+    fireEvent.change(screen.getByLabelText('O que para?'), { target: { value: 'as vendas' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(onEdited).toHaveBeenCalled());
     const put = calls.find((c) => c.method === 'PUT');
     expect(put?.url).toBe('/api/devices/d1');
-    expect(put?.body).toEqual({ name: '', type: '', room: 'Quarto', owner: 'Nina', purchase: '05/2024', notes: 'trocou em dez/2026' });
+    expect(put?.body).toEqual({
+      name: '',
+      type: '',
+      room: 'Quarto',
+      owner: 'Nina',
+      purchase: '05/2024',
+      notes: 'trocou em dez/2026',
+      criticality: 'high',
+      impact: 'as vendas',
+    });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 

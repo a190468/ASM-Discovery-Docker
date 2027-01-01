@@ -206,8 +206,18 @@ func TestMergeSuggestionAndMerge(t *testing.T) {
 	if err := te.e.MergeDevices(ctx, "net_outra", MergeInput{From: nw, To: old}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("outra rede: %v", err)
 	}
+	// O antigo não tem criticidade: vem do novo, junto com o impacto.
+	crit, impact := CriticalityHigh, "a contabilidade"
+	if _, err := te.e.EditDevice(ctx, nw, EditInput{Criticality: &crit, Impact: &impact}); err != nil {
+		t.Fatal(err)
+	}
 	if err := te.e.MergeDevices(ctx, DefaultNetwork, MergeInput{From: nw, To: old, Why: sugg[0].Why}); err != nil {
 		t.Fatal(err)
+	}
+	var gotCrit, gotImpact string
+	if err := te.db.QueryRowContext(ctx, `SELECT criticality, impact FROM devices WHERE id = ?`, old).Scan(&gotCrit, &gotImpact); err != nil ||
+		gotCrit != crit || gotImpact != impact {
+		t.Fatalf("criticidade depois da mesclagem: %q %q (%v)", gotCrit, gotImpact, err)
 	}
 	var ip, mac, name, state string
 	_ = te.db.QueryRowContext(ctx, `SELECT current_ip, current_mac, custom_name, presence_state FROM devices WHERE id = ?`, old).

@@ -91,6 +91,8 @@ type Device struct {
 	Owner          string   `json:"owner"`
 	Purchase       string   `json:"purchase"` // AAAA-MM
 	Notes          string   `json:"notes"`
+	Criticality    string   `json:"criticality"` // high | medium | low | "" (não informada)
+	Impact         string   `json:"impact"`      // o que para se o aparelho parar
 	Favorite       bool     `json:"favorite"`
 	IsGateway      bool     `json:"is_gateway"`
 	IsAgent        bool     `json:"is_agent"`
@@ -118,7 +120,8 @@ func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error
 		COALESCE(d.custom_name,''), COALESCE(d.detected_name,''), COALESCE(d.detected_hostname,''), COALESCE(d.detected_netbios,''),
 		COALESCE(d.detected_sources,''), COALESCE(d.detected_services,''),
 		COALESCE(d.custom_type,''), COALESCE(d.detected_type,''), COALESCE(d.detected_model,''), COALESCE(d.vendor,''),
-		COALESCE(d.room,''), COALESCE(d.owner,''), COALESCE(d.purchase_ym,''), COALESCE(d.notes,''), d.is_favorite, d.is_gateway,
+		COALESCE(d.room,''), COALESCE(d.owner,''), COALESCE(d.purchase_ym,''), COALESCE(d.notes,''),
+		COALESCE(d.criticality,''), COALESCE(d.impact,''), d.is_favorite, d.is_gateway,
 		EXISTS (SELECT 1 FROM agent_scopes s WHERE s.router_id = d.router_id AND (s.agent_ip = d.current_ip
 			OR s.agent_ip IN (SELECT c.ip FROM device_cards c WHERE c.device_id = d.id))),
 		d.presence_state, d.last_latency_ms, d.first_seen_at, d.last_seen_at, COALESCE(d.ports_checked_at,'')
@@ -135,7 +138,7 @@ func (e *Engine) Devices(ctx context.Context, networkID string) ([]Device, error
 		var sources, services string
 		if err := rows.Scan(&d.ID, &d.RouterID, &d.IP, &d.MAC, &d.PrivateMAC, &d.CustomName, &d.DetectedName, &d.Hostname,
 			&d.NetBIOS, &sources, &services,
-			&d.CustomType, &d.DetectedType, &d.Model, &d.Vendor, &d.Room, &d.Owner, &d.Purchase, &d.Notes, &d.Favorite, &d.IsGateway, &d.IsAgent,
+			&d.CustomType, &d.DetectedType, &d.Model, &d.Vendor, &d.Room, &d.Owner, &d.Purchase, &d.Notes, &d.Criticality, &d.Impact, &d.Favorite, &d.IsGateway, &d.IsAgent,
 			&d.State, &rtt, &d.FirstSeenAt, &d.LastSeenAt, &d.PortsCheckedAt); err != nil {
 			_ = rows.Close()
 			return nil, err

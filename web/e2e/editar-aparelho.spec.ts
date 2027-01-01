@@ -24,18 +24,29 @@ test('duplo clique abre o histórico com a ficha; Editar grava e campo vazio vol
   await dlg.getByLabel('Responsável').fill('Ana');
   await dlg.getByLabel('Compra').fill('05/2024');
   await dlg.getByLabel('Notas').fill('Trocou de aparelho em dez/2026.');
+  await expect(dlg.getByRole('radio', { name: /^Não informada/ })).toBeChecked();
+  await dlg.getByRole('radio', { name: /^Alta/ }).check();
+  await dlg.getByLabel('O que para?').fill('as vendas no caixa');
   if (shots) await page.screenshot({ path: `${shots}/editar.png` });
   await dlg.getByRole('button', { name: 'Salvar' }).click();
   await expect(dlg).toBeHidden();
   await expect(card).toContainText('Celular da Ana');
   await expect(card).toContainText('05/2024');
   await expect(card).toContainText('Trocou de aparelho em dez/2026.');
+  await expect(page.getByTestId('criticality')).toContainText('Alta');
+  await expect(page.getByTestId('criticality')).toContainText('as vendas no caixa');
   if (shots) await page.screenshot({ path: `${shots}/historico-editado.png` });
+  await page.getByRole('button', { name: /^Aparelhos \d/ }).click();
+  await expect(page.locator('[data-ip="192.168.50.10"]')).toContainText('CRITICIDADE ALTA');
+  if (shots) await page.screenshot({ path: `${shots}/lista.png` });
+  await page.locator('[data-ip="192.168.50.10"]').dblclick();
 
   // Desfaz: campos vazios voltam ao que a varredura detectou.
   await card.getByRole('button', { name: 'Editar informações' }).click();
   for (const f of ['Nome', 'Cômodo', 'Responsável', 'Compra', 'Notas']) await dlg.getByLabel(f).fill('');
+  await dlg.getByRole('radio', { name: /^Não informada/ }).check();
   await dlg.getByRole('button', { name: 'Salvar' }).click();
   await expect(dlg).toBeHidden();
   await expect(card).not.toContainText('Celular da Ana');
+  await expect(page.getByTestId('criticality')).not.toContainText('as vendas');
 });

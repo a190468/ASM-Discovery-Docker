@@ -176,6 +176,14 @@ function Row({
         >
           {name.text}
         </span>
+        {d.criticality === 'high' && (
+          <span
+            className="flex shrink-0 cursor-help"
+            title={t('Se este aparelho parar, a empresa para') + (d.impact ? ` (${d.impact})` : '') + t('. Não quer dizer que ele está com problema.')}
+          >
+            <Badge tone="orange">{t('CRITICIDADE ALTA')}</Badge>
+          </span>
+        )}
         {d.is_gateway && <Badge tone="blue">GATEWAY</Badge>}
         {!!d.same_mac?.length && (
           <span className="flex cursor-help" title={t('Outro aparelho responde com o mesmo endereço MAC. Abra o histórico para ver qual e o que fazer.')}>

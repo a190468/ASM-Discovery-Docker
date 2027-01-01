@@ -17,6 +17,23 @@ type EditInput struct {
 	Owner    *string
 	Purchase *string // AAAA-MM
 	Notes    *string
+	// Criticality: uma das Criticality*; "" = não informada.
+	Criticality *string
+	// Impact: o que para na empresa se o aparelho parar. Sem criticidade, é
+	// apagado.
+	Impact *string
+}
+
+// Criticidade do aparelho para a empresa (devices.criticality).
+const (
+	CriticalityHigh   = "high"
+	CriticalityMedium = "medium"
+	CriticalityLow    = "low"
+)
+
+// ValidCriticality diz se v pode ser gravado; "" = não informada.
+func ValidCriticality(v string) bool {
+	return v == "" || v == CriticalityHigh || v == CriticalityMedium || v == CriticalityLow
 }
 
 // FieldChange é um campo que mudou de fato (para a auditoria).
@@ -32,15 +49,18 @@ func (e *Engine) EditDevice(ctx context.Context, deviceID string, in EditInput) 
 	now := e.nowStr()
 	changes := map[string]FieldChange{}
 	err := e.db.Tx(ctx, func(tx *sql.Tx) error {
-		var name, typ, room, owner, purchase, notes string
+		var name, typ, room, owner, purchase, notes, crit, impact string
 		err := tx.QueryRowContext(ctx, `SELECT COALESCE(custom_name,''), COALESCE(custom_type,''), COALESCE(room,''),
-			COALESCE(owner,''), COALESCE(purchase_ym,''), COALESCE(notes,'')
-			FROM devices WHERE id = ? AND merged_into IS NULL`, deviceID).Scan(&name, &typ, &room, &owner, &purchase, &notes)
+			COALESCE(owner,''), COALESCE(purchase_ym,''), COALESCE(notes,''), COALESCE(criticality,''), COALESCE(impact,'')
+			FROM devices WHERE id = ? AND merged_into IS NULL`, deviceID).Scan(&name, &typ, &room, &owner, &purchase, &notes, &crit, &impact)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
+		}
+		if in.Criticality != nil && *in.Criticality == "" || in.Criticality == nil && crit == "" {
+			in.Impact = new(string)
 		}
 		for _, f := range []struct {
 			key, col, old string
@@ -52,6 +72,8 @@ func (e *Engine) EditDevice(ctx context.Context, deviceID string, in EditInput) 
 			{"owner", "owner", owner, in.Owner},
 			{"purchase", "purchase_ym", purchase, in.Purchase},
 			{"notes", "notes", notes, in.Notes},
+			{"criticality", "criticality", crit, in.Criticality},
+			{"impact", "impact", impact, in.Impact},
 		} {
 			if f.v == nil || strings.TrimSpace(*f.v) == f.old {
 				continue

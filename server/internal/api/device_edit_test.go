@@ -79,6 +79,36 @@ func TestEditDevice(t *testing.T) {
 	}
 }
 
+// Criticidade: só os três níveis ou vazio, e o impacto some junto com ela.
+func TestEditDeviceCriticality(t *testing.T) {
+	env := newAPI(t, true)
+	c := env.login("admin", adminPass)
+	var dev string
+	if err := env.db.QueryRowContext(context.Background(), `SELECT id FROM devices WHERE merged_into IS NULL LIMIT 1`).Scan(&dev); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []struct {
+		body         string
+		code         int
+		crit, impact string
+	}{
+		{`{"impact":"sozinho"}`, http.StatusOK, "", ""},
+		{`{"criticality":"high","impact":" o caixa da loja "}`, http.StatusOK, "high", "o caixa da loja"},
+		{`{"room":"Sala"}`, http.StatusOK, "high", "o caixa da loja"},
+		{`{"criticality":"alta"}`, http.StatusBadRequest, "high", "o caixa da loja"},
+		{`{"criticality":"low","impact":"a\nb"}`, http.StatusBadRequest, "high", "o caixa da loja"},
+		{`{"criticality":"low"}`, http.StatusOK, "low", "o caixa da loja"},
+		{`{"criticality":""}`, http.StatusOK, "", ""},
+	} {
+		if rec := env.do(http.MethodPut, "/api/devices/"+dev, s.body, withCookie(c)); rec.Code != s.code {
+			t.Fatalf("%s: %d %s", s.body, rec.Code, rec.Body)
+		}
+		if d := deviceByID(t, env, c, dev); d.Criticality != s.crit || d.Impact != s.impact {
+			t.Fatalf("%s: criticidade %q, impacto %q", s.body, d.Criticality, d.Impact)
+		}
+	}
+}
+
 // Quem só vê a rede (viewer) não edita.
 func TestEditDeviceViewer(t *testing.T) {
 	env := newAPI(t, true)

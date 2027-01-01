@@ -33,7 +33,7 @@ quando está online, laranja com "offline desde HH:MM" quando parou de falar com
 | Seletor de rede | Troca o local que você está vendo. Só aparecem as redes em que você tem acesso |
 | **Varrer agora** | Pede ao agente uma varredura na hora. Depois dela as portas são sondadas sozinhas |
 | Chave + "10 min" | Liga ou desliga a varredura automática. O intervalo muda em Ajustes |
-| Busca | Filtra por qualquer palavra: nome, tipo, IP, MAC, fabricante, cômodo, responsável |
+| Busca | Filtra por qualquer palavra: nome, tipo, IP, MAC, fabricante, cômodo, responsável, criticidade |
 | Todos / Online / Offline | Filtra pelo estado, com a contagem de cada um |
 | Sino | Eventos das últimas 24 h ou 7 dias |
 | Aa | Fonte e tamanho do texto |
@@ -153,9 +153,23 @@ amarelo. **Exportar CSV…** baixa os eventos do período.
 
 ![Editar aparelho](img/05-editar-aparelho.jpg)
 
-**Editar informações** deixa dar nome, tipo, cômodo, responsável, mês de compra e notas.
+**Editar informações** deixa dar nome, tipo, cômodo, responsável, mês de compra, criticidade e notas.
 Campo vazio volta a mostrar o que a varredura detectou. Cada mudança entra no histórico e na
 auditoria. O nome e o responsável contam no Guia do técnico.
+
+**Criticidade** responde a uma pergunta: *se este aparelho parar, o que acontece na empresa?*
+
+| Nível | Quando escolher | Exemplos |
+| :--- | :--- | :--- |
+| Alta | A empresa para ou deixa de atender os clientes | Roteador principal, servidor do sistema, computador do caixa |
+| Média | Uma pessoa ou um setor para, e o resto continua | Impressora do financeiro, computador de um funcionário |
+| Baixa | O trabalho continua, e o conserto pode esperar alguns dias | TV da recepção, celular de visitante |
+| Não informada | Você ainda não sabe: pergunte a quem usa | |
+
+Em **O que para?**, escreva em poucas palavras o que deixa de funcionar, como "as vendas no
+caixa". O aparelho de criticidade alta ganha o selo **CRITICIDADE ALTA** na lista. O selo não
+quer dizer que ele está com problema: os problemas ficam em Riscos da rede. Para achar os que
+faltam, digite `criticidade não informada` na busca.
 
 ## 5. Sondar portas
 

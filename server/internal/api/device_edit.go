@@ -27,6 +27,9 @@ type editDeviceRequest struct {
 	Owner    *string `json:"owner"`
 	Purchase *string `json:"purchase"`
 	Notes    *string `json:"notes"`
+	// Criticality: high | medium | low; "" volta a "não informada".
+	Criticality *string `json:"criticality"`
+	Impact      *string `json:"impact"`
 }
 
 // normPurchase aceita AAAA-MM ou MM/AAAA e devolve AAAA-MM.
@@ -67,7 +70,7 @@ func (a *app) editDevice(w http.ResponseWriter, r *http.Request) {
 	for _, f := range []struct {
 		key string
 		v   *string
-	}{{"name", req.Name}, {"type", req.Type}, {"room", req.Room}, {"owner", req.Owner}} {
+	}{{"name", req.Name}, {"type", req.Type}, {"room", req.Room}, {"owner", req.Owner}, {"impact", req.Impact}} {
 		if f.v == nil {
 			continue
 		}
@@ -94,8 +97,13 @@ func (a *app) editDevice(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Notes = &v
 	}
+	if req.Criticality != nil && !inventory.ValidCriticality(*req.Criticality) {
+		writeError(w, http.StatusBadRequest, "bad_criticality")
+		return
+	}
 	changes, err := a.o.Inventory.EditDevice(r.Context(), id, inventory.EditInput{
-		Name: req.Name, Type: req.Type, Room: req.Room, Owner: req.Owner, Purchase: req.Purchase, Notes: req.Notes})
+		Name: req.Name, Type: req.Type, Room: req.Room, Owner: req.Owner, Purchase: req.Purchase, Notes: req.Notes,
+		Criticality: req.Criticality, Impact: req.Impact})
 	switch {
 	case errors.Is(err, inventory.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found")

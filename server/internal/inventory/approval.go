@@ -313,6 +313,14 @@ func setUserField(ctx context.Context, tx *sql.Tx, deviceID, col, old string, v 
 		q = `UPDATE devices SET purchase_ym = ? WHERE id = ?`
 	case "notes":
 		q = `UPDATE devices SET notes = ? WHERE id = ?`
+	case "criticality":
+		q = `UPDATE devices SET criticality = ? WHERE id = ?`
+	case "impact":
+		q = `UPDATE devices SET impact = ? WHERE id = ?`
+	case "leak":
+		q = `UPDATE devices SET leak = ? WHERE id = ?`
+	case "leak_data":
+		q = `UPDATE devices SET leak_data = ? WHERE id = ?`
 	default:
 		return ErrConflict
 	}
@@ -714,8 +722,13 @@ func mergeDevicesTx(ctx context.Context, tx *sql.Tx, from, to string, why []stri
 		owner = COALESCE(NULLIF(owner,''), (SELECT owner FROM devices WHERE id = ?)),
 		purchase_ym = COALESCE(NULLIF(purchase_ym,''), (SELECT purchase_ym FROM devices WHERE id = ?)),
 		notes = COALESCE(NULLIF(notes,''), (SELECT notes FROM devices WHERE id = ?)),
+		-- O texto acompanha o nível: os dois vêm do mesmo registro.
+		impact = CASE WHEN criticality IS NULL THEN (SELECT impact FROM devices WHERE id = ?) ELSE impact END,
+		criticality = COALESCE(criticality, (SELECT criticality FROM devices WHERE id = ?)),
+		leak_data = CASE WHEN leak IS NULL THEN (SELECT leak_data FROM devices WHERE id = ?) ELSE leak_data END,
+		leak = COALESCE(leak, (SELECT leak FROM devices WHERE id = ?)),
 		is_favorite = MAX(is_favorite, (SELECT is_favorite FROM devices WHERE id = ?))
-		WHERE id = ?`, from, from, from, from, from, from, from, to); err != nil {
+		WHERE id = ?`, from, from, from, from, from, from, from, from, from, from, from, to); err != nil {
 		return err
 	}
 	// Situação atual: vem do registro visto por último (o novo). Campos

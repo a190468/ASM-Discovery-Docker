@@ -53,7 +53,7 @@ quando está online, laranja com "offline desde HH:MM" quando parou de falar com
 | Seletor de rede | Troca a rede que você está vendo. Só aparecem as redes em que você tem acesso |
 | **Varrer agora** | Pede ao agente uma varredura na hora. Depois dela as portas são sondadas sozinhas |
 | Chave + "10 min" | Liga ou desliga a varredura automática. O intervalo muda em Ajustes |
-| Busca | Filtra por qualquer palavra: nome, tipo, IP, MAC, fabricante, cômodo, responsável |
+| Busca | Filtra por qualquer palavra: nome, tipo, IP, MAC, fabricante, cômodo, responsável, criticidade |
 | Todos / Online / Offline | Filtra pelo estado, com a contagem de cada um |
 | Sino | Eventos das últimas 24 h ou 7 dias |
 | Aa | Fonte e tamanho do texto |
@@ -182,9 +182,35 @@ amarelo. **Exportar CSV…** baixa os eventos do período.
 
 ![Editar aparelho](img/05-editar-aparelho.jpg)
 
-**Editar informações** deixa dar nome, tipo, cômodo, responsável, mês de compra e notas.
+**Editar informações** deixa dar nome, tipo, cômodo, responsável, mês de compra, criticidade e notas.
 Campo vazio volta a mostrar o que a varredura detectou. Cada mudança entra no histórico e na
 auditoria. O nome e o responsável contam no Guia do técnico.
+
+**Criticidade** são duas perguntas. Responda Alta, Média ou Baixa em cada uma. Se ainda não
+sabe, deixe **Não informada** e pergunte a quem usa o aparelho.
+
+*1. Se este aparelho parar, o que acontece na empresa?*
+
+| Nível | Quando escolher | Exemplos |
+| :--- | :--- | :--- |
+| Alta | A empresa para ou deixa de atender os clientes | Roteador principal, servidor do sistema, computador do caixa |
+| Média | Uma pessoa ou um setor para, e o resto continua | Impressora do financeiro, computador de um funcionário |
+| Baixa | O trabalho continua, e o conserto pode esperar alguns dias | TV da recepção, celular de visitante |
+
+*2. Se os dados dele vazarem, qual é o estrago?*
+
+| Nível | Quando escolher | Exemplos |
+| :--- | :--- | :--- |
+| Alta | Expõe dados de clientes ou funcionários, senhas ou contas da empresa | Servidor de arquivos, computador do financeiro, gravador das câmeras |
+| Média | Expõe informação interna, com dano limitado | Computador com planilhas do dia a dia, impressora que guarda documentos |
+| Baixa | Não guarda nada importante | TV da recepção, lâmpada inteligente |
+
+Em **O que para?** e **Que dados?**, escreva em poucas palavras, como "as vendas no caixa" ou
+"cadastro dos clientes". Nunca escreva senhas nem os próprios dados.
+
+Basta uma resposta Alta para o aparelho ganhar o selo **CRITICIDADE ALTA** na lista. O selo não
+quer dizer que ele está com problema: os problemas ficam em Riscos da rede. Para achar os que
+ainda têm pergunta sem resposta, digite `criticidade não informada` na busca.
 
 ## 5. Sondar portas
 

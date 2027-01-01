@@ -1,11 +1,12 @@
 import type { DHCPCompare, Device, HistoryLine } from './api';
+import { criticalityLabel } from './criticality';
 import { translate, translateLine, type Lang } from './i18n/i18n';
 
 /**
  * Exportar CSV (MainWindow.ExportCSV e HistoryWindow.ExportCSV da v0.8.5).
  *
- * Mesmas 15 colunas e ordem da lista do original (RowCells), todos os aparelhos
- * da rede, ignorando busca e filtro. Divergências aprovadas pelo André:
+ * Mesmas 15 colunas e ordem da lista do original (RowCells), mais as quatro da
+ * criticidade no fim, todos os aparelhos da rede, ignorando busca e filtro. Divergências aprovadas pelo André:
  *  - UTF-8 com BOM e CRLF, e separador ";" no formato "excel" (padrão), para o
  *    Excel em português abrir em colunas e com acentos; "standard" usa ",";
  *  - célula que começa com = + - @ (ou tab/CR) ganha um apóstrofo na frente:
@@ -69,6 +70,10 @@ export const deviceHeaders = [
   'Fontes',
   'DHCP',
   'Evidências e detalhes',
+  'Criticidade se parar',
+  'O que para',
+  'Criticidade se os dados vazarem',
+  'Que dados',
 ];
 
 /** Linhas do CSV do inventário (cabeçalho + um aparelho por linha). */
@@ -109,6 +114,10 @@ export function deviceRows(devices: Device[], dhcp: DHCPCompare | null, lang: La
       (d.sources ?? []).join('+'),
       status ? t(dhcpText[status] ?? status) : '',
       details.join(' | '),
+      t(criticalityLabel(d.criticality)),
+      d.impact ?? '',
+      t(criticalityLabel(d.leak)),
+      d.leak_data ?? '',
     ]);
   }
   return rows;

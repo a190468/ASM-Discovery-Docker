@@ -2,11 +2,11 @@ package store
 
 import "testing"
 
-// 0020: o que já era varrido entra como legacy no local do AGENTE (também o
+// 0021: o que já era varrido entra como legacy no local do AGENTE (também o
 // roteador movido para outro local); rede sem agente ativo não entra.
-func TestMigration0020LegacyScans(t *testing.T) {
+func TestMigration0021LegacyScans(t *testing.T) {
 	db := open(t)
-	if _, err := db.MigrateTo(ctx, 19); err != nil {
+	if _, err := db.MigrateTo(ctx, 20); err != nil {
 		t.Fatal(err)
 	}
 	const now = "'2026-12-28T10:00:00.000Z'"
@@ -24,7 +24,7 @@ func TestMigration0020LegacyScans(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if _, err := db.MigrateTo(ctx, 20); err != nil {
+	if _, err := db.MigrateTo(ctx, 21); err != nil {
 		t.Fatal(err)
 	}
 	var got string
@@ -35,10 +35,10 @@ func TestMigration0020LegacyScans(t *testing.T) {
 	if want := "net_a/mac_a/legacy/0 net_a/mac_b/legacy/20"; got != want {
 		t.Fatalf("legacy = %q, esperava %q", got, want)
 	}
-	if _, err := db.MigrateTo(ctx, 19); err != nil {
+	if _, err := db.MigrateTo(ctx, 20); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.MigrateTo(ctx, 20); err != nil {
+	if _, err := db.MigrateTo(ctx, 21); err != nil {
 		t.Fatalf("subir de novo: %v", err)
 	}
 }

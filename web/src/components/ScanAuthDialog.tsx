@@ -46,7 +46,7 @@ export function ScanAuthBanner({ networks, canAnswer, onAnswer }: { networks: Sc
         {'. '}
         {canAnswer
           ? t('Ela só será varrida depois que você disser quem autorizou.')
-          : t('Ela só será varrida depois que um técnico ou o admin do local disser quem autorizou.')}
+          : t('Ela só será varrida depois que um técnico ou o admin da rede disser quem autorizou.')}
       </div>
       {canAnswer && (
         <button type="button" className={btn} onClick={onAnswer}>
@@ -305,7 +305,7 @@ function Records({
   return (
     <>
       <p className="mt-2 text-[12.5px] leading-snug text-[#6E6E73]">
-        {t('Cada rede que o agente encontrou neste local e quem autorizou a varredura. As respostas anteriores continuam na Auditoria.')}
+        {t('Cada rede que o agente encontrou aqui e quem autorizou a varredura. As respostas anteriores continuam na Auditoria.')}
       </p>
       {list?.length === 0 && <p className="mt-4 text-[13px] text-[#6E6E73]">{t('Nenhuma rede encontrada pelo agente ainda.')}</p>}
       <ul className="mt-3 space-y-2" aria-label={t('Autorização da varredura')}>

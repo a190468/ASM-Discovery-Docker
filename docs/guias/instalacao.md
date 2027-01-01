@@ -200,8 +200,8 @@ ou "open".
 ### 4.2 Gerar o convite na interface
 
 1. Se o agente vai cobrir um **local novo**, crie o local antes: clique no seletor de rede
-   na barra superior > **Gerenciar locais…** > **+ Nova rede**.
-2. Escolha o local no seletor de rede, abra o mesmo seletor e clique em **Agentes deste local…**
+   na barra superior > **Gerenciar redes…** > **+ Nova rede**.
+2. Escolha o local no seletor de rede, abra o mesmo seletor e clique em **Agentes desta rede…**
    (só aparece para quem é administrador do local)
 3. Clique em **Adicionar agente**, dê um nome para lembrar (ex.: "Raspberry da recepção") e
    escolha quanto tempo o convite vale (1 hora, 24 horas ou 7 dias).
@@ -239,13 +239,13 @@ Você pode apagar o `.env.agent` depois que o agente aparecer conectado.
 
 ### 4.4 Conferir
 
-- Em **Agentes deste local** o agente aparece como **Conectado**, com a versão.
-- Em **Gerenciar locais** o local mostra a bolinha verde **Agente online**.
+- Em **Agentes desta rede** o agente aparece como **Conectado**, com a versão.
+- Em **Gerenciar redes** a rede mostra a bolinha verde **Agente online**.
 - Abre a pergunta **Você tem autorização para varrer esta rede?**. Nada é varrido até você
   responder ([Guia de uso](uso.md#antes-da-primeira-varredura)).
 - Poucos minutos depois de autorizar, a primeira varredura chega e a lista de aparelhos enche.
 - Se o agente achar um roteador que o servidor não conhece, aparece o aviso **Roteador novo
-  neste local**: confirme o local certo ou mova o roteador.
+  nesta rede**: confirme a rede certa ou mova o roteador.
 
 Se não conectar, veja [Agente não conecta](tecnico.md#agente-não-conecta) no Guia técnico.
 
@@ -254,7 +254,7 @@ Se não conectar, veja [Agente não conecta](tecnico.md#agente-não-conecta) no 
 Um agente cobre várias VLANs quando o host dele está ligado a todas elas, numa porta *trunk*
 do switch. O agente **não cria VLANs** (não tem permissão para isso): elas são configuradas
 no Linux do host. Cada sub-rede encontrada vira um roteador do local, com a interface e o
-número da VLAN em **Gerenciar locais…**
+número da VLAN em **Gerenciar redes…**
 
 **1. Criar as VLANs no host** (exemplo: VLANs 20 e 30 na `eth0`, Debian/Ubuntu com
 NetworkManager):
@@ -322,4 +322,4 @@ docker compose down -v         # também apaga os volumes: inventário, históri
 ```
 
 Para um agente remoto: `docker compose -f docker-compose.agent.yml down -v`, e depois
-**Remover…** em Agentes deste local, para o servidor recusá-lo se ele voltar.
+**Remover…** em Agentes desta rede, para o servidor recusá-lo se ele voltar.

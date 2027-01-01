@@ -275,6 +275,8 @@ export interface SiteRouter {
   last_scan_at?: string;
   /** Roteador novo ainda sem resposta do admin ("É novo" ou "Substituiu outro"). */
   pending?: boolean;
+  /** Um agente viu este roteador na última varredura: a faixa não pode ser removida. */
+  in_use?: boolean;
   /** Fabricante do gateway. */
   vendor?: string;
   created_at: string;
@@ -301,6 +303,13 @@ export interface ImportedSite {
   events: number;
 }
 
+/** O que há no arquivo de Importar, antes de gravar. Os ids são os do arquivo. */
+export interface ImportPreview {
+  name: string;
+  exported_at: string;
+  routers: Pick<SiteRouter, 'id' | 'nickname' | 'subnet' | 'gateway_mac' | 'gateway_ip' | 'last_scan_at' | 'devices'>[];
+}
+
 export interface SiteDetails {
   name: string;
   contact: string;
@@ -308,7 +317,7 @@ export interface SiteDetails {
   notes: string;
 }
 
-/** Convite de pareamento pendente (Agentes deste local). */
+/** Convite de pareamento pendente (Agentes desta rede). */
 export interface PairingToken {
   id: string;
   network_id: string;
@@ -1159,8 +1168,11 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
       if (!res.ok) throw new ApiError(res.status, 'http_' + res.status);
       return res.blob();
     },
-    importSite: (file: Blob, name: string, duplicate: boolean) => {
+    previewImport: (file: Blob) => call<ImportPreview>(fetchFn, 'POST', '/api/sites/import/preview', file),
+    /** only: ids das faixas que entram (de previewImport); vazio = todas. */
+    importSite: (file: Blob, name: string, duplicate: boolean, only: string[] = []) => {
       const q = new URLSearchParams();
+      for (const id of only) q.append('router', id);
       if (name) q.set('name', name);
       if (duplicate) q.set('duplicate', '1');
       return call<ImportedSite>(fetchFn, 'POST', '/api/sites/import' + (q.size ? `?${q}` : ''), file);
@@ -1178,6 +1190,8 @@ export function api(fetchFn: Fetch = (...a) => fetch(...a)) {
         `/api/sites/${encodeURIComponent(id)}/routers/${encodeURIComponent(router)}/nickname`,
         { nickname },
       ),
+    deleteRouter: (id: string, router: string) =>
+      call<DeletedSite>(fetchFn, 'POST', `/api/sites/${encodeURIComponent(id)}/routers/${encodeURIComponent(router)}/delete`, {}),
     confirmRouter: (id: string, router: string) =>
       call<{ id: string }>(fetchFn, 'POST', `/api/sites/${encodeURIComponent(id)}/routers/${encodeURIComponent(router)}/confirm`, {}),
     replaceRouter: (id: string, router: string, oldRouter: string) =>

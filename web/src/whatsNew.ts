@@ -58,6 +58,14 @@ export const RELEASES: Release[] = [
         },
       },
       {
+        icon: 'people',
+        title: { pt: 'Fonte e tamanho em Ajustes', en: 'Font and size in Settings' },
+        text: {
+          pt: 'A escolha da letra e do tamanho do texto saiu da barra superior e virou uma aba de Ajustes. Cada usuário tem a sua.',
+          en: 'The text font and size choice moved from the top bar to a tab in Settings. Each user has their own.',
+        },
+      },
+      {
         icon: 'network',
         title: { pt: 'Redes mais simples', en: 'Simpler networks' },
         text: {

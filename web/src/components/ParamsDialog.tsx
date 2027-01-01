@@ -5,13 +5,14 @@ import { useFocusTrap } from '../focusTrap';
 import { useLang } from '../i18n/i18n';
 import { btn, btnPrimary, Modal } from './Dialogs';
 
-export type SettingsTab = 'params' | 'ai';
+export type SettingsTab = 'params' | 'font' | 'ai';
 
-/** Abas da janela Ajustes: Parâmetros e Análise com Claude. */
+/** Abas da janela Ajustes: Parâmetros, Fonte e tamanho e Análise com Claude. */
 export function SettingsTabs({ tab, onTab }: { tab: SettingsTab; onTab: (t: SettingsTab) => void }) {
   const { t } = useLang();
   const tabs: [SettingsTab, string][] = [
     ['params', t('Parâmetros')],
+    ['font', t('Fonte e tamanho')],
     ['ai', t('Análise com Claude')],
   ];
   return (

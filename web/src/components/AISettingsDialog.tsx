@@ -37,7 +37,7 @@ export function AISettingsDialog({
   api: Api;
   onClose: () => void;
   onChanged: (s: AISettings) => void;
-  /** Com onTab, mostra as abas da janela Ajustes (Parâmetros | Análise com Claude). */
+  /** Com onTab, mostra as abas da janela Ajustes (Parâmetros | Fonte e tamanho | Análise com Claude). */
   onTab?: (t: SettingsTab) => void;
 }) {
   const { t, lang } = useLang();

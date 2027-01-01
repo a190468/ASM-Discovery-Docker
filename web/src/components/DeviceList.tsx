@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Device } from '../api';
 import { highQuestions } from '../criticality';
 import { useLang } from '../i18n/i18n';
+import { Tag, Tags } from './Tag';
 import { displayName, grouped, groupOf, isOffline, isOnline, rttBars, rttLabel, vendorText, type GroupKey } from '../model';
 
 const collapsedKey = 'asm.grupos_recolhidos';
@@ -129,7 +130,7 @@ function Row({
 
   return (
     <li
-      className={`grid cursor-default grid-cols-[18px_18px_24px_minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,2fr)_88px] items-center gap-2 px-3 py-2.5 text-[13px] ${
+      className={`grid cursor-default grid-cols-[18px_18px_24px_minmax(0,3fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,2fr)_88px] items-center gap-2 px-3 py-2.5 text-[13px] ${
         first ? '' : 'border-t border-[#ECECF0]'
       } ${selected ? 'bg-[rgba(30,123,255,0.86)] text-white' : 'hover:bg-[#F7F7FA]'}`}
       onClick={onSelect}
@@ -178,18 +179,6 @@ function Row({
         >
           {name.text}
         </span>
-        {high.length > 0 && (
-          <span
-            className="flex shrink-0 cursor-help"
-            title={
-              t('Este aparelho é muito importante para a empresa. ') +
-              high.map((q) => `${t(q.short)}: ${d[q.note] || t('Alta')}. `).join('') +
-              t('Não quer dizer que ele está com problema.')
-            }
-          >
-            <Badge tone="orange">{t('CRITICIDADE ALTA')}</Badge>
-          </span>
-        )}
         {d.is_gateway && <Badge tone="blue">GATEWAY</Badge>}
         {!!d.same_mac?.length && (
           <span className="flex cursor-help" title={t('Outro aparelho responde com o mesmo endereço MAC. Abra o histórico para ver qual e o que fazer.')}>
@@ -199,6 +188,21 @@ function Row({
         {d.is_agent && <Badge tone="grey">{t('AGENTE')}</Badge>}
         {offline && <Badge tone="grey">{t('AUSENTE')}</Badge>}
         {unknown && <Badge tone="grey">{t('DESCONHECIDO')}</Badge>}
+        {high.length > 0 && (
+          <Tags>
+            <Tag
+              tone="alert"
+              selected={selected}
+              title={
+                t('Este aparelho é muito importante para a empresa. ') +
+                high.map((q) => `${t(q.short)}: ${d[q.note] || t('Alta')}. `).join('') +
+                t('Não quer dizer que ele está com problema.')
+              }
+            >
+              {t('Impacto alto')}
+            </Tag>
+          </Tags>
+        )}
       </span>
       <span className={`truncate font-mono text-[11.5px] ${selected ? '' : 'text-[#1D1D1F]'}`}>
         {d.ip || '—'}

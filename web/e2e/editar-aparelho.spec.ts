@@ -41,7 +41,7 @@ test('duplo clique abre o histórico com a ficha; Editar grava e campo vazio vol
   await expect(page.getByTestId('criticality')).toContainText('contatos dos clientes');
   if (shots) await page.screenshot({ path: `${shots}/historico-editado.png` });
   await page.getByRole('button', { name: /^Aparelhos \d/ }).click();
-  await expect(page.locator('[data-ip="192.168.50.10"]')).toContainText('CRITICIDADE ALTA');
+  await expect(page.locator('[data-ip="192.168.50.10"]')).toContainText('Impacto alto');
   if (shots) await page.screenshot({ path: `${shots}/lista.png` });
   await page.locator('[data-ip="192.168.50.10"]').dblclick();
 

@@ -27,12 +27,12 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    { name: 'chromium', testIgnore: /firmware\.spec\.ts/, use: { ...devices['Desktop Chrome'], launchOptions: { executablePath } } },
+    { name: 'chromium', testIgnore: /(firmware|prioridades)\.spec\.ts/, use: { ...devices['Desktop Chrome'], launchOptions: { executablePath } } },
     // A busca de falhas do firmware abre achados no roteador, que mudam os
     // indicadores e a caixa Firmware do banco de demonstração: roda por último.
     {
       name: 'chromium-firmware',
-      testMatch: /firmware\.spec\.ts/,
+      testMatch: /(firmware|prioridades)\.spec\.ts/,
       dependencies: ['chromium'],
       use: { ...devices['Desktop Chrome'], launchOptions: { executablePath }, deviceScaleFactor: process.env.E2E_SHOTS ? 2 : 1 },
     },

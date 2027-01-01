@@ -5,8 +5,11 @@
 // Firmware do roteador: GET /rest/json/cpes/2.0 acha o produto do UDR, a busca
 // por virtualMatchString traz uma CVE do KEV até a 3.0.0, e /kev.json é o
 // catálogo KEV.
+// Fila de prioridades: /cves/… são os registros oficiais com a avaliação da CISA e
+// /epss.csv.gz é o arquivo diário do EPSS.
 // Uso: node e2e/fake-ai.mjs <porta>
 import http from 'node:http';
+import { gzipSync } from 'node:zlib';
 
 const port = Number(process.argv[2] ?? 18099);
 
@@ -71,6 +74,39 @@ const kev = {
   ],
 };
 
+const record = (exploitation, automatable, impact, score) => ({
+  dataType: 'CVE_RECORD',
+  containers: {
+    cna: {
+      providerMetadata: { shortName: 'fabricante' },
+      metrics: [{ cvssV3_1: { baseScore: score, vectorString: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H' } }],
+    },
+    adp: [
+      {
+        providerMetadata: { shortName: 'CISA-ADP' },
+        metrics: [
+          {
+            other: {
+              type: 'ssvc',
+              content: {
+                timestamp: '2024-06-01T00:00:00Z',
+                options: [{ Exploitation: exploitation }, { Automatable: automatable }, { 'Technical Impact': impact }],
+              },
+            },
+          },
+        ],
+      },
+    ],
+  },
+});
+const records = {
+  '/cves/2024/0xxx/CVE-2024-0001.json': record('active', 'no', 'total', 9.8),
+  '/cves/2024/4xxx/CVE-2024-4242.json': record('active', 'no', 'partial', 9.8),
+};
+const epss = gzipSync(
+  '#model_version:e2e,score_date:2026-12-31T00:00:00Z\ncve,epss,percentile\nCVE-2024-0001,0.62,0.98\nCVE-2024-4242,0.31,0.96\n',
+);
+
 http
   .createServer((req, res) => {
     let body = '';
@@ -83,6 +119,8 @@ http
       if (req.url?.startsWith('/rest/json/cpes/2.0')) return send(cpes);
       if (req.url?.startsWith('/rest/json/cves/2.0') && req.url.includes('virtualMatchString')) return send(routerCVEs);
       if (req.url?.startsWith('/rest/json/cves/2.0')) return send(nvd);
+      if (records[req.url]) return send(records[req.url]);
+      if (req.url === '/epss.csv.gz') return res.end(epss);
       if (req.url?.startsWith('/kev.json')) return send(kev);
       if (req.url?.startsWith('/v1/messages') && req.method === 'POST') {
         const msg = JSON.parse(body || '{}');

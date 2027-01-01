@@ -131,12 +131,13 @@ ligada e, nas que mandam dados, depois de o técnico ver o que vai sair:
 | Destino | Quem | Quando | O que vai |
 | :--- | :--- | :--- | :--- |
 | `services.nvd.nist.gov` | servidor | Analisar aparelho; Firmware do roteador (após confirmar) | Só fabricante e modelo |
-| `www.cisa.gov` | servidor | Junto da busca de Firmware, até 1 vez por dia | Nada (download do catálogo) |
+| `www.cisa.gov` | servidor | Junto da busca de Firmware ou de Prioridades, até 1 vez por dia | Nada (download do catálogo) |
 | `api.anthropic.com` | servidor | Análise com Claude, com chave configurada | O texto aprovado na tela, sem IP nem MAC |
 | `internetdb.shodan.io` | servidor | Com o consentimento do admin da rede em Riscos da rede | O IP público |
 | `api.ipify.org` | agente | Com `internet_lookup_enabled: true` na política local | Nada (só a conexão) |
 | `standards-oui.ieee.org` | servidor | Atualizar fabricantes (manual ou a cada 15 dias) | Nada (download) |
-| `raw.githubusercontent.com` | servidor | Reserva da IEEE e da CISA | Nada (download) |
+| `raw.githubusercontent.com` | servidor | Prioridades (após confirmar); reserva da IEEE e da CISA | Prioridades: só o código público das CVEs. Reserva: nada (download) |
+| `epss.empiricalsecurity.com` | servidor | Prioridades (após confirmar) | Nada (download do arquivo inteiro) |
 
 O comando para testar cada destino está no [README](../../README.md#acesso-à-internet-firewall).
 

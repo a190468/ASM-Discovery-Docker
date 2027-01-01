@@ -86,9 +86,7 @@ func (s *Service) Preview(ctx context.Context, networkID, routerID string) (Prev
 		p.Models = []string{}
 	}
 	if !p.KEV.Fresh {
-		for _, u := range s.lookup.KEV.urls {
-			p.KEVHosts = append(p.KEVHosts, host(u))
-		}
+		p.KEVHosts = s.lookup.KEV.Hosts()
 	}
 	return p, nil
 }

@@ -49,7 +49,8 @@ type Input struct {
 // CVE é uma falha do modelo, com a situação da versão.
 type CVE struct {
 	ID         string  `json:"id"`
-	CVSS       float64 `json:"cvss"` // -1 = sem nota
+	CVSS       float64 `json:"cvss"`             // -1 = sem nota
+	Vector     string  `json:"vector,omitempty"` // vetor CVSS da mesma nota
 	Severity   string  `json:"severity,omitempty"`
 	Published  string  `json:"published,omitempty"`
 	Desc       string  `json:"desc,omitempty"`
@@ -133,6 +134,7 @@ type cveResponse struct {
 				BaseSeverity string `json:"baseSeverity"`
 				CVSSData     struct {
 					BaseScore    *float64 `json:"baseScore"`
+					Vector       string   `json:"vectorString"`
 					BaseSeverity string   `json:"baseSeverity"`
 				} `json:"cvssData"`
 			} `json:"metrics"`
@@ -313,7 +315,7 @@ func (l *Lookup) Run(ctx context.Context, in Input, now time.Time, wait func()) 
 			for _, k := range []string{"cvssMetricV31", "cvssMetricV40", "cvssMetricV30", "cvssMetricV2"} {
 				if ms := c.Metrics[k]; len(ms) > 0 {
 					if ms[0].CVSSData.BaseScore != nil {
-						cv.CVSS = *ms[0].CVSSData.BaseScore
+						cv.CVSS, cv.Vector = *ms[0].CVSSData.BaseScore, ms[0].CVSSData.Vector
 					}
 					cv.Severity = ms[0].CVSSData.BaseSeverity
 					if cv.Severity == "" {

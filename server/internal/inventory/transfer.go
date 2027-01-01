@@ -210,6 +210,7 @@ var xferSkipped = map[string]string{ //nolint:gosec // G101: nomes de tabela, n�
 	"audit_log":        "a auditoria é de cada instalação",
 	"api_usage":        "o gasto é da conta de cada instalação",
 	"nvd_cache":        "cache",
+	"cve_facts":        "dado público das CVEs; a instalação de destino consulta de novo",
 	"users":            "contas são de cada instalação",
 	"role_bindings":    "contas são de cada instalação",
 	"sessions":         "contas são de cada instalação",

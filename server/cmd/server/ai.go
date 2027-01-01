@@ -12,6 +12,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/server/internal/crypto"
 	"github.com/a190468/asm-discovery-docker/server/internal/fwvuln"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
+	"github.com/a190468/asm-discovery-docker/server/internal/priority"
 	"github.com/a190468/asm-discovery-docker/server/internal/store"
 )
 
@@ -102,4 +103,14 @@ func setupFirmware(ctx context.Context, nvd *ai.NVD, ac agentConfig, engine *inv
 	engine.SetKEV(kev.Added)
 	an.KEV = kev.Added
 	return fwvuln.NewService(ctx, &fwvuln.Lookup{NVD: nvd, KEV: kev}, engine, logger)
+}
+
+// setupPriority prepara a fila de prioridades (regra sem IA) com o catálogo
+// KEV do cruzamento do firmware.
+func setupPriority(ctx context.Context, db *store.DB, ac agentConfig, engine *inventory.Engine, fw *fwvuln.Service, logger *slog.Logger) *priority.Service {
+	if ac.CVERecordURL != "" || ac.EPSSURL != "" {
+		logger.Warn("dados das CVEs vêm de outro endereço (uso de teste)", "records", ac.CVERecordURL, "epss", ac.EPSSURL)
+	}
+	return priority.NewService(ctx, priority.Options{DB: db.DB, Engine: engine, KEV: fw.KEV(), Logger: logger,
+		RecordURL: ac.CVERecordURL, EPSSURL: ac.EPSSURL})
 }

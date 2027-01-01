@@ -42,6 +42,14 @@ export const RELEASES: Release[] = [
         },
       },
       {
+        icon: 'check',
+        title: { pt: 'O que corrigir primeiro', en: 'What to fix first' },
+        text: {
+          pt: 'A tela Prioridades junta as falhas conhecidas dos aparelhos analisados numa fila, por regra fixa e sem IA, e explica cada posição. Na lista, a etiqueta Corrigir agora mostra por onde começar.',
+          en: 'The Priorities screen puts the known flaws of analyzed devices in one queue, by a fixed rule and without AI, and explains each position. In the list, the Fix now tag shows where to start.',
+        },
+      },
+      {
         icon: 'device',
         title: { pt: 'Criticidade do aparelho', en: 'Device criticality' },
         text: {

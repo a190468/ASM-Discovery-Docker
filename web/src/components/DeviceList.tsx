@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import type { Device } from '../api';
+import type { Device, PriorityItem } from '../api';
 import { highQuestions } from '../criticality';
 import { useLang } from '../i18n/i18n';
+import { priorityLabel, priorityReason } from '../priorities';
 import { Tag, Tags } from './Tag';
 import { displayName, grouped, groupOf, isOffline, isOnline, rttBars, rttLabel, vendorText, type GroupKey } from '../model';
 
@@ -24,10 +25,12 @@ interface Props {
   /** Marca ou desmarca o favorito. Sem ela (só consulta), a estrela não clica. */
   onFavorite?: (id: string, favorite: boolean) => void;
   emptyText: string;
+  /** Pior item da fila de prioridades de cada aparelho. */
+  priorities?: Record<string, PriorityItem>;
 }
 
 /** Lista agrupada (DeviceCardList do v0.8.5). Ausentes começa recolhido. */
-export function DeviceList({ devices, selected, onSelect, onOpen, onFavorite, emptyText }: Props) {
+export function DeviceList({ devices, selected, onSelect, onOpen, onFavorite, emptyText, priorities = {} }: Props) {
   const { t } = useLang();
   const [collapsed, setCollapsed] = useState<Set<GroupKey>>(loadCollapsed);
 
@@ -70,6 +73,7 @@ export function DeviceList({ devices, selected, onSelect, onOpen, onFavorite, em
                   <Row
                     key={d.id}
                     d={d}
+                    priority={priorities[d.id]}
                     first={i === 0}
                     selected={selected === d.id}
                     onSelect={() => onSelect(d.id)}
@@ -108,6 +112,7 @@ const maxChips = 6;
 
 function Row({
   d,
+  priority,
   first,
   selected,
   onSelect,
@@ -115,6 +120,7 @@ function Row({
   onFavorite,
 }: {
   d: Device;
+  priority?: PriorityItem;
   first: boolean;
   selected: boolean;
   onSelect: () => void;
@@ -125,6 +131,8 @@ function Row({
   const name = displayName(d, lang);
   const extraIPs = (d.cards ?? []).filter((c) => c.present && c.ip !== d.ip).map((c) => c.ip);
   const high = highQuestions(d);
+  // Só o que pede ação: as duas classes de baixo ficam na tela Prioridades.
+  const urgent = priority && (priority.class === 'act' || priority.class === 'attend') ? priority : null;
   const offline = isOffline(d);
   const unknown = d.state === 'unknown';
   const dim = offline || unknown;
@@ -188,19 +196,30 @@ function Row({
         {d.is_agent && <Badge tone="grey">{t('AGENTE')}</Badge>}
         {offline && <Badge tone="grey">{t('AUSENTE')}</Badge>}
         {unknown && <Badge tone="grey">{t('DESCONHECIDO')}</Badge>}
-        {high.length > 0 && (
+        {(urgent || high.length > 0) && (
           <Tags>
-            <Tag
-              tone="alert"
-              selected={selected}
-              title={
-                t('Este aparelho é muito importante para a empresa. ') +
-                high.map((q) => `${t(q.short)}: ${d[q.note] || t('Alta')}. `).join('') +
-                t('Não quer dizer que ele está com problema.')
-              }
-            >
-              {t('Impacto alto')}
-            </Tag>
+            {urgent && (
+              <Tag
+                tone={urgent.class === 'act' ? 'danger' : 'alert'}
+                selected={selected}
+                title={`${urgent.cve}: ${priorityReason(urgent, t)} ${t('Veja a fila em Prioridades.')}`}
+              >
+                {t(priorityLabel[urgent.class])}
+              </Tag>
+            )}
+            {high.length > 0 && (
+              <Tag
+                tone="alert"
+                selected={selected}
+                title={
+                  t('Este aparelho é muito importante para a empresa. ') +
+                  high.map((q) => `${t(q.short)}: ${d[q.note] || t('Alta')}. `).join('') +
+                  t('Não quer dizer que ele está com problema.')
+                }
+              >
+                {t('Impacto alto')}
+              </Tag>
+            )}
           </Tags>
         )}
       </span>

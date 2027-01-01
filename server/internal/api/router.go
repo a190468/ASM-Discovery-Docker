@@ -23,6 +23,7 @@ import (
 	"github.com/a190468/asm-discovery-docker/server/internal/fwvuln"
 	"github.com/a190468/asm-discovery-docker/server/internal/inventory"
 	"github.com/a190468/asm-discovery-docker/server/internal/params"
+	"github.com/a190468/asm-discovery-docker/server/internal/priority"
 	"github.com/a190468/asm-discovery-docker/server/internal/vendors"
 )
 
@@ -65,6 +66,8 @@ type Options struct {
 	ActiveScanner *ai.ActiveScanner
 	// Firmware: cruzamento do firmware do roteador com CVE/KEV. nil = rotas 503.
 	Firmware *fwvuln.Service
+	// Priority: fila de prioridades. nil = rotas 503.
+	Priority *priority.Service
 	// Params: tempo de inatividade e intervalo da varredura. nil = rotas 503.
 	Params *params.Service
 	// Pairing: "Adicionar agente" (agentes remotos). nil = listener de agentes
@@ -170,6 +173,8 @@ func NewRouter(o Options) http.Handler {
 	mux.HandleFunc("PUT /api/networks/{id}/isolation/not-applicable", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.setGuestNA))))
 	mux.HandleFunc("GET /api/networks/{id}/risks", a.authed(a.onNetwork(authz.ActionViewNetwork, a.risks)))
 	mux.HandleFunc("POST /api/networks/{id}/risks/check", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.checkRisks))))
+	mux.HandleFunc("GET /api/networks/{id}/priorities", a.authed(a.onNetwork(authz.ActionViewNetwork, a.priorities)))
+	mux.HandleFunc("POST /api/networks/{id}/priorities/refresh", a.sameOrigin(a.authed(a.onNetwork(authz.ActionRunScan, a.refreshPriorities))))
 	mux.HandleFunc("PUT /api/networks/{id}/risks/internet-consent",
 		a.sameOrigin(a.authed(a.onNetwork(authz.ActionInternetConsent, a.setInternetConsent))))
 	// Comparar com DHCP (Marco 4, PR 1): lista do roteador × aparelhos vistos.

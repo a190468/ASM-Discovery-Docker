@@ -268,6 +268,38 @@ agora** roda de novo depois que você corrigir.
 InternetDB, para saber se alguma porta está aberta para a internet. Só o administrador da
 rede liga, e o agente também precisa permitir na política local.
 
+### Prioridades: o que corrigir primeiro
+
+![Fila de prioridades](img/24-prioridades.jpg)
+
+**Prioridades**, na barra lateral, junta as falhas conhecidas (CVE) de todos os aparelhos numa
+fila só. Comece pelo topo. A ordem vem de uma **regra fixa, sem IA**, baseada na árvore que a CISA
+(agência de cibersegurança dos EUA) publica. Falha **já usada em ataques** fica no mínimo em *Corrigir
+em breve*, mesmo quando a tabela da CISA daria menos; nesse caso, o detalhe do item avisa:
+
+| Urgência | O que fazer |
+| :--- | :--- |
+| **Corrigir agora** | Atualize hoje. Se não der, tire o aparelho da rede ou bloqueie o acesso |
+| **Corrigir em breve** | Marque para os próximos dias, sem esperar a manutenção normal |
+| **Acompanhar de perto** | Pode esperar, mas atualize os dados toda semana |
+| **Manutenção normal** | Corrija na próxima atualização de rotina |
+
+Clique num item para ver **por que ele está nessa posição**, com a origem de cada resposta. A regra
+pergunta se a falha já é usada em ataques, se dá para atacar em massa, se quem ataca toma o controle
+total e se o aparelho é importante para a empresa. A importância vem do que você informou em *Editar
+informações* (seção 4): vale a **pior** das duas respostas, e a que falta conta como média.
+
+**Atualizar dados das falhas** busca as informações públicas de cada CVE. Antes, uma janela mostra o
+que sai: só o código das falhas, nunca o aparelho, o IP ou o cliente. Sem esses dados, a regra conta
+o pior caso.
+
+A fila só conhece aparelhos que passaram por **Analisar aparelho** e o roteador com **Procurar falhas
+conhecidas**. Fila vazia não quer dizer rede segura. Problemas sem código CVE, como Telnet aberto,
+continuam em Riscos da rede.
+
+Na lista de aparelhos, a etiqueta **Corrigir agora** ou **Corrigir em breve** mostra a maior urgência
+daquele aparelho.
+
 ## 8. Aparelhos autorizados
 
 ![Aparelhos autorizados](img/10-autorizados.jpg)

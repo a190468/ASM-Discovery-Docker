@@ -9,6 +9,7 @@ import {
   type LiveEvent,
   type Me,
   type NetworkRole,
+  type Priorities,
   type ScanAuth,
   type SessionLog as SessionLogData,
   type ServerParams,
@@ -17,6 +18,7 @@ import {
   type Summary,
 } from './api';
 import { AuthorizedView } from './components/AuthorizedView';
+import { PrioritiesView } from './components/PrioritiesView';
 import { RisksView } from './components/RisksView';
 import { GuestView } from './components/GuestView';
 import { DHCPView } from './components/DHCPView';
@@ -56,6 +58,7 @@ import { TopBar, type TopBarItem } from './components/TopBar';
 import { LangProvider, useLang } from './i18n/i18n';
 import { useLiveEvents } from './live';
 import { deviceRows, csvText, downloadText, fileSafe, today, type CsvFormat } from './csv';
+import { topByDevice } from './priorities';
 import { displayName, matchesFilter, matchesSearch, networkLabel, type Filter } from './model';
 import type { ProbeProgress } from './sessionLog';
 
@@ -386,6 +389,24 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
       .catch(() => shown.current === networkId && setGuideBadge(null));
   }, [api, networkId]);
 
+  // Fila de prioridades: etiqueta da lista, selo da barra lateral e a tela.
+  const [priorities, setPriorities] = useState<Priorities | null>(null);
+  const [prioritiesFailed, setPrioritiesFailed] = useState(false);
+  const loadPriorities = useCallback(() => {
+    if (!networkId) return;
+    api
+      .priorities(networkId)
+      .then((p) => {
+        if (shown.current !== networkId) return;
+        setPriorities(p);
+        setPrioritiesFailed(false);
+      })
+      .catch(() => shown.current === networkId && setPrioritiesFailed(true));
+  }, [api, networkId]);
+  useEffect(() => setPriorities(null), [networkId]);
+  useEffect(loadPriorities, [loadPriorities, refreshKey, riskKey, view]);
+  const urgent = useMemo(() => topByDevice(priorities), [priorities]);
+
   const load = useCallback(async () => {
     if (!networkId) return;
     try {
@@ -606,6 +627,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
     indicadores: t('Indicadores'),
     historico: t('Histórico'),
     autorizados: t('Aparelhos autorizados'),
+    prioridades: t('Prioridades'),
     riscos: t('Riscos da rede'),
     roteador: t('Roteador'),
     isolamento: t('Rede de visitantes'),
@@ -663,6 +685,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
         agents={agents}
         syncing={scanning}
         approvalBadge={approvalBadge}
+        urgentCount={priorities?.items.filter((i) => i.class === 'act').length ?? 0}
         guideBadge={guideBadge}
         vendorsFailed={vendorsFailed}
         lastScanAt={summary?.scans[summary.scans.length - 1]?.observed_at}
@@ -911,6 +934,7 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
               <SummaryCards summary={summary} />
               <DeviceList
                 devices={visible}
+                priorities={urgent}
                 selected={selected}
                 onSelect={setSelected}
                 onOpen={(id) => {
@@ -1024,6 +1048,20 @@ function Main({ api, me, onLogout }: { api: Api; me: Me; onLogout: (notice?: str
             <UsersView api={api} myId={me.user.id} />
           ) : view === 'auditoria' && canAudit ? (
             <AuditView api={api} />
+          ) : view === 'prioridades' ? (
+            <PrioritiesView
+              api={api}
+              networkId={networkId}
+              data={priorities}
+              failed={prioritiesFailed}
+              canRefresh={network.can.includes('scan.run')}
+              onReload={loadPriorities}
+              onDevice={(id) => {
+                setSelected(id);
+                setView('historico');
+              }}
+              onOpenRisks={() => setView('riscos')}
+            />
           ) : view === 'riscos' ? (
             <RisksView
               api={api}

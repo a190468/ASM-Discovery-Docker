@@ -202,7 +202,8 @@ describe('AnalysisDialog', () => {
       },
     };
     await waitFor(() => expect(screen.getByText(/gravada no histórico do aparelho/)).toBeInTheDocument(), { timeout: 3000 });
-    expect(onSaved).toHaveBeenCalledTimes(1);
+    // O aviso sai num efeito, que pode rodar logo depois de o texto aparecer.
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     const body = screen.getByTestId('analysis-body').textContent ?? '';
     expect(body).toContain('Feche o Telnet.');
     expect(body).toContain('Descartadas por não estarem na lista enviada: CVE-2020-9999');

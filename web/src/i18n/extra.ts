@@ -828,7 +828,10 @@ export const extra: Record<string, string> = {
   // Parâmetros: tempo de inatividade e intervalo da varredura.
   'Só o dono do servidor muda estes parâmetros, porque valem para todas as redes.':
     'Only the server owner can change these parameters, because they apply to all networks.',
-  'Ajustes: parâmetros e análise com Claude': 'Settings: parameters and Claude analysis',
+  'Ajustes: parâmetros, fonte e análise com Claude': 'Settings: parameters, font and Claude analysis',
+  'Fonte e tamanho': 'Font and size',
+  'Fonte e tamanho salvos.': 'Font and size saved.',
+  'Vale só para o seu usuário, em todas as telas do app.': 'Applies only to your user, on every screen of the app.',
   'Ajustes': 'Settings',
   'Parâmetros': 'Parameters',
   'minutos': 'minutes',

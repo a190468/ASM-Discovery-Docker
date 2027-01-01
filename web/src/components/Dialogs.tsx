@@ -2,8 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { About } from '../api';
 import appIcon from '../assets/sidebar/app.png';
 import icBug from '../assets/topbar/bug.png';
-import icFonte from '../assets/topbar/fonte.png';
-import { FONT_OPTIONS, fontOption, fontZoom, SIZE_OPTIONS, sizeOption } from '../fonts';
 import { useFocusTrap } from '../focusTrap';
 import { useLang } from '../i18n/i18n';
 
@@ -50,7 +48,7 @@ export function Modal({
   );
 }
 
-function Header({ icon, tint, title, sub }: { icon: string; tint: string; title: string; sub: string }) {
+export function Header({ icon, tint, title, sub }: { icon: string; tint: string; title: string; sub: string }) {
   return (
     <div className="flex items-center gap-4">
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px]" style={{ background: tint }}>
@@ -66,83 +64,6 @@ function Header({ icon, tint, title, sub }: { icon: string; tint: string; title:
 
 export const btn = 'h-7 rounded-md border border-[#D2D2D7] bg-white px-3 text-[13px] text-[#1D1D1F] hover:bg-[#F2F2F7]';
 export const btnPrimary = 'h-7 rounded-md bg-[#1E7BFF] px-3 text-[13px] font-semibold text-white hover:bg-[#1468E8] disabled:opacity-50';
-
-export function FontDialog({
-  font,
-  size,
-  onSave,
-  onClose,
-}: {
-  font: string;
-  size: string;
-  onSave: (font: string, size: string) => void;
-  onClose: () => void;
-}) {
-  const { t } = useLang();
-  const [f, setF] = useState(fontOption(font).id);
-  const [s, setS] = useState<string>(sizeOption(size).id);
-  const changed = f !== fontOption(font).id || s !== sizeOption(size).id;
-  const chosen = fontOption(f);
-  return (
-    <Modal label={t('Fonte e tamanho do texto')} onClose={onClose} width={480}>
-      <Header
-        icon={icFonte}
-        tint="#E8F1FF"
-        title={t('Fonte e tamanho do texto')}
-        sub={t('Vale para a lista, a barra e as janelas do app.')}
-      />
-      <div className="mt-5 rounded-[10px] border border-[#E5E5EA] bg-white p-1.5" role="radiogroup" aria-label={t('Fonte')}>
-        {FONT_OPTIONS.map((o) => (
-          <label
-            key={o.id}
-            className={`flex cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-1.5 ${f === o.id ? 'bg-[rgba(30,123,255,0.10)]' : 'hover:bg-[#F2F2F7]'}`}
-          >
-            <input type="radio" name="font" className="mt-1 accent-[#1E7BFF]" checked={f === o.id} onChange={() => setF(o.id)} />
-            <span className="min-w-0">
-              <span className="block text-[13.5px] text-[#1D1D1F]" style={{ fontFamily: o.family }}>
-                {t(o.label)}
-              </span>
-              <span className="block text-[11px] text-[#6E6E73]">{t(o.hint)}</span>
-            </span>
-          </label>
-        ))}
-      </div>
-      <div className="mt-3 flex items-center justify-between gap-3 text-[12.5px]">
-        <span className="text-[#6E6E73]">{t('Tamanho')}</span>
-        <div className="flex h-[30px] items-center rounded-[10px] bg-[#EEEEF1] p-0.5" role="radiogroup" aria-label={t('Tamanho')}>
-          {SIZE_OPTIONS.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              role="radio"
-              aria-checked={s === o.id}
-              onClick={() => setS(o.id)}
-              className={`h-[26px] rounded-lg px-3 ${s === o.id ? 'bg-white font-semibold text-[#1D1D1F] shadow-sm' : 'text-[#6E6E73]'}`}
-            >
-              {t(o.label)}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div
-        className="mt-3 rounded-[10px] border border-[#E5E5EA] bg-white px-3 py-2 text-[#1D1D1F] tabular-nums"
-        data-testid="font-preview"
-        style={{ fontFamily: chosen.family, fontSize: `${Math.round(13 * fontZoom(f, s) * 10) / 10}px` }}
-      >
-        iPhone da Ana · 192.168.0.25 · 02:1c:8b:4e:f0:6a
-        <span className="block text-[#6E6E73]">0O 1lI · 10 aparelhos online</span>
-      </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <button type="button" className={btn} onClick={onClose}>
-          {t('Cancelar')}
-        </button>
-        <button type="button" className={btnPrimary} disabled={!changed} onClick={() => onSave(f, s)}>
-          {t('Salvar')}
-        </button>
-      </div>
-    </Modal>
-  );
-}
 
 /** Renomear a rede aberta (o "local" do seletor da barra superior). */
 export function RenameNetworkDialog({

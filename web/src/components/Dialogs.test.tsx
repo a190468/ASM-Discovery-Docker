@@ -1,7 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { LangProvider } from '../i18n/i18n';
-import { FontDialog, Modal } from './Dialogs';
+import { Modal } from './Dialogs';
 
 describe('Modal', () => {
   it('fecha com Esc e com clique fora, mas não com clique dentro', () => {
@@ -23,18 +22,5 @@ describe('Modal', () => {
     expect(backdrop).toHaveAttribute('role', 'presentation');
     fireEvent.mouseDown(backdrop);
     expect(onClose).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('FontDialog', () => {
-  it('cada opção de fonte tem nome acessível vindo do texto do rótulo', () => {
-    render(
-      <LangProvider>
-        <FontDialog font="" size="" onSave={vi.fn()} onClose={vi.fn()} />
-      </LangProvider>,
-    );
-    const radios = screen.getAllByRole('radio');
-    expect(radios.length).toBeGreaterThan(3);
-    for (const r of radios) expect(r).toHaveAccessibleName(/\S/);
   });
 });
